@@ -5880,6 +5880,207 @@ class SimulationRunner:
         )
         return facts
 
+    async def export_organization_lineage_boundary(self) -> object:
+        """Export a narrow organization-lineage witness at a finalized boundary.
+
+        Inspect-only: never advances ticks, installs sinks, or returns a
+        ``WorldSnapshot`` / raw event history. Callers must opt in explicitly.
+        """
+
+        from simulation.organization_lineage_evidence import (
+            OrganizationLineageBoundary,
+            OrganizationLineageEvidenceError,
+            finalize_organization_lineage_boundary,
+            project_organization_lineage_declarations,
+            project_organization_lineage_owner,
+            project_organization_lineage_physical_facts,
+        )
+        from simulation.runner_serialization import runner_config_fingerprint
+
+        await self._assert_finalized_boundary_ready(allow_terminal=True)
+        boundary_tick = self._ticks_committed
+        if boundary_tick > 0:
+            preceding = next(
+                (
+                    receipt
+                    for receipt in self._finalized_tick_receipts
+                    if receipt.resulting_tick == boundary_tick
+                ),
+                None,
+            )
+            if preceding is None:
+                raise OrganizationLineageEvidenceError(
+                    "organization_lineage_evidence_corrupt_batch"
+                )
+            live_hash = objective_projection_hash(
+                self._engine.detached_objective_projection()
+            )
+            if live_hash != preceding.objective_state_hash:
+                raise OrganizationLineageEvidenceError(
+                    "organization_lineage_evidence_corrupt_batch"
+                )
+
+        registrations = self._engine.ordered_registrations
+        runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
+        coverage_rows: list[object] = []
+        concept_rows: list[object] = []
+        native_edges: list[object] = []
+        claim_rows: list[object] = []
+        claim_anchor_kinds: dict[str, set[str]] = {
+            "artifact": set(),
+            "repository": set(),
+        }
+
+        for registration in sorted(
+            registrations, key=lambda item: item.entity_id.value
+        ):
+            runtime = runtime_by_agent.get(registration.agent_id)
+            owner_id = registration.agent_id.value
+            if runtime is None:
+                coverage, concepts, edges, claims = project_organization_lineage_owner(
+                    run_id=self._run_id.value,
+                    owner_agent_id=owner_id,
+                    organization_concepts=None,
+                    observed_boundary=boundary_tick,
+                    coverage_status="owner_missing",
+                )
+                coverage_rows.append(coverage)
+                continue
+            if runtime.status is AgentRuntimeStatus.TERMINAL:
+                coverage, concepts, edges, claims = project_organization_lineage_owner(
+                    run_id=self._run_id.value,
+                    owner_agent_id=owner_id,
+                    organization_concepts=None,
+                    observed_boundary=boundary_tick,
+                    coverage_status="owner_terminal",
+                )
+                coverage_rows.append(coverage)
+                continue
+            checkpoint = runtime.export_runtime_checkpoint()
+            ledger = getattr(checkpoint, "organization_concepts", None)
+            if ledger is None:
+                coverage, concepts, edges, claims = project_organization_lineage_owner(
+                    run_id=self._run_id.value,
+                    owner_agent_id=owner_id,
+                    organization_concepts=None,
+                    observed_boundary=boundary_tick,
+                    coverage_status="owner_ledger_unavailable",
+                )
+                coverage_rows.append(coverage)
+                continue
+            coverage, concepts, edges, claims = project_organization_lineage_owner(
+                run_id=self._run_id.value,
+                owner_agent_id=owner_id,
+                organization_concepts=ledger,
+                observed_boundary=boundary_tick,
+                coverage_status="captured",
+            )
+            coverage_rows.append(coverage)
+            concept_rows.extend(concepts)
+            native_edges.extend(edges)
+            claim_rows.extend(claims)
+            for concept in getattr(ledger, "concepts", ()) or ():
+                for record in getattr(concept, "records", ()) or ():
+                    kind = getattr(
+                        getattr(record, "record_kind", None), "value", None
+                    )
+                    anchor = getattr(record, "anchor_id", None)
+                    if kind in {"artifact", "repository"} and type(anchor) is str:
+                        claim_anchor_kinds[kind].add(anchor)
+                for resource in getattr(concept, "resources", ()) or ():
+                    kind = getattr(
+                        getattr(resource, "resource_kind", None), "value", None
+                    )
+                    anchor = getattr(resource, "anchor_id", None)
+                    if kind in {"artifact", "repository"} and type(anchor) is str:
+                        claim_anchor_kinds[kind].add(anchor)
+
+        batch = None
+        declarations: tuple[object, ...] = ()
+        tick_result = self._engine.last_tick_result
+        if boundary_tick > 0:
+            if tick_result is None:
+                raise OrganizationLineageEvidenceError(
+                    "organization_lineage_evidence_corrupt_batch"
+                )
+            if tick_result.tick.value + 1 != boundary_tick:
+                raise OrganizationLineageEvidenceError(
+                    "organization_lineage_evidence_tick_mismatch"
+                )
+            if tick_result.resulting_revision.value != self._engine.revision.value:
+                raise OrganizationLineageEvidenceError(
+                    "organization_lineage_evidence_revision_mismatch"
+                )
+            batch = project_organization_lineage_declarations(
+                tick_result,
+                registrations,
+                run_id=self._run_id.value,
+                observed_boundary=boundary_tick,
+            )
+            declarations = batch.receipts
+
+        physical_facts = project_organization_lineage_physical_facts(
+            run_id=self._run_id.value,
+            observed_boundary=boundary_tick,
+            objective_facts=self._engine.detached_objective_facts(),
+            claim_anchor_kinds={
+                key: frozenset(values) for key, values in claim_anchor_kinds.items()
+            },
+        )
+
+        facts = OrganizationLineageBoundary(
+            run_id=self._run_id.value,
+            config_fingerprint=runner_config_fingerprint(self._config),
+            boundary_tick=boundary_tick,
+            revision=self._engine.revision.value,
+            coverage=tuple(
+                sorted(coverage_rows, key=lambda row: row.owner_agent_id)  # type: ignore[attr-defined]
+            ),
+            concepts=tuple(
+                sorted(
+                    concept_rows,  # type: ignore[arg-type]
+                    key=lambda row: (row.owner_agent_id, row.organization_id),
+                )
+            ),
+            native_edges=tuple(
+                sorted(
+                    native_edges,  # type: ignore[arg-type]
+                    key=lambda row: (
+                        row.owner_agent_id,
+                        row.source_tick,
+                        row.lineage_id,
+                    ),
+                )
+            ),
+            claims=tuple(
+                sorted(
+                    claim_rows,  # type: ignore[arg-type]
+                    key=lambda row: (
+                        row.owner_agent_id,
+                        row.organization_id,
+                        row.lane,
+                        row.reference,
+                    ),
+                )
+            ),
+            declarations=tuple(declarations),  # type: ignore[arg-type]
+            physical_facts=physical_facts,
+            batch=batch,
+        )
+        facts = finalize_organization_lineage_boundary(facts)
+        _LOG.debug(
+            "organization_lineage_boundary_exported run_id=%s boundary_tick=%s "
+            "concept_count=%s claim_count=%s declaration_count=%s "
+            "physical_count=%s",
+            facts.run_id,
+            facts.boundary_tick,
+            len(facts.concepts),
+            len(facts.claims),
+            len(facts.declarations),
+            len(facts.physical_facts),
+        )
+        return facts
+
     async def export_organization_politics_boundary(self) -> object:
         """Export a narrow organization-politics witness at a finalized boundary.
 

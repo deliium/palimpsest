@@ -14,6 +14,9 @@ from experiments import (
     publish_organization_snapshot,
 )
 from experiments.catalog import base_runner_config_from_scenario
+from experiments.organization_lineage_capture import (
+    run_with_organization_lineage_capture,
+)
 from persistence.organization_filesystem import (
     create_organization_publisher,
     create_organization_reader,
@@ -61,6 +64,14 @@ def _config() -> SimulationRunnerConfig:
         ),
         schema_version=RUNNER_SCHEMA_VERSION_V56,
         v4_capability_flags=V4CapabilityFlags(organizations=True),
+    )
+
+
+def _history_fingerprint(runner: SimulationRunner) -> tuple[tuple[str, str, int], ...]:
+    events = tuple(runner.engine.export_events().events)
+    return tuple(
+        (event.event_id.value, type(event.details).__name__, event.tick)
+        for event in events
     )
 
 
@@ -118,3 +129,28 @@ async def test_disabled_root_yields_no_adapter() -> None:
     built = build_organization_harvest_result(harvest)
     assert create_organization_publisher(None) is None
     assert built.provenance_code in {"ok", "history_truncated", "member_list_truncated"}
+
+
+@pytest.mark.asyncio
+async def test_lineage_capture_off_on_parity_on_representative_config() -> None:
+    config = _config()
+    run_id = RunId("run-organization-e2e-lineage")
+
+    off_runner = await SimulationRunner.from_config(config, run_id=run_id)
+    async with off_runner:
+        off = await run_with_organization_lineage_capture(off_runner, capture=False)
+        off_fp = _history_fingerprint(off_runner)
+    assert off.status == "disabled"
+    assert off.snapshot is None
+
+    on_runner = await SimulationRunner.from_config(config, run_id=run_id)
+    async with on_runner:
+        on = await run_with_organization_lineage_capture(on_runner, capture=True)
+        on_fp = _history_fingerprint(on_runner)
+    assert on.status == "complete"
+    assert on.snapshot is not None
+    assert on.result.ticks_committed == off.result.ticks_committed
+    assert on.result.stop_reason == off.result.stop_reason
+    assert on.result.objective_state_hash == off.result.objective_state_hash
+    assert on.result.cognition_counters == off.result.cognition_counters
+    assert on_fp == off_fp

@@ -182,3 +182,246 @@ def _forbid_live_infrastructure_in_unit_tests(
     _install_postgres_guard(monkeypatch)
     _install_inprocess_network_guard(monkeypatch, nodeid=request.node.nodeid)
     yield
+
+
+@pytest.fixture
+async def organization_lineage_played_snapshot(monkeypatch: pytest.MonkeyPatch):
+    """Nonempty played organization-lineage snapshot for capture and HTTP tests."""
+
+    from dataclasses import replace
+
+    from agents.cognition.models import InternalAgentState
+    from agents.cognition.organization_concepts import (
+        OrganizationConcept,
+        OrganizationConceptLedger,
+        OrganizationConceptualization,
+        OrganizationEvidenceChannel,
+        OrganizationIdentityBelief,
+        OrganizationIdentityStance,
+        OrganizationLineageKind,
+        OrganizationLineageRecord,
+        OrganizationMemberBelief,
+        OrganizationMembershipBasis,
+        OrganizationMembershipStatus,
+        OrganizationProcedureBelief,
+        OrganizationProcedureKind,
+        OrganizationStatus,
+        OrganizationTemporalScope,
+        organization_concept_id,
+        organization_lineage_id,
+    )
+    from agents.cognition.organization_lineage_communication import (
+        OrganizationLifecycleDeclaration,
+        OrganizationLifecycleKind,
+        organization_lifecycle_relation,
+    )
+    from agents.models import AgentId
+    from experiments.catalog import base_runner_config_from_scenario
+    from experiments.organization_lineage_capture import (
+        run_with_organization_lineage_capture,
+    )
+    from simulation.models import RunId
+    from simulation.run_control import AgentRuntimeCheckpoint, AgentRuntimeStatus
+    from simulation.runner import SimulationRunner
+    from simulation.runner_models import (
+        RUNNER_SCHEMA_VERSION_V56,
+        AgentCognitionSpec,
+        AgentRunnerSpec,
+        MortalityMode,
+        RunnerStopPolicy,
+        V4CapabilityFlags,
+        WorldScenarioSpec,
+    )
+    from tests.simulation_helpers import alive_body, make_location, make_weather
+    from world.actions import Talk, Wait
+    from world.communications import CommunicationSourceBasis, origin_utterance
+    from world.identifiers import EntityId, WorldId, WorldRevision
+    from world.models import default_physical_rules
+
+    digest = "b" * 64
+    owner = AgentId("agent-a")
+    body_a = alive_body("body-a")
+    body_b = alive_body("body-b")
+    config = replace(
+        base_runner_config_from_scenario(
+            seed=17,
+            stochastic_identity="cmp-v4-organization-lineage-played",
+            scenario=WorldScenarioSpec(
+                world_id=WorldId("world-v4-organization-lineage-played"),
+                revision=WorldRevision(0),
+                physical_rules=default_physical_rules(),
+                locations=(make_location(body_capacity=8),),
+                bodies=(body_a, body_b),
+                weather=(make_weather(),),
+            ),
+            agents=(
+                AgentRunnerSpec(
+                    agent_id=owner,
+                    entity_id=body_a.entity_id,
+                    cognition=AgentCognitionSpec(agent_id=owner),
+                ),
+                AgentRunnerSpec(
+                    agent_id=AgentId("agent-b"),
+                    entity_id=body_b.entity_id,
+                    cognition=AgentCognitionSpec(agent_id=AgentId("agent-b")),
+                ),
+            ),
+            max_ticks=3,
+        ),
+        schema_version=RUNNER_SCHEMA_VERSION_V56,
+        mortality_mode=MortalityMode.DISABLED,
+        stop_policy=RunnerStopPolicy(
+            max_ticks=3,
+            stop_on_all_agents_terminal=False,
+        ),
+        v4_capability_flags=V4CapabilityFlags(organizations=True),
+    )
+
+    def _concept(*, creation_tick: int, members: tuple[str, ...], anchor: str):
+        organization_id = organization_concept_id(
+            owner.value, creation_tick, members, (anchor,)
+        )
+        lineage = OrganizationLineageRecord(
+            lineage_id=organization_lineage_id(
+                owner.value,
+                "emerged",
+                creation_tick,
+                (organization_id,),
+                (organization_id,),
+            ),
+            kind=OrganizationLineageKind.EMERGED,
+            tick=creation_tick,
+            from_ids=(organization_id,),
+            to_ids=(organization_id,),
+            evidence_digest=digest,
+        )
+        return OrganizationConcept(
+            organization_id=organization_id,
+            owner_id=owner,
+            creation_tick=creation_tick,
+            inception_digest=digest,
+            status=OrganizationStatus.RECOGNIZED,
+            temporal_scope=OrganizationTemporalScope.ONGOING,
+            strength=0.6,
+            member_evidence_count=3,
+            structural_channel_count=2,
+            first_tick=creation_tick,
+            last_tick=creation_tick,
+            members=tuple(
+                OrganizationMemberBelief(
+                    member_id=member_id,
+                    status=OrganizationMembershipStatus.EXPLICIT,
+                    basis=OrganizationMembershipBasis.PARTICIPATION,
+                    temporal_scope=OrganizationTemporalScope.ONGOING,
+                    first_tick=creation_tick,
+                    last_tick=creation_tick,
+                    strength=0.6,
+                    channels=(OrganizationEvidenceChannel.OBSERVED,),
+                    independently_evidenced=True,
+                )
+                for member_id in members
+            ),
+            procedures=(
+                OrganizationProcedureBelief(
+                    procedure_kind=OrganizationProcedureKind.INSTITUTION_CONCEPT,
+                    anchor_id=anchor,
+                    recurrence=2,
+                    status=OrganizationStatus.RECOGNIZED,
+                    first_tick=creation_tick,
+                    last_tick=creation_tick,
+                ),
+            ),
+            resources=(),
+            records=(),
+            identities=(
+                OrganizationIdentityBelief(
+                    label_token=anchor,
+                    conceptualization=OrganizationConceptualization.NAMED_CUSTOM,
+                    stance=OrganizationIdentityStance.MEMBER,
+                    first_tick=creation_tick,
+                    last_tick=creation_tick,
+                ),
+            ),
+            lineage=(lineage,),
+        )
+
+    import agents.cognition.organization_concepts as organization_mod
+
+    original = organization_mod.apply_organization_concept_update
+
+    def _keep_previous(*args, **kwargs):
+        del args
+        prior = kwargs.get("prior")
+        if prior is not None and getattr(prior, "concepts", ()):
+            return prior
+        return original(**kwargs)
+
+    monkeypatch.setattr(
+        organization_mod, "apply_organization_concept_update", _keep_previous
+    )
+
+    pred = _concept(
+        creation_tick=0, members=("agent-a", "agent-b"), anchor="played-pred"
+    )
+    succ = _concept(
+        creation_tick=0, members=("agent-a", "agent-b"), anchor="played-succ"
+    )
+    ledger = OrganizationConceptLedger(owner_id=owner, concepts=(pred, succ))
+
+    class _PlayedArbiter:
+        def maybe_replace(self, *, tick, agent_id, proposed_command):
+            del proposed_command
+            if tick == 1 and agent_id.value == "agent-a":
+                return Talk(
+                    recipient_id=EntityId("body-b"),
+                    utterance=origin_utterance(
+                        text="lineage",
+                        speaker_id=EntityId("body-a"),
+                        communication_id="comm-played-succ",
+                        relations=(
+                            organization_lifecycle_relation(
+                                OrganizationLifecycleDeclaration(
+                                    kind=OrganizationLifecycleKind.CREATE_SUCCESSOR,
+                                    predecessor_ids=(pred.organization_id,),
+                                    successor_ids=(succ.organization_id,),
+                                    effective_tick=0,
+                                )
+                            ),
+                        ),
+                        source_basis=CommunicationSourceBasis.UNREFERENCED,
+                    ),
+                )
+            return Wait()
+
+    runner = await SimulationRunner.from_config(
+        config,
+        run_id=RunId("run-organization-lineage-played"),
+    )
+    for runtime in runner.runtimes:
+        if runtime.status is AgentRuntimeStatus.CREATED:
+            runtime.start()
+        if runtime.agent_id != owner:
+            continue
+        runtime.restore_runtime_checkpoint(
+            AgentRuntimeCheckpoint(
+                agent_id=owner,
+                status=AgentRuntimeStatus.ACTIVE,
+                internal_state=InternalAgentState(owner_id=owner),
+                last_observation_key=None,
+                processed_invocation_count=0,
+                finalized_hash_count=0,
+                goals=(),
+                organization_concepts=ledger,
+            )
+        )
+    runner.set_intervention_arbiter(_PlayedArbiter())
+    async with runner:
+        captured = await run_with_organization_lineage_capture(runner, capture=True)
+    assert captured.status == "complete"
+    assert captured.snapshot is not None
+    assert captured.snapshot.nodes
+    assert any(
+        row.kind == "create_successor" and row.provenance == "declaration"
+        for row in captured.snapshot.transitions
+    )
+    return captured.snapshot
