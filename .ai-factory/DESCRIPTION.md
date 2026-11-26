@@ -1055,3 +1055,12 @@ programmatic `organization-politics-report-v1` via opt-in
 `run_with_organization_politics_capture`. No political-party types, binding
 vote, organization actor, new authority, route, metric-catalog append, or SQL
 migration. Pins unchanged from V4-42. See `docs/organization-politics.md`.
+
+V4-44 (organization lineage, 2026-11-27) lands detached historical organization
+continuity over owner-native edges and attributed `org_ln_v1` lifecycle
+declarations, opt-in capture into `organization-lineage-snapshot-v1`, explicit
+filesystem publication, and authorized as-of GET queries under
+`/organizations/historical-lineage`. Continuity never inherits legitimacy and
+never feeds cognition. Legacy `/organizations/lineage` stays unchanged. No new
+capability flag, metric-catalog append, or SQL migration. Pins unchanged from
+V4-43. See `docs/organization-lineage.md`.

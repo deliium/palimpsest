@@ -170,13 +170,13 @@ def test_six_get_only_formal_rule_routes() -> None:
     assert all(getattr(route, "methods", None) == {"GET"} for route in routes)
 
 
-def test_six_organization_routes_are_unchanged() -> None:
+def test_eight_organization_routes_remain_get_only() -> None:
     routes = [
         route
         for route in organization_router.routes
         if getattr(route, "methods", None) is not None
     ]
-    assert len(routes) == 6
+    assert len(routes) == 8
     assert all(getattr(route, "methods", None) == {"GET"} for route in routes)
 
 

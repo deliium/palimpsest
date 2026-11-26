@@ -7,9 +7,22 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from api.dependencies import get_organization_reader, get_settings
+from api.dependencies import (
+    get_organization_lineage_reader,
+    get_organization_reader,
+    get_settings,
+)
 from api.errors import bad_request, gone, not_found, service_unavailable
 from api.organization_cursor import OrganizationCursorCodec, OrganizationCursorError
+from api.organization_lineage_schemas import (
+    OrganizationLineageCoverageOut,
+    OrganizationLineageEvidenceChangeOut,
+    OrganizationLineageNodeHistoryOut,
+    OrganizationLineageNodeOut,
+    OrganizationLineageNodesOut,
+    OrganizationLineageObjectiveFactOut,
+    OrganizationLineageTransitionOut,
+)
 from api.organization_schemas import (
     OrganizationCandidateDetailOut,
     OrganizationCandidateOut,
@@ -27,6 +40,23 @@ from api.organization_schemas import (
 from api.security import ApiCapability, require_http_capability
 from infrastructure.logging import get_logger
 from infrastructure.settings import Settings
+from simulation.organization_lineage_models import (
+    OrganizationLineageEvidenceChange,
+    OrganizationLineageNode,
+    OrganizationLineageObjectiveFact,
+    OrganizationLineageTransition,
+)
+from simulation.organization_lineage_ports import (
+    OrganizationLineagePublicationError,
+    OrganizationLineageReadPort,
+    OrganizationLineageReadResult,
+)
+from simulation.organization_lineage_query import (
+    OrganizationLineageQueryError,
+    organization_lineage_publication_id,
+    select_organization_lineage_node_history,
+    select_organization_lineage_nodes,
+)
 from simulation.organization_models import (
     MAX_PAGE_ROWS,
     MAX_RESPONSE_BYTES,
@@ -53,6 +83,8 @@ _PURPOSE_CANDIDATE = "organization_candidate"
 _PURPOSE_LINEAGE = "organization_lineage"
 _PURPOSE_OPERATIONS = "organization_operations"
 _PURPOSE_COLLECTIVE_AGENCY = "organization_collective_agency"
+_PURPOSE_HISTORY_NODES = "organization_history_nodes"
+_PURPOSE_HISTORY_NODE = "organization_history_node"
 
 _STATUS_VALUES = (
     "recognized",
@@ -640,6 +672,303 @@ async def organization_collective_agency(
         run_id,
         recognition or "all",
         "present" if organization_id else "all",
+        len(items),
+    )
+    return payload
+
+
+def _history_reader(
+    reader: OrganizationLineageReadPort | None,
+) -> OrganizationLineageReadPort:
+    if reader is None:
+        raise service_unavailable(code="organization_lineage_disabled")
+    return reader
+
+
+def _load_history(
+    reader: OrganizationLineageReadPort, run_id: str
+) -> OrganizationLineageReadResult:
+    try:
+        loaded = reader.load(run_id)
+    except OrganizationLineagePublicationError as exc:
+        if exc.reason_code in {
+            "organization_lineage_store_corrupt",
+            "organization_lineage_store_unreadable",
+            "organization_lineage_store_symlink",
+            "organization_lineage_store_oversize",
+            "organization_lineage_store_unsupported_schema",
+            "organization_lineage_publication_digest_mismatch",
+            "organization_lineage_store_run_mismatch",
+        }:
+            raise service_unavailable(code=exc.reason_code) from exc
+        raise bad_request(code=exc.reason_code) from exc
+    if loaded is None:
+        raise not_found(code="organization_lineage_publication_missing")
+    return loaded
+
+
+def _history_transition_out(
+    row: OrganizationLineageTransition,
+) -> OrganizationLineageTransitionOut:
+    return OrganizationLineageTransitionOut(
+        transition_id=row.transition_id,
+        kind=row.kind,
+        provenance=row.provenance,
+        status=row.status,
+        predecessor_node_ids=row.predecessor_node_ids,
+        successor_node_ids=row.successor_node_ids,
+        effective_tick=row.effective_tick,
+        observed_boundary=row.observed_boundary,
+        owner_agent_id=row.owner_agent_id,
+        source_id=row.source_id,
+        carrier=row.carrier,
+        notices=row.notices,
+    )
+
+
+def _history_claim_out(
+    row: OrganizationLineageEvidenceChange,
+) -> OrganizationLineageEvidenceChangeOut:
+    return OrganizationLineageEvidenceChangeOut(
+        node_id=row.node_id,
+        lane=row.lane,
+        reference=row.reference,
+        observed_boundary=row.observed_boundary,
+        change=row.change,
+        status_token=row.status_token,
+        evidence_ref_digests=row.evidence_ref_digests,
+        first_tick=row.first_tick,
+        last_tick=row.last_tick,
+        attribution=row.attribution,
+    )
+
+
+def _history_fact_out(
+    row: OrganizationLineageObjectiveFact,
+) -> OrganizationLineageObjectiveFactOut:
+    return OrganizationLineageObjectiveFactOut(
+        node_id=row.node_id,
+        lane=row.lane,
+        reference=row.reference,
+        observed_boundary=row.observed_boundary,
+        fact_kind=row.fact_kind,
+        physical_ref=row.physical_ref,
+    )
+
+
+@router.get("/{run_id}/organizations/historical-lineage")
+def organization_historical_lineage_nodes(
+    run_id: str,
+    request: Request,
+    response: Response,
+    as_of: int | None = Query(default=None, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    settings: Settings = Depends(get_settings),
+    reader: OrganizationLineageReadPort | None = Depends(
+        get_organization_lineage_reader
+    ),
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    _authorize(request, settings)
+    codec = _codec(request)
+    loaded = _load_history(_history_reader(reader), run_id)
+    publication_id = organization_lineage_publication_id(loaded.snapshot_digest)
+    fingerprint = organization_query_fingerprint(
+        run_id,
+        publication_id,
+        _PURPOSE_HISTORY_NODES,
+        {"as_of": as_of},
+    )
+    offset = 0
+    if cursor:
+        offset = _decode_cursor(
+            codec,
+            cursor,
+            purpose=_PURPOSE_HISTORY_NODES,
+            run_id=run_id,
+            publication_id=publication_id,
+            snapshot_digest=loaded.snapshot_digest,
+            fingerprint=fingerprint,
+        ).offset
+    try:
+        page = select_organization_lineage_nodes(
+            loaded.snapshot,
+            as_of=as_of,
+            offset=offset,
+            limit=limit,
+        )
+    except OrganizationLineageQueryError as exc:
+        if exc.reason_code == "organization_lineage_boundary_unavailable":
+            raise not_found(code=exc.reason_code) from exc
+        raise bad_request(code=exc.reason_code) from exc
+    items = tuple(
+        OrganizationLineageNodeOut(
+            node_id=node.node_id,
+            owner_agent_id=node.owner_agent_id,
+            organization_id=node.organization_id,
+            creation_tick=node.creation_tick,
+            first_seen_boundary=node.first_seen_boundary,
+        )
+        for node in page.items
+        if isinstance(node, OrganizationLineageNode)
+    )
+    next_cursor = (
+        codec.encode(
+            purpose=_PURPOSE_HISTORY_NODES,
+            run_id=run_id,
+            publication_id=publication_id,
+            snapshot_digest=loaded.snapshot_digest,
+            offset=page.next_offset,
+            query_fingerprint=fingerprint,
+        )
+        if page.next_offset is not None
+        else None
+    )
+    payload = OrganizationLineageNodesOut(
+        snapshot_digest=loaded.snapshot_digest,
+        publication_id=publication_id,
+        as_of=page.as_of,
+        ticks_committed=loaded.snapshot.ticks_committed,
+        last_covered_boundary=loaded.snapshot.last_covered_boundary,
+        coverage=tuple(
+            OrganizationLineageCoverageOut(status=status, count=count)
+            for status, count in page.coverage
+        ),
+        items=items,
+        next_cursor=next_cursor,
+    ).model_dump()
+    _charge(payload)
+    _LOGGER.debug(
+        "organization_api_request route=historical_lineage_nodes run_id=%s rows=%s",
+        run_id,
+        len(items),
+    )
+    return payload
+
+
+@router.get("/{run_id}/organizations/historical-lineage/{node_id}")
+def organization_historical_lineage_node(
+    run_id: str,
+    node_id: str,
+    request: Request,
+    response: Response,
+    as_of: int | None = Query(default=None, ge=0),
+    view: Literal[
+        "transitions",
+        "records",
+        "resources",
+        "roles",
+        "membership_claims",
+        "physical_facts",
+    ] = Query(default="transitions"),
+    direction: Literal["predecessors", "successors"] | None = Query(default=None),
+    kind: Literal["split", "merge", "dissolve", "create_successor", "absorb"]
+    | None = Query(default=None),
+    depth: int | None = Query(default=None, ge=1, le=4),
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    settings: Settings = Depends(get_settings),
+    reader: OrganizationLineageReadPort | None = Depends(
+        get_organization_lineage_reader
+    ),
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    _authorize(request, settings)
+    if view != "transitions":
+        if direction is not None or kind is not None or depth is not None:
+            raise bad_request(code="organization_lineage_query_invalid")
+    resolved_direction = "successors" if direction is None else direction
+    resolved_depth = 1 if depth is None else depth
+    codec = _codec(request)
+    loaded = _load_history(_history_reader(reader), run_id)
+    publication_id = organization_lineage_publication_id(loaded.snapshot_digest)
+    fingerprint = organization_query_fingerprint(
+        run_id,
+        publication_id,
+        _PURPOSE_HISTORY_NODE,
+        {
+            "as_of": as_of,
+            "view": view,
+            "direction": resolved_direction if view == "transitions" else None,
+            "kind": kind if view == "transitions" else None,
+            "depth": resolved_depth if view == "transitions" else None,
+            "node_id": node_id,
+            "limit": limit,
+        },
+    )
+    offset = 0
+    if cursor:
+        offset = _decode_cursor(
+            codec,
+            cursor,
+            purpose=_PURPOSE_HISTORY_NODE,
+            run_id=run_id,
+            publication_id=publication_id,
+            snapshot_digest=loaded.snapshot_digest,
+            fingerprint=fingerprint,
+        ).offset
+    try:
+        page = select_organization_lineage_node_history(
+            loaded.snapshot,
+            node_id=node_id,
+            as_of=as_of,
+            view=view,
+            direction=resolved_direction,
+            kind=kind,
+            depth=resolved_depth,
+            offset=offset,
+            limit=limit,
+        )
+    except OrganizationLineageQueryError as exc:
+        if exc.reason_code in {
+            "organization_lineage_boundary_unavailable",
+            "organization_lineage_node_missing",
+        }:
+            raise not_found(code=exc.reason_code) from exc
+        raise bad_request(code=exc.reason_code) from exc
+
+    items: list[object] = []
+    for row in page.items:
+        if isinstance(row, OrganizationLineageTransition):
+            items.append(_history_transition_out(row))
+        elif isinstance(row, OrganizationLineageEvidenceChange):
+            items.append(_history_claim_out(row))
+        elif isinstance(row, OrganizationLineageObjectiveFact):
+            items.append(_history_fact_out(row))
+    next_cursor = (
+        codec.encode(
+            purpose=_PURPOSE_HISTORY_NODE,
+            run_id=run_id,
+            publication_id=publication_id,
+            snapshot_digest=loaded.snapshot_digest,
+            offset=page.next_offset,
+            query_fingerprint=fingerprint,
+        )
+        if page.next_offset is not None
+        else None
+    )
+    payload = OrganizationLineageNodeHistoryOut(
+        snapshot_digest=loaded.snapshot_digest,
+        publication_id=publication_id,
+        node_id=node_id,
+        view=view,
+        as_of=page.as_of,
+        ticks_committed=loaded.snapshot.ticks_committed,
+        last_covered_boundary=loaded.snapshot.last_covered_boundary,
+        coverage=tuple(
+            OrganizationLineageCoverageOut(status=status, count=count)
+            for status, count in page.coverage
+        ),
+        items=tuple(items),  # type: ignore[arg-type]
+        next_cursor=next_cursor,
+    ).model_dump()
+    _charge(payload)
+    _LOGGER.debug(
+        "organization_api_request route=historical_lineage_node run_id=%s "
+        "view=%s rows=%s",
+        run_id,
+        view,
         len(items),
     )
     return payload

@@ -152,6 +152,14 @@ def get_organization_reader(request: Request) -> OrganizationReadPort | None:
     return cast(OrganizationReadPort, reader)
 
 
+def get_organization_lineage_reader(request: Request) -> object | None:
+    """Return the read-only historical organization-lineage reader, or ``None``."""
+    reader = getattr(request.app.state, "organization_lineage_reader", None)
+    if reader is None:
+        return None
+    return reader
+
+
 def get_formal_rule_reader(request: Request) -> object | None:
     """Return the read-only formal-rule reader, or ``None`` when disabled."""
     return getattr(request.app.state, "formal_rule_reader", None)

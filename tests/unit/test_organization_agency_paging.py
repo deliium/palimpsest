@@ -34,7 +34,7 @@ pytestmark = pytest.mark.unit
 DIGEST = "a" * 64
 
 
-def test_cursor_purposes_are_exactly_six() -> None:
+def test_cursor_purposes_are_exactly_eight() -> None:
     assert ORGANIZATION_CURSOR_PURPOSES == (
         "organization_summary",
         "organization_candidates",
@@ -42,6 +42,8 @@ def test_cursor_purposes_are_exactly_six() -> None:
         "organization_lineage",
         "organization_operations",
         "organization_collective_agency",
+        "organization_history_nodes",
+        "organization_history_node",
     )
 
 

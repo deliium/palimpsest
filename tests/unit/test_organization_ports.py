@@ -25,6 +25,8 @@ def test_cursor_purposes_are_closed() -> None:
         "organization_lineage",
         "organization_operations",
         "organization_collective_agency",
+        "organization_history_nodes",
+        "organization_history_node",
     )
     with pytest.raises(OrganizationArtifactError):
         OrganizationCursor(

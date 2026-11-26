@@ -174,14 +174,14 @@ are presentation only; neither client advances the simulation.
 
 ## Versioned Extension Contract
 
-### Current baseline through V4-43
+### Current baseline through V4-44
 
 | Surface | Current contract |
 | --- | --- |
 | Default runner write | `runner-config-v4`; newer writes selected by enabled features |
 | Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags |
 | Closed commands / observer semantic types | 45 / 73 |
-| Metric families | 275 (unchanged by V4-36–V4-43; programmatic commons/resilience/collapse/institution-network/organization-politics reports only) |
+| Metric families | 275 (unchanged by V4-36–V4-44; programmatic commons/resilience/collapse/institution-network/organization-politics reports and organization-lineage snapshots only) |
 | Latest replay / codec pair | Disaster-active runs use reserved event 26 / codec `v24`; active ecology / overexploitation keep event 29 / codec `v27` / projector `v2`; disease-active runs use reserved event 24 / codec `v22`; measurement instruments still select `EVENT_SCHEMA_REPLAY_V28` / `v26`; travel-network runs use replay-v27 / `v25`; infrastructure-only runs keep replay-v23 / `v21`; prior maxima remain accepted |
 | Subjective pending codec | `finalization-command-v7` adds `commons-governance-state-v1` to the v6 medical/science/measurement state; `finalization-command-v6` remains medical beliefs; default is `finalization-command-v1`; this is not a world replay codec |
 | Alembic head | `0017` |
@@ -1594,3 +1594,20 @@ correctness for stance-less procedure merges and agency `first_tick` seeding
 stays local to existing owner ledgers and never feeds analysis findings back
 into cognition, admission, or stop selectors. Pins unchanged from V4-42. See
 `docs/organization-politics.md`.
+
+### V4-44 organization lineage seam
+
+V4-44 delivers detached historical organization continuity over owner-native
+lineage edges and attributed `org_ln_v1` lifecycle declarations
+(`split`/`merge`/`dissolve`/`create_successor`/`absorb`). Neutral
+`simulation.organization_lineage_evidence` boundary DTOs stay inspect-only.
+`analysis.organization_history` builds immutable
+`organization-lineage-snapshot-v1` rows; opt-in
+`experiments.organization_lineage_capture.run_with_organization_lineage_capture`
+never feeds cognition. Explicit publication lands under
+`organization-lineage-store-v1`, and GET-only
+`/v1/simulations/{run_id}/organizations/historical-lineage` serves authorized
+as-of queries. Continuity never inherits legitimacy. Legacy
+`/organizations/lineage` and Lineage Explorer contracts remain unchanged. No
+new capability flag, metric-catalog append, or SQL migration. Pins unchanged
+from V4-43. See `docs/organization-lineage.md`.

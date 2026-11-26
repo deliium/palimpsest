@@ -395,7 +395,7 @@ def test_exactly_six_get_routes_and_six_cursor_purposes() -> None:
         getattr(route, "path", "") for route in _routes(organization_router)
     }
     assert len(formal_paths) == 6
-    assert len(organization_paths) == 6
+    assert len(organization_paths) == 8
     assert not formal_paths & DISPUTE_ROUTE_PATHS
     assert not organization_paths & DISPUTE_ROUTE_PATHS
 

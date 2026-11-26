@@ -168,13 +168,13 @@ def _client(
 
 
 @pytest.mark.asyncio
-async def test_routes_are_six_get_only() -> None:
+async def test_routes_are_eight_get_only() -> None:
     routes = [
         route
         for route in router.routes
         if getattr(route, "path", "").startswith("/v1/simulations")
     ]
-    assert len(routes) == 6
+    assert len(routes) == 8
     assert all("GET" in getattr(route, "methods", set()) for route in routes)
 
 

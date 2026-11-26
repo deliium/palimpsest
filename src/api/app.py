@@ -284,6 +284,9 @@ def _attach_macro_society_reader(app: FastAPI) -> None:
 def _attach_organization_reader(app: FastAPI) -> None:
     from api.organization_cursor import OrganizationCursorCodec
     from persistence.organization_filesystem import create_organization_reader
+    from persistence.organization_lineage_filesystem import (
+        create_organization_lineage_reader,
+    )
 
     settings: Settings = app.state.settings
     secret = (
@@ -294,9 +297,13 @@ def _attach_organization_reader(app: FastAPI) -> None:
     if settings.organization_root is None or secret is None:
         app.state.organization_cursor_codec = None
         app.state.organization_reader = None
+        app.state.organization_lineage_reader = None
         return
     app.state.organization_cursor_codec = OrganizationCursorCodec.from_secret(secret)
     app.state.organization_reader = create_organization_reader(
+        settings.organization_root
+    )
+    app.state.organization_lineage_reader = create_organization_lineage_reader(
         settings.organization_root
     )
 

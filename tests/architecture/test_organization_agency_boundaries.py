@@ -112,8 +112,11 @@ def test_compatibility_pins_are_exact() -> None:
         "organization-snapshot-v2",
         "organization-snapshot-v3",
     )
-    assert ORGANIZATION_CURSOR_PURPOSES[-1] == "organization_collective_agency"
-    assert len(ORGANIZATION_CURSOR_PURPOSES) == 6
+    assert ORGANIZATION_CURSOR_PURPOSES[-2:] == (
+        "organization_history_nodes",
+        "organization_history_node",
+    )
+    assert len(ORGANIZATION_CURSOR_PURPOSES) == 8
 
 
 def test_registry_and_organizations_context_are_unchanged() -> None:
@@ -124,13 +127,13 @@ def test_registry_and_organizations_context_are_unchanged() -> None:
     assert spec.authority.value == "owner_scoped"
 
 
-def test_six_get_only_organization_routes() -> None:
+def test_eight_get_only_organization_routes() -> None:
     routes = [
         route
         for route in router.routes
         if getattr(route, "path", "").startswith("/v1/simulations")
     ]
-    assert len(routes) == 6
+    assert len(routes) == 8
     assert all("GET" in getattr(route, "methods", set()) for route in routes)
 
 

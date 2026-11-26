@@ -166,6 +166,7 @@ def test_simulation_operation_modules_are_detached(path: Path) -> None:
     if path.name not in {
         "organization_agency_ids.py",
         "organization_politics_evidence.py",
+        "organization_lineage_evidence.py",
     }:
         forbidden.add("agents")
     assert _import_roots(path) & forbidden == set()
@@ -307,7 +308,7 @@ def test_organization_routes_are_five_get_only_routes() -> None:
             for decorator in node.decorator_list
         )
     ]
-    assert len(routes) == 6
+    assert len(routes) == 8
     methods = {
         node.attr
         for node in ast.walk(tree)

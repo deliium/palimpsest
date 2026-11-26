@@ -124,7 +124,7 @@ def test_existing_route_paths_are_unchanged() -> None:
         if getattr(route, "methods", None) is not None
     }
     assert len(formal_rule_paths) == 6
-    assert len(organization_paths) == 6
+    assert len(organization_paths) == 8
     assert not formal_rule_paths & DISPUTE_PATHS
     assert not organization_paths & DISPUTE_PATHS
 

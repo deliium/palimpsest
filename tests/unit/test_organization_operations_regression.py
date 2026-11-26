@@ -81,9 +81,10 @@ def test_operation_route_is_get_only_with_six_routes() -> None:
             for decorator in node.decorator_list
         )
     ]
-    assert len(routes) == 6
+    assert len(routes) == 8
     source = ROUTE_MODULE.read_text(encoding="utf-8")
     assert "/organizations/operations" in source
+    assert "/organizations/historical-lineage" in source
     for verb in ("@router.post", "@router.put", "@router.patch", "@router.delete"):
         assert verb not in source
 

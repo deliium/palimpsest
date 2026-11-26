@@ -40,6 +40,8 @@ ORGANIZATION_CURSOR_PURPOSES: Final[tuple[str, ...]] = (
     "organization_lineage",
     "organization_operations",
     "organization_collective_agency",
+    "organization_history_nodes",
+    "organization_history_node",
 )
 
 

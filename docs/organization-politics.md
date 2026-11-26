@@ -1,6 +1,6 @@
 # Organization politics
 
-[← Institution networks](institution-networks.md) · [Back to README](../README.md) · [Development →](development.md)
+[← Institution networks](institution-networks.md) · [Back to README](../README.md) · [Organization lineage →](organization-lineage.md)
 
 Detached analysis-only composition owned by V4-43. Opt-in capture over an
 ordinary finalized run produces a programmatic
@@ -97,5 +97,5 @@ default v4 / latest opt-in v63, result v2, 45 commands, 73 observer semantics,
 ## See Also
 
 - [Institution networks](institution-networks.md)
-- [Scientific institutions](scientific-institutions.md)
+- [Organization lineage](organization-lineage.md)
 - [Development](development.md)

@@ -98,7 +98,7 @@ def test_six_formal_rule_routes_and_six_organization_routes() -> None:
         if getattr(route, "methods", None) is not None
     ]
     assert len(formal) == 6
-    assert len(organization) == 6
+    assert len(organization) == 8
     assert all(
         getattr(route, "methods", None) == {"GET"} for route in formal + organization
     )

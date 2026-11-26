@@ -745,6 +745,22 @@ uv run --frozen --python 3.12.14 pytest tests/unit/test_organization_politics_*.
 See [Organization politics](organization-politics.md). Analysis-only; no new
 route, metric-catalog append, or Alembic migration.
 
+## Organization-lineage verification
+
+```bash
+uv run --frozen --python 3.12.14 pytest tests/unit/test_organization_lineage_*.py \
+  tests/architecture/test_organization_lineage_boundaries.py \
+  tests/architecture/test_v4_architecture_invariants.py \
+  tests/unit/test_v1_regression_gate.py \
+  tests/unit/test_v2_scientific_invariants.py \
+  tests/unit/test_alembic_head_pin.py -q
+```
+
+See [Organization lineage](organization-lineage.md). Detached history with
+explicit capture/publication and GET-only `/organizations/historical-lineage`
+routes; no metric-catalog append or Alembic migration. Legacy
+`/organizations/lineage` remains unchanged.
+
 ## Scientific-model verification
 
 ```bash
