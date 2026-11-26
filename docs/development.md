@@ -719,6 +719,19 @@ uv run --frozen --python 3.12.14 pytest tests/unit/test_collapse_recovery*.py \
 See [Collapse and recovery](collapse-recovery.md). Analysis-only; disasters are
 not required; no new route, metric-catalog append, or Alembic migration.
 
+## Institution-network verification
+
+```bash
+uv run --frozen --python 3.12.14 pytest tests/unit/test_institution_networks_*.py \
+  tests/architecture/test_institution_networks_boundaries.py \
+  tests/unit/test_v1_regression_gate.py \
+  tests/unit/test_v2_scientific_invariants.py \
+  tests/unit/test_alembic_head_pin.py -q
+```
+
+See [Institution networks](institution-networks.md). Analysis-only; no new
+route, metric-catalog append, or Alembic migration.
+
 ## Scientific-model verification
 
 ```bash

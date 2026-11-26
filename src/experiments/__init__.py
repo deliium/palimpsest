@@ -300,6 +300,10 @@ from experiments.collapse_recovery_capture import (
     CollapseCaptureResult,
     run_with_collapse_recovery_capture,
 )
+from experiments.institution_networks_capture import (
+    InstitutionNetworkCaptureResult,
+    run_with_institution_network_capture,
+)
 from experiments.resilience_capture import (
     ResilienceCaptureResult,
     run_with_resilience_capture,
@@ -1063,6 +1067,8 @@ __all__ = [
     "run_with_medical_beliefs_capture",
     "run_with_collapse_recovery_capture",
     "CollapseCaptureResult",
+    "run_with_institution_network_capture",
+    "InstitutionNetworkCaptureResult",
     "run_with_resilience_capture",
     "ResilienceCaptureResult",
     "scientific_hypotheses_scenario",

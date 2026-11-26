@@ -5373,8 +5373,6 @@ class SimulationRunner:
         ``WorldSnapshot`` / raw ledger.
         """
 
-        from world.models import LifeStatus
-
         from simulation.resilience_evidence import (
             MAX_RESILIENCE_FRAME_ROWS,
             MAX_RESILIENCE_INFRASTRUCTURE_ASSETS,
@@ -5389,6 +5387,7 @@ class SimulationRunner:
             count_normalized_rows,
             quantity_tenths,
         )
+        from world.models import LifeStatus
 
         await self._assert_finalized_boundary_ready(allow_terminal=True)
         boundary_tick = self._ticks_committed
@@ -5433,7 +5432,9 @@ class SimulationRunner:
             region_spec = snapshot.regions_migration
             if region_spec is not None:
                 for membership in region_spec.location_regions:
-                    location_regions[membership.location_id.value] = membership.region_id
+                    location_regions[membership.location_id.value] = (
+                        membership.region_id
+                    )
 
             body_by_id = {body.entity_id: body for body in snapshot.bodies}
             runtime_by_agent = {
@@ -5564,6 +5565,318 @@ class SimulationRunner:
             len(facts.stocks),
             len(facts.infrastructure),
             len(facts.owners),
+        )
+        return facts
+
+    async def export_institution_network_boundary(
+        self, *, include_controlled_custody: bool = False
+    ) -> object:
+        """Export a narrow institutional-network witness at a finalized boundary.
+
+        Inspect-only: never advances ticks, installs sinks, or returns a
+        ``WorldSnapshot`` / raw event history.
+        """
+
+        from simulation.institution_networks_evidence import (
+            MAX_INSTITUTION_NETWORK_BOUNDARY_ROSTER,
+            MAX_INSTITUTION_NETWORK_BOUNDARY_ROWS,
+            InstitutionNetworkBatchReceipt,
+            InstitutionNetworkBoundaryFacts,
+            InstitutionNetworkCustodyRow,
+            InstitutionNetworkEvidenceError,
+            InstitutionNetworkKnowledgeRow,
+            InstitutionNetworkMandateRow,
+            InstitutionNetworkOwnerLedgerBundle,
+            InstitutionNetworkRegistrationRow,
+            InstitutionNetworkRepositoryRow,
+            count_institution_network_boundary_rows,
+        )
+        from world.models import LifeStatus
+
+        await self._assert_finalized_boundary_ready(allow_terminal=True)
+        boundary_tick = self._ticks_committed
+        if boundary_tick > 0:
+            preceding = next(
+                (
+                    receipt
+                    for receipt in self._finalized_tick_receipts
+                    if receipt.resulting_tick == boundary_tick
+                ),
+                None,
+            )
+            if preceding is None:
+                raise InstitutionNetworkEvidenceError(
+                    "institution_networks_boundary_receipt_missing"
+                )
+        else:
+            preceding = None
+
+        registrations = self._engine.ordered_registrations
+        if len(registrations) > MAX_INSTITUTION_NETWORK_BOUNDARY_ROSTER:
+            raise InstitutionNetworkEvidenceError(
+                "institution_networks_boundary_roster_overflow"
+            )
+
+        live_hash = objective_projection_hash(
+            self._engine.detached_objective_projection()
+        )
+        if boundary_tick == 0:
+            body_hash: str | None = None
+        else:
+            assert preceding is not None
+            if live_hash != preceding.objective_state_hash:
+                raise InstitutionNetworkEvidenceError(
+                    "institution_networks_boundary_hash_mismatch"
+                )
+            body_hash = live_hash
+
+        body_by_id = {
+            body.entity_id: body for body in self._engine.detached_bodies()
+        }
+        runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
+
+        registration_rows: list[InstitutionNetworkRegistrationRow] = []
+        owner_ledgers: list[InstitutionNetworkOwnerLedgerBundle] = []
+        mandate_rows: list[InstitutionNetworkMandateRow] = []
+        knowledge_rows: list[InstitutionNetworkKnowledgeRow] = []
+
+        for registration in sorted(
+            registrations, key=lambda item: item.entity_id.value
+        ):
+            body = body_by_id.get(registration.entity_id)
+            if body is None:
+                raise InstitutionNetworkEvidenceError(
+                    "institution_networks_boundary_invalid_input"
+                )
+            living = body.life_status is LifeStatus.ALIVE
+            registration_rows.append(
+                InstitutionNetworkRegistrationRow(
+                    entity_id=body.entity_id.value,
+                    agent_id=registration.agent_id.value,
+                    living=living,
+                )
+            )
+            runtime = runtime_by_agent.get(registration.agent_id)
+            if runtime is None or runtime.status is AgentRuntimeStatus.TERMINAL:
+                continue
+            checkpoint = runtime.export_runtime_checkpoint()
+            owner_ledgers.append(
+                InstitutionNetworkOwnerLedgerBundle(
+                    agent_id=registration.agent_id.value,
+                    organization_concepts=getattr(
+                        checkpoint, "organization_concepts", None
+                    ),
+                    organization_operations=getattr(
+                        checkpoint, "organization_operations", None
+                    ),
+                    representation=getattr(checkpoint, "representation", None),
+                    practical_knowledge=getattr(
+                        checkpoint, "practical_knowledge", None
+                    ),
+                )
+            )
+            representation = getattr(checkpoint, "representation", None)
+            for mandate in getattr(representation, "mandates", ()) or ():
+                status = getattr(getattr(mandate, "status", None), "value", None)
+                if status is None:
+                    status = str(getattr(mandate, "status", "") or "")
+                if status != "recognized":
+                    continue
+                if bool(getattr(mandate, "revoked", False)):
+                    continue
+                representative = getattr(mandate, "representative_id", None)
+                scope_subject = getattr(mandate, "scope_subject", None)
+                if not isinstance(representative, str) or not representative:
+                    continue
+                if not isinstance(scope_subject, str) or not scope_subject:
+                    continue
+                end_tick = getattr(mandate, "end_tick", None)
+                last_tick = (
+                    boundary_tick
+                    if end_tick is None
+                    else int(end_tick)
+                )
+                mandate_rows.append(
+                    InstitutionNetworkMandateRow(
+                        owner_agent_id=registration.agent_id.value,
+                        representative_entity_id=representative,
+                        status=status,
+                        scope_subject=scope_subject,
+                        first_tick=int(getattr(mandate, "start_tick", 0)),
+                        last_tick=last_tick,
+                    )
+                )
+            knowledge_ledger = getattr(checkpoint, "practical_knowledge", None)
+            for entry in getattr(knowledge_ledger, "entries", ()) or ():
+                teacher = getattr(entry, "teacher_agent_id", None)
+                if teacher is None:
+                    continue
+                teacher_id = getattr(teacher, "value", teacher)
+                if not isinstance(teacher_id, str) or not teacher_id:
+                    continue
+                capability = getattr(entry, "capability_anchor", None)
+                if not isinstance(capability, str) or not capability:
+                    continue
+                evidence_refs = getattr(entry, "evidence_refs", ()) or ()
+                teach_occurrence = ""
+                for ref in evidence_refs:
+                    if isinstance(ref, str) and ref:
+                        teach_occurrence = ref
+                        break
+                if not teach_occurrence:
+                    continue
+                recipe = getattr(entry, "content_key", None)
+                recipe_id = recipe if isinstance(recipe, str) and recipe else None
+                knowledge_rows.append(
+                    InstitutionNetworkKnowledgeRow(
+                        owner_agent_id=registration.agent_id.value,
+                        teacher_agent_id=teacher_id,
+                        capability_anchor=capability,
+                        teach_occurrence_id=teach_occurrence,
+                        knowledge_entry_id=str(entry.entry_id),
+                        acquired_tick=int(getattr(entry, "acquired_tick", 0)),
+                        active=bool(getattr(entry, "active", False)),
+                        recipe_id=recipe_id,
+                    )
+                )
+
+        custody_rows: tuple[InstitutionNetworkCustodyRow, ...] = ()
+        repository_rows: tuple[InstitutionNetworkRepositoryRow, ...] = ()
+        if include_controlled_custody:
+            objective = self._engine.detached_objective_facts()
+            built_custody: list[InstitutionNetworkCustodyRow] = []
+            for item in getattr(objective, "items", ()) or ():
+                holder = getattr(item, "holder_id", None)
+                if holder is None:
+                    continue
+                kind = getattr(getattr(item, "kind", None), "value", None)
+                if kind is None:
+                    kind = str(getattr(item, "kind", "item") or "item")
+                built_custody.append(
+                    InstitutionNetworkCustodyRow(
+                        entity_id=item.entity_id.value
+                        if hasattr(getattr(item, "entity_id", None), "value")
+                        else str(item.entity_id),
+                        holder_entity_id=holder.value
+                        if hasattr(holder, "value")
+                        else str(holder),
+                        kind=str(kind),
+                    )
+                )
+            custody_rows = tuple(
+                sorted(
+                    built_custody,
+                    key=lambda row: (row.entity_id, row.holder_entity_id),
+                )
+            )
+            built_repos: list[InstitutionNetworkRepositoryRow] = []
+            for repository in getattr(objective, "repositories", ()) or ():
+                repo_id = getattr(repository, "entity_id", None)
+                repo_token = (
+                    repo_id.value if hasattr(repo_id, "value") else str(repo_id)
+                )
+                kind = getattr(getattr(repository, "kind", None), "value", "repository")
+                for member in getattr(repository, "members", ()) or ():
+                    member_id = getattr(member, "entity_id", member)
+                    member_token = (
+                        member_id.value
+                        if hasattr(member_id, "value")
+                        else str(member_id)
+                    )
+                    built_repos.append(
+                        InstitutionNetworkRepositoryRow(
+                            repository_id=str(repo_token),
+                            member_id=str(member_token),
+                            kind=str(kind),
+                        )
+                    )
+            repository_rows = tuple(
+                sorted(
+                    built_repos,
+                    key=lambda row: (row.repository_id, row.member_id),
+                )
+            )
+
+        batch_receipt: InstitutionNetworkBatchReceipt | None = None
+        tick_result = self._engine.last_tick_result
+        if boundary_tick > 0 and tick_result is not None:
+            from simulation.runner_models import RunnerAttemptStatus
+
+            attempt_id = None
+            if self._attempt_receipts:
+                latest = self._attempt_receipts[-1]
+                if latest.status is RunnerAttemptStatus.FINALIZED:
+                    attempt_ref = getattr(latest, "attempt_id", None)
+                    attempt_id = getattr(attempt_ref, "value", None)
+                    if attempt_id is None and attempt_ref is not None:
+                        attempt_id = str(attempt_ref) or None
+            occurrence_id = None
+            if tick_result.events:
+                first_event = tick_result.events[0].event
+                occurrence_id = getattr(
+                    getattr(first_event, "occurrence_id", None), "value", None
+                )
+            batch_receipt = InstitutionNetworkBatchReceipt(
+                occurrence_tick=tick_result.tick.value,
+                resulting_revision=tick_result.resulting_revision.value,
+                event_count=len(tick_result.events),
+                attempt_id=attempt_id,
+                run_id=self._run_id.value,
+                occurrence_id=occurrence_id,
+            )
+
+        total = count_institution_network_boundary_rows(
+            registrations=tuple(registration_rows),
+            mandates=tuple(mandate_rows),
+            knowledge=tuple(knowledge_rows),
+            custody=custody_rows,
+            repositories=repository_rows,
+        )
+        if total > MAX_INSTITUTION_NETWORK_BOUNDARY_ROWS:
+            raise InstitutionNetworkEvidenceError(
+                "institution_networks_boundary_row_overflow"
+            )
+
+        facts = InstitutionNetworkBoundaryFacts(
+            run_id=self._run_id.value,
+            config_fingerprint=runner_config_fingerprint(self._config),
+            boundary_tick=boundary_tick,
+            revision=self._engine.revision.value,
+            body_projection_hash=body_hash,
+            history_length=self._engine.history_length,
+            registrations=tuple(registration_rows),
+            owner_ledgers=tuple(owner_ledgers),
+            mandates=tuple(
+                sorted(
+                    mandate_rows,
+                    key=lambda row: (
+                        row.owner_agent_id,
+                        row.representative_entity_id,
+                        row.scope_subject,
+                    ),
+                )
+            ),
+            knowledge=tuple(
+                sorted(
+                    knowledge_rows,
+                    key=lambda row: (
+                        row.owner_agent_id,
+                        row.knowledge_entry_id,
+                    ),
+                )
+            ),
+            custody=custody_rows,
+            repositories=repository_rows,
+            batch_receipt=batch_receipt,
+        )
+        _LOG.debug(
+            "institution_network_boundary_exported run_id=%s boundary_tick=%s "
+            "registration_count=%s mandate_count=%s knowledge_count=%s",
+            facts.run_id,
+            facts.boundary_tick,
+            len(facts.registrations),
+            len(facts.mandates),
+            len(facts.knowledge),
         )
         return facts
 

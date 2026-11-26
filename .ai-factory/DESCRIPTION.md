@@ -1037,3 +1037,12 @@ graph with continuity annotations, and programmatic
 composite score, new authority, route, metric-catalog append, or SQL migration.
 Disasters are not required. Pins unchanged from V4-40. See
 `docs/collapse-recovery.md`.
+
+V4-42 (institution networks, 2026-11-26) lands detached analysis-only
+institutional dependence and cascade composition: five lanes (resources,
+records, roles, skills, services), evidence-qualified provider → consumer
+graphs, labeled hypothetical/observed cascades, and programmatic
+`institution-network-report-v1` via opt-in
+`run_with_institution_network_capture`. No organization mortality flag,
+composite severity, new authority, route, metric-catalog append, or SQL
+migration. Pins unchanged from V4-41. See `docs/institution-networks.md`.
