@@ -1046,3 +1046,12 @@ graphs, labeled hypothetical/observed cascades, and programmatic
 `run_with_institution_network_capture`. No organization mortality flag,
 composite severity, new authority, route, metric-catalog append, or SQL
 migration. Pins unchanged from V4-41. See `docs/institution-networks.md`.
+
+V4-43 (organization politics, 2026-11-26) lands detached analysis-only
+organization disagreement composition over existing organization agency and
+operation speech plus physical help and death receipts: five disagreement
+kinds, reciprocal-help plus aligned-position faction-like patterns, and
+programmatic `organization-politics-report-v1` via opt-in
+`run_with_organization_politics_capture`. No political-party types, binding
+vote, organization actor, new authority, route, metric-catalog append, or SQL
+migration. Pins unchanged from V4-42. See `docs/organization-politics.md`.

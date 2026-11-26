@@ -174,14 +174,14 @@ are presentation only; neither client advances the simulation.
 
 ## Versioned Extension Contract
 
-### Current baseline through V4-42
+### Current baseline through V4-43
 
 | Surface | Current contract |
 | --- | --- |
 | Default runner write | `runner-config-v4`; newer writes selected by enabled features |
 | Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags |
 | Closed commands / observer semantic types | 45 / 73 |
-| Metric families | 275 (unchanged by V4-36–V4-42; programmatic commons/resilience/collapse/institution-network reports only) |
+| Metric families | 275 (unchanged by V4-36–V4-43; programmatic commons/resilience/collapse/institution-network/organization-politics reports only) |
 | Latest replay / codec pair | Disaster-active runs use reserved event 26 / codec `v24`; active ecology / overexploitation keep event 29 / codec `v27` / projector `v2`; disease-active runs use reserved event 24 / codec `v22`; measurement instruments still select `EVENT_SCHEMA_REPLAY_V28` / `v26`; travel-network runs use replay-v27 / `v25`; infrastructure-only runs keep replay-v23 / `v21`; prior maxima remain accepted |
 | Subjective pending codec | `finalization-command-v7` adds `commons-governance-state-v1` to the v6 medical/science/measurement state; `finalization-command-v6` remains medical beliefs; default is `finalization-command-v1`; this is not a world replay codec |
 | Alembic head | `0017` |
@@ -1579,3 +1579,18 @@ Neutral `simulation.institution_networks_evidence` DTOs stay inspect-only.
 No organization mortality flag, composite severity, route, metric-catalog
 append, or SQL migration. Pins unchanged from V4-41. See
 `docs/institution-networks.md`.
+
+### V4-43 organization politics seam
+
+V4-43 delivers detached analysis-only organization-politics composition over
+existing organization agency/operation speech plus physical help and death
+receipts: five disagreement kinds, reciprocal-help plus aligned-position
+faction-like patterns, and programmatic `organization-politics-report-v1` via
+opt-in `experiments.organization_politics_capture.run_with_organization_politics_capture`.
+Neutral `simulation.organization_politics_evidence` DTOs stay inspect-only.
+No political-party types, binding vote, organization actor, route,
+metric-catalog append, or SQL migration. Supporting cognition ledger
+correctness for stance-less procedure merges and agency `first_tick` seeding
+stays local to existing owner ledgers and never feeds analysis findings back
+into cognition, admission, or stop selectors. Pins unchanged from V4-42. See
+`docs/organization-politics.md`.

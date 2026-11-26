@@ -127,4 +127,7 @@ def test_v56_is_accepted_and_v57_stays_absent() -> None:
 
 def test_organization_modules_do_not_reference_the_v4_flag_seam() -> None:
     for path in sorted(SRC.rglob("organization_*.py")):
+        # Trusted experiments capture may gate on the owned organizations flag.
+        if "experiments" in path.parts:
+            continue
         assert "v4_capability_flags" not in path.read_text(encoding="utf-8"), path

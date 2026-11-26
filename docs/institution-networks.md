@@ -1,6 +1,6 @@
 # Institution networks
 
-[← Collapse and recovery](collapse-recovery.md) · [Back to README](../README.md) · [Development →](development.md)
+[← Collapse and recovery](collapse-recovery.md) · [Back to README](../README.md) · [Organization politics →](organization-politics.md)
 
 Detached analysis-only composition owned by V4-42. Opt-in capture over an
 ordinary finalized run produces a programmatic `institution-network-report-v1`

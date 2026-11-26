@@ -732,6 +732,19 @@ uv run --frozen --python 3.12.14 pytest tests/unit/test_institution_networks_*.p
 See [Institution networks](institution-networks.md). Analysis-only; no new
 route, metric-catalog append, or Alembic migration.
 
+## Organization-politics verification
+
+```bash
+uv run --frozen --python 3.12.14 pytest tests/unit/test_organization_politics_*.py \
+  tests/architecture/test_organization_politics_isolation.py \
+  tests/unit/test_v1_regression_gate.py \
+  tests/unit/test_v2_scientific_invariants.py \
+  tests/unit/test_alembic_head_pin.py -q
+```
+
+See [Organization politics](organization-politics.md). Analysis-only; no new
+route, metric-catalog append, or Alembic migration.
+
 ## Scientific-model verification
 
 ```bash

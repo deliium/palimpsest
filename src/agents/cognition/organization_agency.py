@@ -2490,7 +2490,7 @@ def apply_organization_agency_update(
             work_concept.notices.add("implementation_truncated")
             ledger_notices.add("implementation_truncated")
 
-        first_ticks = [1]
+        first_ticks = [current_tick]
         last_ticks = [current_tick]
         for item in work_concept.proposals:
             first_ticks.append(item.first_tick)

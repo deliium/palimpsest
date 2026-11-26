@@ -2595,16 +2595,19 @@ def _merge_family(
                 | set(getattr(record, "evidence_refs", ()))
             )
         )[: _DEFAULT_OPERATION_POLICY.max_evidence_per_record]
-        merged[key] = replace(
-            current,
-            owner_support_count=support,
-            contest_count=contest,
-            stance=type(current.stance)(stance),
-            first_tick=first,
-            last_tick=last,
-            decision_ref=decision_ref,
-            evidence_refs=refs,
-        )
+        # Procedure-action beliefs track outcome, not stance; only rewrite stance
+        # when the family record actually carries that field.
+        updates: dict[str, object] = {
+            "owner_support_count": support,
+            "contest_count": contest,
+            "first_tick": first,
+            "last_tick": last,
+            "decision_ref": decision_ref,
+            "evidence_refs": refs,
+        }
+        if hasattr(current, "stance"):
+            updates["stance"] = type(current.stance)(stance)
+        merged[key] = replace(current, **updates)
     return [merged[key] for key in order]
 
 

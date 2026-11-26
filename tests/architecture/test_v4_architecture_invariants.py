@@ -119,6 +119,8 @@ ALLOWED_FLAG_REFERENCES = {
     "experiments/disease_scenario.py",
     "experiments/commons_governance_scenario.py",
     "experiments/disaster_scenario.py",
+    "experiments/institution_networks_capture.py",
+    "experiments/organization_politics_capture.py",
     "research_runner/path_dependence_cli.py",
     "research_runner/path_dependence_composition.py",
     "simulation/replay.py",

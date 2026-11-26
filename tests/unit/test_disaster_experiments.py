@@ -21,10 +21,6 @@ from experiments.disaster_scenario import (
     DISASTERS_EXPERIMENT_ID,
     disasters_scenario,
 )
-from tests.fakes.resilience_disaster_fixture import (
-    drought_schedule_entry,
-    drought_stock_base,
-)
 from experiments.models import (
     condition_fingerprint,
 )
@@ -62,6 +58,10 @@ from simulation.runner_models import (
     example_public_goods_spec,
 )
 from simulation.serialization import encode_domain
+from tests.fakes.resilience_disaster_fixture import (
+    drought_schedule_entry,
+    drought_stock_base,
+)
 from tests.simulation_helpers import (
     alive_body,
     make_item,

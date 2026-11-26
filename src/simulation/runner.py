@@ -5880,6 +5880,148 @@ class SimulationRunner:
         )
         return facts
 
+    async def export_organization_politics_boundary(self) -> object:
+        """Export a narrow organization-politics witness at a finalized boundary.
+
+        Inspect-only: never advances ticks, installs sinks, or returns a
+        ``WorldSnapshot`` / raw event history.
+        """
+
+        from simulation.organization_politics_evidence import (
+            OrganizationPoliticsBoundary,
+            OrganizationPoliticsEvidenceError,
+            PoliticsRegistrationRow,
+            project_organization_politics_owner_scope,
+            project_organization_politics_receipts,
+        )
+        from world.models import LifeStatus
+
+        await self._assert_finalized_boundary_ready(allow_terminal=True)
+        boundary_tick = self._ticks_committed
+        if boundary_tick > 0:
+            preceding = next(
+                (
+                    receipt
+                    for receipt in self._finalized_tick_receipts
+                    if receipt.resulting_tick == boundary_tick
+                ),
+                None,
+            )
+            if preceding is None:
+                raise OrganizationPoliticsEvidenceError(
+                    "organization_politics_evidence_corrupt_batch"
+                )
+            live_hash = objective_projection_hash(
+                self._engine.detached_objective_projection()
+            )
+            if live_hash != preceding.objective_state_hash:
+                raise OrganizationPoliticsEvidenceError(
+                    "organization_politics_evidence_corrupt_batch"
+                )
+
+        registrations = self._engine.ordered_registrations
+        body_by_id = {
+            body.entity_id: body for body in self._engine.detached_bodies()
+        }
+        runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
+
+        registration_rows: list[PoliticsRegistrationRow] = []
+        scope_rows: list[object] = []
+        office_rows: list[object] = []
+        coverage_codes: set[str] = set()
+
+        for registration in sorted(
+            registrations, key=lambda item: item.entity_id.value
+        ):
+            body = body_by_id.get(registration.entity_id)
+            if body is None:
+                raise OrganizationPoliticsEvidenceError(
+                    "organization_politics_evidence_invalid_input"
+                )
+            living = body.life_status is LifeStatus.ALIVE
+            registration_rows.append(
+                PoliticsRegistrationRow(
+                    entity_id=body.entity_id.value,
+                    agent_id=registration.agent_id.value,
+                    living=living,
+                )
+            )
+            runtime = runtime_by_agent.get(registration.agent_id)
+            if runtime is None:
+                coverage_codes.add("owner_runtime_missing")
+                continue
+            if runtime.status is AgentRuntimeStatus.TERMINAL:
+                coverage_codes.add("owner_runtime_terminal")
+                continue
+            checkpoint = runtime.export_runtime_checkpoint()
+            owner_scope, owner_offices, owner_coverage = (
+                project_organization_politics_owner_scope(
+                    owner_agent_id=registration.agent_id.value,
+                    organization_concepts=getattr(
+                        checkpoint, "organization_concepts", None
+                    ),
+                    office_concepts=getattr(checkpoint, "office_concepts", None),
+                )
+            )
+            scope_rows.extend(owner_scope)
+            office_rows.extend(owner_offices)
+            coverage_codes.update(owner_coverage)
+
+        batch = None
+        tick_result = self._engine.last_tick_result
+        if boundary_tick > 0:
+            if tick_result is None:
+                raise OrganizationPoliticsEvidenceError(
+                    "organization_politics_evidence_corrupt_batch"
+                )
+            if tick_result.tick.value + 1 != boundary_tick:
+                raise OrganizationPoliticsEvidenceError(
+                    "organization_politics_evidence_tick_mismatch"
+                )
+            if tick_result.resulting_revision.value != self._engine.revision.value:
+                raise OrganizationPoliticsEvidenceError(
+                    "organization_politics_evidence_revision_mismatch"
+                )
+            batch = project_organization_politics_receipts(
+                tick_result,
+                registrations,
+                run_id=self._run_id.value,
+            )
+
+        facts = OrganizationPoliticsBoundary(
+            run_id=self._run_id.value,
+            boundary_tick=boundary_tick,
+            revision=self._engine.revision.value,
+            registrations=tuple(registration_rows),
+            scope_rows=tuple(
+                sorted(
+                    scope_rows,  # type: ignore[arg-type]
+                    key=lambda row: (row.owner_agent_id, row.concept_id),
+                )
+            ),
+            offices=tuple(
+                sorted(
+                    office_rows,  # type: ignore[arg-type]
+                    key=lambda row: (row.owner_agent_id, row.office_id),
+                )
+            ),
+            batch=batch,
+            coverage_reason_codes=tuple(sorted(coverage_codes)),
+        )
+        _LOG.debug(
+            "organization_politics_boundary_exported run_id=%s boundary_tick=%s "
+            "registration_count=%s scope_count=%s office_count=%s "
+            "receipt_count=%s coverage_codes=%s",
+            facts.run_id,
+            facts.boundary_tick,
+            len(facts.registrations),
+            len(facts.scope_rows),
+            len(facts.offices),
+            0 if facts.batch is None else len(facts.batch.receipts),
+            len(facts.coverage_reason_codes),
+        )
+        return facts
+
     def export_runtime_checkpoint(self) -> RunnerRuntimeCheckpoint:
         """Export rehydratable runner state (no subjective payloads)."""
         pending_tick = None

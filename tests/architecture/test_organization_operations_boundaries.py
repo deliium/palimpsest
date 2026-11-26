@@ -162,8 +162,11 @@ def test_simulation_operation_modules_are_detached(path: Path) -> None:
         "experiments",
         "observer",
     }
-    # The explicit simulation bridge may re-export cognition id helpers.
-    if path.name != "organization_agency_ids.py":
+    # Explicit simulation bridges may import cognition parsers/id helpers.
+    if path.name not in {
+        "organization_agency_ids.py",
+        "organization_politics_evidence.py",
+    }:
         forbidden.add("agents")
     assert _import_roots(path) & forbidden == set()
 
