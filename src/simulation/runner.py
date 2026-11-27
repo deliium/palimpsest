@@ -22,6 +22,10 @@ if TYPE_CHECKING:
         IdeologyBeliefBoundary,
     )
     from simulation.new_agent_initialization import BlankSlateStoreCounts
+    from simulation.religion_like_evidence import (
+        ReligionLikeBoundary,
+        ReligionLikeStudy,
+    )
     from world.lifecycle import AgentLifecycleRecord
 
 from agents.cognition.communication_strategy import (
@@ -6617,6 +6621,199 @@ class SimulationRunner:
             facts.coverage.missing_owners,
             facts.coverage.missing_histories,
             facts.coverage.missing_supports,
+        )
+        return facts
+
+    async def export_religion_like_boundary(
+        self, *, study: ReligionLikeStudy
+    ) -> ReligionLikeBoundary:
+        """Export one detached religion-like evidence boundary for research.
+
+        Inspect-only: never advances ticks, installs sinks, mutates subjective
+        state, or returns raw events/checkpoints. Analysis receives only
+        neutral coded evidence and coverage markers.
+        """
+
+        from simulation.religion_like_evidence import (
+            MAX_BOUNDARY_OWNERS,
+            CodedEvidenceRow,
+            NativeScanBudget,
+            OwnerLaneCoverage,
+            ReligionLikeBoundary,
+            ReligionLikeEvidenceError,
+            ReligionLikeStudy,
+            project_religion_like_owner,
+        )
+        from simulation.run_control import AgentRuntimeCheckpoint
+        from world.models import LifeStatus
+
+        if type(study) is not ReligionLikeStudy:
+            raise ReligionLikeEvidenceError(
+                "religion_like_evidence_invalid_study"
+            )
+
+        await self._assert_finalized_boundary_ready(allow_terminal=True)
+        boundary_tick = self._ticks_committed
+        boundary_revision = self._engine.revision.value
+
+        if boundary_tick > 0:
+            if not self._finalized_tick_receipts:
+                raise ReligionLikeEvidenceError(
+                    "religion_like_evidence_corrupt_batch"
+                )
+            receipt = self._finalized_tick_receipts[-1]
+            tick_result = self._engine.last_tick_result
+            if tick_result is None:
+                raise ReligionLikeEvidenceError(
+                    "religion_like_evidence_corrupt_batch"
+                )
+            if (
+                receipt.tick != boundary_tick - 1
+                or receipt.resulting_tick != boundary_tick
+                or receipt.resulting_revision != boundary_revision
+                or receipt.base_revision != tick_result.base_revision.value
+                or receipt.resulting_revision
+                != tick_result.resulting_revision.value
+                or receipt.event_count != len(tick_result.events)
+            ):
+                raise ReligionLikeEvidenceError(
+                    "religion_like_evidence_corrupt_batch"
+                )
+            live_hash = objective_projection_hash(
+                self._engine.detached_objective_projection()
+            )
+            if live_hash != receipt.objective_state_hash:
+                raise ReligionLikeEvidenceError(
+                    "religion_like_evidence_corrupt_batch"
+                )
+            seen_event_ids: set[str] = set()
+            for record in tick_result.events:
+                event = record.event
+                if event.run_id != self._run_id.value:
+                    raise ReligionLikeEvidenceError(
+                        "religion_like_evidence_run_mismatch"
+                    )
+                if event.tick != boundary_tick - 1:
+                    raise ReligionLikeEvidenceError(
+                        "religion_like_evidence_native_tick_mismatch"
+                    )
+                if event.resulting_revision.value != boundary_revision:
+                    raise ReligionLikeEvidenceError(
+                        "religion_like_evidence_revision_mismatch"
+                    )
+                if event.event_id.value in seen_event_ids:
+                    raise ReligionLikeEvidenceError(
+                        "religion_like_evidence_duplicate_event"
+                    )
+                seen_event_ids.add(event.event_id.value)
+
+        registrations = self._engine.ordered_registrations
+        bodies = self._engine.detached_bodies()
+        body_by_id = {body.entity_id: body for body in bodies}
+        if len(body_by_id) != len(bodies):
+            raise ReligionLikeEvidenceError(
+                "religion_like_evidence_corrupt_batch"
+            )
+        runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
+        if len(runtime_by_agent) != len(self._runtimes):
+            raise ReligionLikeEvidenceError(
+                "religion_like_evidence_corrupt_batch"
+            )
+        seen_entities: set[object] = set()
+        seen_agents: set[object] = set()
+        living: list[str] = []
+        selected_lanes = study.selected_lanes
+        budget = NativeScanBudget()
+        rows: list[CodedEvidenceRow] = []
+        coverage: list[OwnerLaneCoverage] = []
+
+        for registration in sorted(
+            registrations, key=lambda item: item.agent_id.value
+        ):
+            if (
+                registration.entity_id in seen_entities
+                or registration.agent_id in seen_agents
+            ):
+                raise ReligionLikeEvidenceError(
+                    "religion_like_evidence_corrupt_batch"
+                )
+            seen_entities.add(registration.entity_id)
+            seen_agents.add(registration.agent_id)
+            body = body_by_id.get(registration.entity_id)
+            if body is None:
+                raise ReligionLikeEvidenceError(
+                    "religion_like_evidence_corrupt_batch"
+                )
+            if body.life_status is not LifeStatus.ALIVE:
+                continue
+            owner_id = registration.agent_id.value
+            living.append(owner_id)
+            if len(living) > MAX_BOUNDARY_OWNERS:
+                raise ReligionLikeEvidenceError(
+                    "religion_like_evidence_quota"
+                )
+            runtime = runtime_by_agent.get(registration.agent_id)
+            if runtime is None:
+                reason = "owner_missing"
+            elif runtime.status is not AgentRuntimeStatus.ACTIVE:
+                reason = "owner_inactive"
+            else:
+                budget.charge(1)
+                checkpoint = runtime.export_runtime_checkpoint()
+                if type(checkpoint) is not AgentRuntimeCheckpoint:
+                    raise ReligionLikeEvidenceError(
+                        "religion_like_evidence_corrupt_batch"
+                    )
+                projection = project_religion_like_owner(
+                    checkpoint,
+                    run_id=self._run_id.value,
+                    owner_id=owner_id,
+                    boundary_tick=boundary_tick,
+                    study=study,
+                    budget=budget,
+                )
+                rows.extend(projection.rows)
+                coverage.extend(projection.coverage)
+                continue
+            for lane in selected_lanes:
+                coverage.append(
+                    OwnerLaneCoverage(
+                        owner_id=owner_id,
+                        lane=lane,
+                        status="unavailable",
+                        reason_code=reason,
+                    )
+                )
+
+        if (
+            self._ticks_committed != boundary_tick
+            or self._engine.tick.value != boundary_tick
+            or self._engine.revision.value != boundary_revision
+        ):
+            raise ReligionLikeEvidenceError(
+                "religion_like_evidence_cursor_changed"
+            )
+        if len(coverage) != len(living) * len(selected_lanes):
+            raise ReligionLikeEvidenceError(
+                "religion_like_evidence_incomplete_coverage"
+            )
+
+        facts = ReligionLikeBoundary(
+            run_id=self._run_id.value,
+            boundary_tick=boundary_tick,
+            revision=boundary_revision,
+            study_digest=study.digest,
+            living_owners=tuple(living),
+            rows=tuple(rows),
+            coverage=tuple(coverage),
+        )
+        _LOG.debug(
+            "religion_like_boundary_exported run_id=%s boundary_tick=%s "
+            "living=%s rows=%s",
+            facts.run_id,
+            facts.boundary_tick,
+            len(facts.living_owners),
+            len(facts.rows),
         )
         return facts
 
