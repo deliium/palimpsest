@@ -778,6 +778,23 @@ See [Ideology-like systems](ideology-like-systems.md). Detached exact
 belief-theme coding and programmatic report; no `Ideology` domain type, route,
 metric-catalog append, or Alembic migration.
 
+## Religion-like systems verification
+
+```bash
+uv run --frozen --python 3.12.14 pytest -q \
+  tests/unit/test_religion_like_evidence.py \
+  tests/unit/test_religion_like_systems.py \
+  tests/unit/test_religion_like_lineage.py \
+  tests/unit/test_religion_like_boundary.py \
+  tests/unit/test_religion_like_capture.py \
+  tests/unit/test_religion_like_runner.py \
+  tests/architecture/test_religion_like_boundaries.py
+```
+
+See [Religion-like systems](religion-like-systems.md). Detached eight-lane
+researcher profiles and evidence-qualified lineage; no `Religion` domain type,
+capability flag, route, metric-catalog append, or Alembic migration.
+
 ## Scientific-model verification
 
 ```bash

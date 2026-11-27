@@ -1084,3 +1084,19 @@ report never feeds cognition, memory, prompts, admission, or stop selectors.
 Pins unchanged from V4-44: runner v4/v55/v56 with latest opt-in v63, result v2/v3,
 45 commands, 73 observer semantic types, 275 metric families, Alembic `0017`,
 `/v1`, and `observer-protocol-v1`. See `docs/ideology-like-systems.md`.
+
+V4-46 (religion-like systems, 2026-11-27) lands detached analysis-only
+composition over eight native owner-scoped lanes: myths, rituals, symbols,
+norms, institutions, identity, historical narratives, and authority roles. An
+explicit versioned researcher study declares exact source selectors and
+contrastive combination profiles; myth and ritual are researcher codings, not
+native religion labels. `simulation.religion_like_evidence` projects guarded
+finalized-boundary rows and coverage; `analysis.religion_like_systems` and
+`analysis.religion_like_lineage` evaluate fixed 32-tick windows and
+evidence-qualified forward-only lineage; opt-in
+`experiments.religion_like_systems_capture.run_with_religion_like_systems_capture`
+builds the in-process `religion-like-systems-report-v1` after ordinary
+execution. There is no `Religion` domain type, gameplay mechanic, behavior
+controller, global registry, route, metric-catalog append, capability flag, or
+SQL migration; the report never feeds cognition, memory, prompts, admission, or
+stop selectors. Pins unchanged from V4-45. See `docs/religion-like-systems.md`.

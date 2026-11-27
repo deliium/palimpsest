@@ -1632,3 +1632,28 @@ is the only opt-in producer and builds the programmatic
 in-process only and never feeds cognition, memory, prompts, admission, observer
 semantics, or stop selectors. Pins unchanged from V4-44. See
 `docs/ideology-like-systems.md`.
+
+### V4-46 religion-like systems seam
+
+V4-46 adds detached analysis-only religion-like composition over eight native
+owner-scoped lanes (myths, rituals, symbols, norms, institutions, identity,
+historical narratives, authority roles). It adds no capability flag, context,
+runner/result schema, command, event, observer semantic type, write pair, API
+route, metric-catalog family, SQL migration, or Godot overlay.
+`simulation.religion_like_evidence` projects exact researcher-coded rows and
+closed coverage markers at guarded finalized boundaries; a versioned
+`religion-like-study-v1` declares selectors and contrastive profiles. No native
+label, testimony, authority belief, or shared byproduct becomes proof.
+`analysis.religion_like_systems` evaluates fixed non-overlapping 32-tick
+windows, retains exact endpoint signatures and separate per-atom support, and
+distinguishes `matched`, `insufficient_coverage`, and complete no-match.
+`analysis.religion_like_lineage` links adjacent nodes only through an exact
+same-owner native row or explicit narrative parent→child witness in a declared
+anchor lane, keeping composition changes separate from same-row symbol
+revisions. Opt-in
+`experiments.religion_like_systems_capture.run_with_religion_like_systems_capture`
+builds the in-process `religion-like-systems-report-v1` after ordinary
+execution and never changes the scientific result. There is no `Religion`
+domain type, gameplay mechanic, behavior controller, universal score,
+population label, or global registry. Pins unchanged from V4-45. See
+`docs/religion-like-systems.md`.
