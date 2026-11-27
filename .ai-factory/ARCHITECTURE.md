@@ -174,7 +174,7 @@ are presentation only; neither client advances the simulation.
 
 ## Versioned Extension Contract
 
-### Current baseline through V4-44
+### Current baseline through V4-45
 
 | Surface | Current contract |
 | --- | --- |
@@ -1611,3 +1611,24 @@ as-of queries. Continuity never inherits legitimacy. Legacy
 `/organizations/lineage` and Lineage Explorer contracts remain unchanged. No
 new capability flag, metric-catalog append, or SQL migration. Pins unchanged
 from V4-43. See `docs/organization-lineage.md`.
+
+### V4-45 ideology-like systems seam
+
+V4-45 adds detached analysis-only ideology-like belief composition; it adds no
+capability flag, context, runner/result schema, command, event, observer semantic
+type, write pair, API route, metric-catalog family, SQL migration, or Godot
+overlay. `simulation.ideology_belief_evidence` projects native `Belief` and
+`SemanticBelief` records, committed addressed deliveries, and exact
+revision/support witnesses at guarded finalized boundaries. An explicit
+versioned researcher codebook maps exact semantic claims or literal legacy
+propositions to five theme atoms; there is no `Ideology` domain type, behavior
+controller, global registry, or label taxonomy. `analysis.ideology_like_clusters`
+and `analysis.ideology_like_systems` derive overlapping 32-tick cross-theme
+cores, coherence, complete-case structured-contact concentration, exact
+evidence-linked uptake, adjacent-window persistence, and change panels.
+`experiments.ideology_like_systems_capture.run_with_ideology_like_systems_capture`
+is the only opt-in producer and builds the programmatic
+`ideology-like-systems-report-v1` after ordinary execution. The report is
+in-process only and never feeds cognition, memory, prompts, admission, observer
+semantics, or stop selectors. Pins unchanged from V4-44. See
+`docs/ideology-like-systems.md`.

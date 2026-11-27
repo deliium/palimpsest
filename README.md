@@ -132,6 +132,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Institution networks](docs/institution-networks.md) | Detached five-lane institutional dependence graphs, labeled cascades, programmatic `institution-network-report-v1` |
 | [Organization politics](docs/organization-politics.md) | Detached five disagreement kinds, faction-like patterns from help plus positions, programmatic `organization-politics-report-v1`, no political parties |
 | [Organization lineage](docs/organization-lineage.md) | Agent-attributed split/merge/dissolve/successor/absorb history, opt-in capture, immutable snapshot, authorized as-of queries; no legitimacy inheritance |
+| [Ideology-like systems](docs/ideology-like-systems.md) | Detached exact belief-theme coding, cross-theme cores, coherence/contact/transmission/persistence/change panels, programmatic report; no Ideology type |
 | [Economic cascades](docs/economic-cascades.md) | Five objective disruption classes, observable dependency edges, bounded `linked`/`unlinked`/`unresolved` chains, snapshot/store, seven GET routes, and Research UI panel |
 | [Long-horizon scalability](docs/long-horizon-scalability.md) | Measured 10k/100k lanes, historical query/latency evidence, verified envelope, retirement/archive/client limits |
 | [Persistence](docs/persistence.md) | Event store, Alembic through `0017`, subjective + scientific evidence, run control, stream outbox, replay |
@@ -180,5 +181,6 @@ Optional V3 civilization overlays (regions, settlements, migration, completed-ex
 - [Institution networks](docs/institution-networks.md)
 - [Organization politics](docs/organization-politics.md)
 - [Organization lineage](docs/organization-lineage.md)
+- [Ideology-like systems](docs/ideology-like-systems.md)
 
 Current catalog: 275 metric families (the V4-27 landing reported 250 metric families); 17 V4 contexts / `v4-context-map-v6`; 12 owned / 0 unowned; disaster replay 26/`v24`, ecology 29/`v27`, `/v1`, `observer-protocol-v1`, Alembic `0017`.

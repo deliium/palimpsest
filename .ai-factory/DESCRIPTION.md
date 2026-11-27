@@ -1064,3 +1064,23 @@ filesystem publication, and authorized as-of GET queries under
 never feeds cognition. Legacy `/organizations/lineage` stays unchanged. No new
 capability flag, metric-catalog append, or SQL migration. Pins unchanged from
 V4-43. See `docs/organization-lineage.md`.
+
+V4-45 (ideology-like systems, 2026-11-27) lands detached analysis-only
+composition over native `Belief` and `SemanticBelief` records. An explicit
+versioned researcher codebook maps exact semantic claims or literal legacy
+propositions to five theme atoms (`legitimate_authority`,
+`resource_distribution`, `group_identity`, `acceptable_behavior`,
+`social_organization`). `simulation.ideology_belief_evidence` exports guarded
+finalized-boundary evidence, activation/support witnesses, and committed
+addressed deliveries; `analysis.ideology_like_clusters` and
+`analysis.ideology_like_systems` derive overlapping 32-tick cross-theme cores,
+coherence, structured-contact concentration, exact evidence-linked uptake,
+persistence episodes, and change panels. Opt-in
+`experiments.ideology_like_systems_capture.run_with_ideology_like_systems_capture`
+builds the in-process `ideology-like-systems-report-v1` after ordinary
+execution. There is no `Ideology` domain type, behavior controller, global
+registry, route, metric-catalog append, capability flag, or SQL migration; the
+report never feeds cognition, memory, prompts, admission, or stop selectors.
+Pins unchanged from V4-44: runner v4/v55/v56 with latest opt-in v63, result v2/v3,
+45 commands, 73 observer semantic types, 275 metric families, Alembic `0017`,
+`/v1`, and `observer-protocol-v1`. See `docs/ideology-like-systems.md`.

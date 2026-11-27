@@ -100,6 +100,7 @@ also cover searches and shell access; they are behavioral rules for other agents
 | Institution networks | `docs/institution-networks.md` | Detached five-lane dependence graphs, labeled cascades, programmatic report |
 | Organization politics | `docs/organization-politics.md` | Detached five disagreement kinds, faction-like patterns, programmatic report, no political parties |
 | Organization lineage | `docs/organization-lineage.md` | Agent-attributed lifecycle history, opt-in capture, as-of queries, no legitimacy inheritance |
+| Ideology-like systems | `docs/ideology-like-systems.md` | Detached belief-theme coding, cross-theme cores, five measures, programmatic report, no Ideology type |
 | Lineage explorer | `docs/lineage-explorer.md` | Eight-family read-only lineage graph API, optional capture, cursors and availability semantics |
 | Observer | `docs/observer.md` | Read-only region and journey presentation |
 | Physical simulation | `docs/physical-simulation.md` | Discrete journeys, fatigue, capacity, and death |

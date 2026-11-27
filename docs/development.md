@@ -761,6 +761,23 @@ explicit capture/publication and GET-only `/organizations/historical-lineage`
 routes; no metric-catalog append or Alembic migration. Legacy
 `/organizations/lineage` remains unchanged.
 
+## Ideology-like systems verification
+
+```bash
+uv run --frozen --python 3.12.14 pytest -q \
+  tests/unit/test_ideology_belief_evidence.py \
+  tests/unit/test_ideology_belief_boundary.py \
+  tests/unit/test_ideology_like_clusters.py \
+  tests/unit/test_ideology_like_systems.py \
+  tests/unit/test_ideology_like_systems_capture.py \
+  tests/unit/test_ideology_like_systems_runner.py \
+  tests/architecture/test_ideology_like_systems_boundaries.py
+```
+
+See [Ideology-like systems](ideology-like-systems.md). Detached exact
+belief-theme coding and programmatic report; no `Ideology` domain type, route,
+metric-catalog append, or Alembic migration.
+
 ## Scientific-model verification
 
 ```bash
