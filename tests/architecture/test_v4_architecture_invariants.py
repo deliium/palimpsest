@@ -122,6 +122,7 @@ ALLOWED_FLAG_REFERENCES = {
     "experiments/institution_networks_capture.py",
     "experiments/organization_politics_capture.py",
     "experiments/organization_lineage_capture.py",
+    "experiments/civilization_analytics_capture.py",
     "research_runner/path_dependence_cli.py",
     "research_runner/path_dependence_composition.py",
     "simulation/replay.py",

@@ -422,6 +422,20 @@ entry rate may differ only for the `population_size` axis.
   five lanes stay absent rather than inferred. See
   `docs/macro-societies.md`.
 
+## Civilization analytics
+
+- `PALIMPSEST_CIVILIZATION_ANALYTICS_ROOT`: reader-only root for immutable
+  `civilization-analytics-snapshot-v1` revisions. Absent disables the six GET
+  routes with `503 civilization_analytics_disabled`; it never starts capture,
+  analysis, or publication.
+- `PALIMPSEST_CIVILIZATION_ANALYTICS_CURSOR_KEY`: optional `SecretStr` of at
+  least 32 UTF-8 bytes. A reader and cursor signer are attached only when both
+  settings are present; there is no implicit key or live fallback.
+- Publication is an explicit Python call through
+  `publish_civilization_analytics(completed_capture, publisher)`; there is no
+  CLI producer or API publication route. See
+  [Civilization analytics](civilization-analytics.md).
+
 ## Civilization overlay reader
 
 Optional V3 civilization overlays are read from a finished-run publication. The

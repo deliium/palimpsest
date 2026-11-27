@@ -1657,3 +1657,28 @@ execution and never changes the scientific result. There is no `Religion`
 domain type, gameplay mechanic, behavior controller, universal score,
 population label, or global registry. Pins unchanged from V4-45. See
 `docs/religion-like-systems.md`.
+
+### V4-47 civilization-analytics seam
+
+V4-47 adds a detached, read-only historical composition over five lanes from one
+ordinary finalized run. It adds no capability flag, V4 context, runner/result
+schema, command, event, observer semantic type, write pair, API version, metric
+family, or SQL migration. `experiments.civilization_analytics_capture` installs
+bounded physical and cultural sinks on a fresh runner only when an explicit
+study is supplied; capture-on/off runs share scientific results and objective
+state. `experiments.civilization_analytics_sources` joins exact boundaries into
+32-tick windows with explicit lane coverage; missing middle evidence stays
+unavailable and is never zero or a cross-gap edge. `analysis.civilization_*`
+owns pure deterministic detection and forward-only lineage; a multi-region
+candidate requires institutional, economic and cultural witnesses with
+disjoint native roots, and same-region/co-located similarity never becomes an
+edge. `simulation.civilization_analytics_*` owns only neutral snapshot DTOs,
+codec and read/publication ports; `experiments.civilization_analytics_publication`
+is the sole analysis-to-artifact bridge; `persistence.civilization_analytics_filesystem`
+stores 16 bounded immutable revisions per run with a per-run POSIX lock and
+no-clobber commit. Six GET-only `/v1/simulations/{run_id}/civilization-analytics`
+routes require `SUBJECTIVE_DEBUG`, a 64-hex snapshot digest and no-store
+responses. The Research UI adds a read-only panel using explicit digest
+selection. No analytical `civ-` ID is readable by `WorldEngine`, admission,
+stop selectors, cognition, memory, prompts, observer semantics, replay, or
+either client's write path. Pins are unchanged from V4-46.

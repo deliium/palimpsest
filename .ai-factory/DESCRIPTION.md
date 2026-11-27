@@ -1100,3 +1100,25 @@ execution. There is no `Religion` domain type, gameplay mechanic, behavior
 controller, global registry, route, metric-catalog append, capability flag, or
 SQL migration; the report never feeds cognition, memory, prompts, admission, or
 stop selectors. Pins unchanged from V4-45. See `docs/religion-like-systems.md`.
+
+V4-47 (civilization analytics, 2026-11-28) lands a read-only, opt-in historical
+view over five detached lanes from one ordinary finalized run. Explicit
+`experiments.civilization_analytics_capture` seals bounded physical, cultural,
+institutional and typed event evidence; `experiments.civilization_analytics_sources`
+normalizes macro-society, institutional, economic, cultural and demographic
+history at exact 32-tick cutoffs; `analysis.civilization_candidates` requires a
+three-lane disjoint-root proof for multi-region `civ-` candidates and reports
+separate regional panels; `analysis.civilization_transitions` folds
+emergence, first observation, observed-after-gap, continuation, expansion,
+fragmentation, merger and successor without bridging gaps. The neutral
+`civilization-analytics-snapshot-v1` and `civilization-analytics-store-v1`
+publish immutable digest-pinned revisions with explicit revision selection;
+six GET-only dual-gated `/v1/simulations/{run_id}/civilization-analytics` routes
+require `SUBJECTIVE_DEBUG`, and the Research UI adds a read-only panel. No
+capability flag, runner/result schema, command, event, replay pair, observer
+semantic, metric family or SQL migration is added; analytical IDs never enter
+`WorldEngine`, runner decisions, cognition, memory, prompts or replay. Pins
+remain 275 metric families, 45 commands, 73 observer semantic types, 17 V4
+contexts / 12 owned flags, runner v4/v55/v56 with latest opt-in v63, result
+v2/v3, replay-v27/codec v25 (or the selected channel pair), Alembic `0017`,
+`/v1` and `observer-protocol-v1`. See `docs/civilization-analytics.md`.

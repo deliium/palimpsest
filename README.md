@@ -135,6 +135,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Ideology-like systems](docs/ideology-like-systems.md) | Detached exact belief-theme coding, cross-theme cores, coherence/contact/transmission/persistence/change panels, programmatic report; no Ideology type |
 | [Religion-like systems](docs/religion-like-systems.md) | Detached eight-lane researcher profiles over myths, rituals, symbols, norms, institutions, identity, historical narratives, and authority roles; evidence-qualified lineage |
 | [Economic cascades](docs/economic-cascades.md) | Five objective disruption classes, observable dependency edges, bounded `linked`/`unlinked`/`unresolved` chains, snapshot/store, seven GET routes, and Research UI panel |
+| [Civilization analytics](docs/civilization-analytics.md) | Read-only composition of macro-society, institutional, economic, cultural and demographic history; `civ-` analytical candidates, emergence/expansion/fragmentation/merger/successor lineage, regional panels, digest-pinned snapshot/store/routes and Research UI; no engine dependency |
 | [Long-horizon scalability](docs/long-horizon-scalability.md) | Measured 10k/100k lanes, historical query/latency evidence, verified envelope, retirement/archive/client limits |
 | [Persistence](docs/persistence.md) | Event store, Alembic through `0017`, subjective + scientific evidence, run control, stream outbox, replay |
 

@@ -29,6 +29,7 @@ from api.routes import (
     accounting_ledgers_router,
     borders_router,
     branches_router,
+    civilization_analytics_router,
     civilization_router,
     competing_theories_router,
     credit_relationships_router,
@@ -218,7 +219,10 @@ async def _api_error_exception_handler(
     """Starlette-compatible wrapper (handler signature uses Exception)."""
     if not isinstance(exc, ApiError):
         raise exc
-    return await api_error_handler(request, exc)
+    response = await api_error_handler(request, exc)
+    if "/civilization-analytics" in request.url.path:
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @asynccontextmanager
@@ -278,6 +282,32 @@ def _attach_macro_society_reader(app: FastAPI) -> None:
     app.state.macro_society_cursor_codec = MacroSocietyCursorCodec.from_secret(secret)
     app.state.macro_society_reader = create_macro_society_reader(
         settings.macro_society_root
+    )
+
+
+def _attach_civilization_analytics_reader(app: FastAPI) -> None:
+    from api.civilization_analytics_cursor import (
+        CivilizationAnalyticsCursorCodec,
+    )
+    from persistence.civilization_analytics_filesystem import (
+        create_civilization_analytics_reader,
+    )
+
+    settings: Settings = app.state.settings
+    secret = (
+        settings.civilization_analytics_cursor_key.get_secret_value().encode("utf-8")
+        if settings.civilization_analytics_cursor_key is not None
+        else None
+    )
+    if settings.civilization_analytics_root is None or secret is None:
+        app.state.civilization_analytics_cursor_codec = None
+        app.state.civilization_analytics_reader = None
+        return
+    app.state.civilization_analytics_cursor_codec = (
+        CivilizationAnalyticsCursorCodec.from_secret(secret)
+    )
+    app.state.civilization_analytics_reader = create_civilization_analytics_reader(
+        settings.civilization_analytics_root
     )
 
 
@@ -1106,6 +1136,7 @@ def create_app(
     app.state.settings = resolved
     _attach_lineage_service(app)
     _attach_macro_society_reader(app)
+    _attach_civilization_analytics_reader(app)
     _attach_organization_reader(app)
     _attach_formal_rule_reader(app)
     _attach_dispute_reader(app)
@@ -1157,6 +1188,7 @@ def create_app(
     app.include_router(debugger_router)
     app.include_router(lineage_router)
     app.include_router(macro_society_router)
+    app.include_router(civilization_analytics_router)
     app.include_router(organization_router)
     app.include_router(formal_rule_router)
     app.include_router(dispute_router)

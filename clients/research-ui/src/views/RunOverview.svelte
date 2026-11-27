@@ -37,6 +37,7 @@
   import MigrationPanel from './MigrationPanel.svelte'
   import EconomyPanel from './EconomyPanel.svelte'
   import MacroSocietiesPanel from './MacroSocietiesPanel.svelte'
+  import CivilizationAnalyticsPanel from './CivilizationAnalyticsPanel.svelte'
   import FormalRulesPanel from './FormalRulesPanel.svelte'
   import DisputesPanel from './DisputesPanel.svelte'
   import EvidencePanel from './EvidencePanel.svelte'
@@ -122,6 +123,7 @@
           { id: 'institutions', label: 'Institutions' },
           { id: 'societies', label: 'Societies' },
           { id: 'macro-societies', label: 'Macro-societies' },
+          { id: 'civilization-analytics', label: 'Civilization analytics' },
           { id: 'organizations', label: 'Organizations' },
           { id: 'formal-rules', label: 'Formal rules' },
           { id: 'disputes', label: 'Disputes' },
@@ -356,6 +358,8 @@
     <SocietiesPanel {runId} {selection} />
   {:else if view === 'macro-societies'}
     <MacroSocietiesPanel {runId} {selection} />
+  {:else if view === 'civilization-analytics'}
+    <CivilizationAnalyticsPanel {runId} {selection} />
   {:else if view === 'organizations'}
     <OrganizationsPanel {runId} {selection} />
   {:else if view === 'formal-rules'}

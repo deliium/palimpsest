@@ -267,6 +267,21 @@ evidence-rich 100k completion is not claimed; the generational 100k lane can
 complete ticks with an extinct final population, which is a throughput result
 only.
 
+## Civilization analytics (V4-47)
+
+```bash
+uv run --frozen --python 3.12.14 pytest \
+  tests/unit/test_civilization_analytics_capture.py \
+  tests/unit/test_civilization_analytics_sources.py \
+  tests/unit/test_civilization_analytics_positive_run.py \
+  tests/unit/test_civilization_analytics_snapshot.py \
+  tests/unit/test_civilization_analytics_store.py \
+  tests/unit/test_civilization_analytics_api.py \
+  tests/unit/test_civilization_candidates.py \
+  tests/unit/test_civilization_transitions.py \
+  tests/architecture/test_civilization_analytics_boundaries.py -q
+```
+
 ## V3 generational civilization benchmark
 
 The thirty-case suite and its qualification harness are documented in
