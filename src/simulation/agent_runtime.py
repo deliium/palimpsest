@@ -4443,6 +4443,19 @@ class AgentRuntime:
         """Export only the detached owner state used by lineage projection."""
         return self.export_runtime_checkpoint()
 
+    def _snapshot_legacy_beliefs_for_research(self) -> tuple[Belief, ...]:
+        """Return the live owner's legacy belief snapshot for research inspection.
+
+        Trusted in-process accessor used only by the guarded runner boundary
+        exporter. It never mutates state or installs a sink.
+        """
+        if self._status is not AgentRuntimeStatus.ACTIVE:
+            raise AgentRuntimeError(
+                AgentRuntimeErrorCode.INVALID_INPUT,
+                agent_id=self._agent.agent_id.value,
+            )
+        return self._belief_reader.snapshot()
+
     def export_runtime_checkpoint(self) -> object:
         """Export detached runtime state for rehydration."""
         from simulation.retired_owners import RetiredOwnerRecord

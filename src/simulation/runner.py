@@ -17,6 +17,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
 if TYPE_CHECKING:
+    from simulation.ideology_belief_evidence import (
+        BeliefThemeCodebook,
+        IdeologyBeliefBoundary,
+    )
     from simulation.new_agent_initialization import BlankSlateStoreCounts
     from world.lifecycle import AgentLifecycleRecord
 
@@ -6220,6 +6224,399 @@ class SimulationRunner:
             len(facts.offices),
             0 if facts.batch is None else len(facts.batch.receipts),
             len(facts.coverage_reason_codes),
+        )
+        return facts
+
+    async def export_ideology_belief_boundary(
+        self, *, codebook: BeliefThemeCodebook
+    ) -> IdeologyBeliefBoundary:
+        """Export one detached belief-evidence boundary for research analysis.
+
+        Inspect-only: never advances ticks, installs sinks, mutates subjective
+        state, or returns raw events/memories. Analysis receives only neutral
+        evidence DTOs.
+        """
+
+        from memory import (
+            BeliefActivationState,
+            canonical_claim_identity,
+            transmission_root_for_trace,
+        )
+        from memory.models import MemoryRunId, MemorySourceKind
+        from simulation.ideology_belief_evidence import (
+            MAX_BOUNDARY_HISTORY_CALLS,
+            MAX_BOUNDARY_MEMORY_LOOKUPS,
+            MAX_BOUNDARY_REVISIONS,
+            ActivationSupport,
+            ActivationWitness,
+            BeliefThemeCodebook,
+            DeliveryProjection,
+            IdeologyBeliefBoundary,
+            IdeologyBeliefCoverage,
+            IdeologyBeliefEvidenceError,
+            project_addressed_deliveries,
+            project_owner_beliefs,
+            trace_supports_semantic_claim,
+        )
+        from world.models import LifeStatus
+
+        if type(codebook) is not BeliefThemeCodebook:
+            raise IdeologyBeliefEvidenceError(
+                "ideology_belief_evidence_invalid_codebook"
+            )
+
+        await self._assert_finalized_boundary_ready(allow_terminal=True)
+        boundary_tick = self._ticks_committed
+        boundary_revision = self._engine.revision.value
+
+        tick_result = None
+        delivery_projection = DeliveryProjection(deliveries=())
+        if boundary_tick > 0:
+            if not self._finalized_tick_receipts:
+                raise IdeologyBeliefEvidenceError(
+                    "ideology_belief_evidence_corrupt_batch"
+                )
+            receipt = self._finalized_tick_receipts[-1]
+            tick_result = self._engine.last_tick_result
+            if tick_result is None:
+                raise IdeologyBeliefEvidenceError(
+                    "ideology_belief_evidence_corrupt_batch"
+                )
+            if (
+                receipt.tick != boundary_tick - 1
+                or receipt.resulting_tick != boundary_tick
+                or receipt.resulting_revision != boundary_revision
+                or receipt.base_revision != tick_result.base_revision.value
+                or receipt.resulting_revision
+                != tick_result.resulting_revision.value
+                or receipt.event_count != len(tick_result.events)
+            ):
+                raise IdeologyBeliefEvidenceError(
+                    "ideology_belief_evidence_corrupt_batch"
+                )
+            live_hash = objective_projection_hash(
+                self._engine.detached_objective_projection()
+            )
+            if live_hash != receipt.objective_state_hash:
+                raise IdeologyBeliefEvidenceError(
+                    "ideology_belief_evidence_corrupt_batch"
+                )
+            seen_event_ids: set[str] = set()
+            for record in tick_result.events:
+                event = record.event
+                if event.run_id != self._run_id.value:
+                    raise IdeologyBeliefEvidenceError(
+                        "ideology_belief_evidence_run_mismatch"
+                    )
+                if event.tick != boundary_tick - 1:
+                    raise IdeologyBeliefEvidenceError(
+                        "ideology_belief_evidence_tick_mismatch"
+                    )
+                if event.resulting_revision.value != boundary_revision:
+                    raise IdeologyBeliefEvidenceError(
+                        "ideology_belief_evidence_revision_mismatch"
+                    )
+                if event.event_id.value in seen_event_ids:
+                    raise IdeologyBeliefEvidenceError(
+                        "ideology_belief_evidence_duplicate_event"
+                    )
+                seen_event_ids.add(event.event_id.value)
+            delivery_projection = project_addressed_deliveries(
+                tick_result,
+                self._engine.ordered_registrations,
+                run_id=self._run_id.value,
+                codebook=codebook,
+            )
+
+        registrations = self._engine.ordered_registrations
+        body_by_id = {
+            body.entity_id: body for body in self._engine.detached_bodies()
+        }
+        runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
+        bundle_by_agent = {
+            bundle.runtime.agent_id: bundle for bundle in self._agents
+        }
+        entity_to_agent = {
+            registration.entity_id.value: registration.agent_id.value
+            for registration in registrations
+        }
+        expected_run = MemoryRunId(self._run_id.value)
+
+        living: list[str] = []
+        portfolios: list[object] = []
+        witnesses: list[ActivationWitness] = []
+        coverage_codes: set[str] = set()
+        native_heads = 0
+        coded_rows = 0
+        inactive_heads = 0
+        opaque_rows = 0
+        unmatched_rows = 0
+        duplicate_projections = 0
+        below_threshold = 0
+        missing_owners = 0
+        missing_histories = 0
+        missing_supports = 0
+        ambiguous_activations = 0
+        history_calls = 0
+        revision_total = 0
+        memory_lookup: dict[tuple[str, str], MemoryTrace | None] = {}
+
+        for registration in sorted(
+            registrations, key=lambda item: item.agent_id.value
+        ):
+            body = body_by_id.get(registration.entity_id)
+            if body is None:
+                raise IdeologyBeliefEvidenceError(
+                    "ideology_belief_evidence_corrupt_batch"
+                )
+            if body.life_status is not LifeStatus.ALIVE:
+                continue
+            owner_id = registration.agent_id.value
+            living.append(owner_id)
+            runtime = runtime_by_agent.get(registration.agent_id)
+            bundle = bundle_by_agent.get(registration.agent_id)
+            if (
+                runtime is None
+                or bundle is None
+                or runtime.status is not AgentRuntimeStatus.ACTIVE
+            ):
+                missing_owners += 1
+                coverage_codes.add("owner_runtime_missing")
+                continue
+            scope = bundle.bundle.scope
+            if (
+                scope.run_id != expected_run
+                or scope.owner_id != registration.agent_id
+            ):
+                raise IdeologyBeliefEvidenceError(
+                    "ideology_belief_evidence_ownership"
+                )
+            try:
+                semantic_heads = await bundle.bundle.belief.snapshot()
+                legacy_beliefs = runtime._snapshot_legacy_beliefs_for_research()
+            except Exception:
+                missing_owners += 1
+                coverage_codes.add("owner_portfolio_unavailable")
+                continue
+            portfolio = project_owner_beliefs(
+                owner_id, legacy_beliefs, semantic_heads, codebook
+            )
+            portfolios.append(portfolio)
+            native_heads += portfolio.counts.native_heads
+            coded_rows += portfolio.counts.coded_rows
+            inactive_heads += portfolio.counts.inactive_heads
+            opaque_rows += portfolio.counts.opaque_rows
+            unmatched_rows += portfolio.counts.unmatched_rows
+            duplicate_projections += portfolio.counts.duplicate_projections
+            below_threshold += portfolio.counts.below_threshold
+
+            ordered_heads = sorted(
+                semantic_heads, key=lambda head: head.belief_id.value
+            )
+            for head in ordered_heads:
+                if (
+                    head.activation_state is not BeliefActivationState.ACTIVE
+                    or head.updated_tick != boundary_tick - 1
+                ):
+                    continue
+                atom = codebook.match_semantic(head.claim)
+                if atom is None:
+                    continue
+                if history_calls >= MAX_BOUNDARY_HISTORY_CALLS:
+                    raise IdeologyBeliefEvidenceError(
+                        "ideology_belief_evidence_quota"
+                    )
+                history_calls += 1
+                try:
+                    history = await bundle.bundle.belief.history(head.belief_id)
+                except Exception:
+                    history = None
+                if history is None:
+                    missing_histories += 1
+                    coverage_codes.add("activation_history_missing")
+                    continue
+                revision_total += len(history.revisions)
+                if revision_total > MAX_BOUNDARY_REVISIONS:
+                    raise IdeologyBeliefEvidenceError(
+                        "ideology_belief_evidence_quota"
+                    )
+                if history.belief != head:
+                    raise IdeologyBeliefEvidenceError(
+                        "ideology_belief_evidence_corrupt_batch"
+                    )
+                identity = canonical_claim_identity(head.claim)
+                candidates = [
+                    revision
+                    for revision in history.revisions
+                    if revision.logical_tick == boundary_tick - 1
+                    and revision.activation_state is BeliefActivationState.ACTIVE
+                    and canonical_claim_identity(revision.claim) == identity
+                ]
+                if len(candidates) > 1:
+                    ambiguous_activations += 1
+                    coverage_codes.add("activation_ambiguous")
+                    continue
+                if not candidates:
+                    missing_histories += 1
+                    coverage_codes.add("activation_history_missing")
+                    continue
+                revision = candidates[0]
+                if revision.revision_id != history.revisions[-1].revision_id:
+                    ambiguous_activations += 1
+                    coverage_codes.add("activation_ambiguous")
+                    continue
+                previous = (
+                    history.revisions[revision.ordinal - 1]
+                    if revision.ordinal > 0
+                    else None
+                )
+                if (
+                    previous is not None
+                    and previous.activation_state
+                    is BeliefActivationState.ACTIVE
+                    and canonical_claim_identity(previous.claim) == identity
+                ):
+                    continue
+                previous_support: set[str] = set()
+                if (
+                    previous is not None
+                    and canonical_claim_identity(previous.claim) == identity
+                ):
+                    previous_support = {
+                        contribution.memory_id.value
+                        for contribution in previous.evidence.supporting
+                    }
+                semantic_claim = codebook.semantic_claim_for_atom(atom)
+                if semantic_claim is None:
+                    continue
+                supports: list[ActivationSupport] = []
+                unresolved = 0
+                for contribution in revision.evidence.supporting:
+                    if contribution.memory_id.value in previous_support:
+                        continue
+                    key = (owner_id, contribution.memory_id.value)
+                    if key not in memory_lookup:
+                        if len(memory_lookup) >= MAX_BOUNDARY_MEMORY_LOOKUPS:
+                            raise IdeologyBeliefEvidenceError(
+                                "ideology_belief_evidence_quota"
+                            )
+                        try:
+                            memory_lookup[key] = await bundle.bundle.memory.get(
+                                contribution.memory_id
+                            )
+                        except Exception:
+                            memory_lookup[key] = None
+                    trace = memory_lookup[key]
+                    if trace is None:
+                        unresolved += 1
+                        missing_supports += 1
+                        continue
+                    if (
+                        trace.owner_id != registration.agent_id
+                        or trace.provenance.kind
+                        is not MemorySourceKind.COMMUNICATED
+                    ):
+                        continue
+                    transmission = trace.provenance.transmission
+                    if transmission is None:
+                        continue
+                    if (
+                        trace.lineage.reconstruction_id is not None
+                        or trace.lineage.source_memory_ids
+                        or trace.created_tick != revision.logical_tick
+                    ):
+                        continue
+                    event_id = trace.provenance.observed_source_id
+                    speaker_entity = trace.provenance.speaker_id
+                    if event_id is None or speaker_entity is None:
+                        unresolved += 1
+                        missing_supports += 1
+                        continue
+                    speaker_agent = entity_to_agent.get(speaker_entity.value)
+                    if speaker_agent is None:
+                        unresolved += 1
+                        missing_supports += 1
+                        continue
+                    if not trace_supports_semantic_claim(trace, semantic_claim):
+                        continue
+                    root = transmission_root_for_trace(trace)
+                    if contribution.lineage_root_id != root:
+                        unresolved += 1
+                        missing_supports += 1
+                        continue
+                    supports.append(
+                        ActivationSupport(
+                            event_id=event_id.value,
+                            speaker_id=speaker_agent,
+                            communication_id=transmission.communication_id,
+                            transmission_root_id=root.value,
+                            declared_root=transmission.transmission_root_id,
+                            source_tick=trace.provenance.source_tick,
+                            memory_id=trace.memory_id.value,
+                        )
+                    )
+                witnesses.append(
+                    ActivationWitness(
+                        owner_id=owner_id,
+                        belief_id=head.belief_id.value,
+                        revision_id=revision.revision_id.value,
+                        atom=atom,
+                        logical_tick=revision.logical_tick,
+                        supports=tuple(supports),
+                        unresolved_support_count=unresolved,
+                    )
+                )
+
+        if (
+            self._ticks_committed != boundary_tick
+            or self._engine.tick.value != boundary_tick
+            or self._engine.revision.value != boundary_revision
+        ):
+            raise IdeologyBeliefEvidenceError(
+                "ideology_belief_evidence_cursor_changed"
+            )
+
+        coverage = IdeologyBeliefCoverage(
+            living_owners=len(living),
+            observed_owners=len(portfolios),
+            native_heads=native_heads,
+            coded_rows=coded_rows,
+            inactive_heads=inactive_heads,
+            opaque_rows=opaque_rows,
+            unmatched_rows=unmatched_rows,
+            duplicate_projections=duplicate_projections,
+            below_threshold=below_threshold,
+            missing_owners=missing_owners,
+            missing_histories=missing_histories,
+            missing_supports=missing_supports,
+            ambiguous_activations=ambiguous_activations,
+        )
+        facts = IdeologyBeliefBoundary(
+            run_id=self._run_id.value,
+            boundary_tick=boundary_tick,
+            revision=boundary_revision,
+            codebook_digest=codebook.digest,
+            living_owners=tuple(living),
+            portfolios=tuple(portfolios),  # type: ignore[arg-type]
+            activation_witnesses=tuple(witnesses),
+            deliveries=delivery_projection.deliveries,
+            coverage=coverage,
+            coverage_codes=tuple(coverage_codes),
+        )
+        _LOG.debug(
+            "ideology_belief_boundary_exported run_id=%s boundary_tick=%s "
+            "living=%s observed=%s coded=%s witnesses=%s deliveries=%s "
+            "missing_owners=%s missing_histories=%s missing_supports=%s",
+            facts.run_id,
+            facts.boundary_tick,
+            len(facts.living_owners),
+            len(facts.portfolios),
+            facts.coverage.coded_rows,
+            len(facts.activation_witnesses),
+            len(facts.deliveries),
+            facts.coverage.missing_owners,
+            facts.coverage.missing_histories,
+            facts.coverage.missing_supports,
         )
         return facts
 
