@@ -138,6 +138,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Civilization analytics](docs/civilization-analytics.md) | Read-only composition of macro-society, institutional, economic, cultural and demographic history; `civ-` analytical candidates, emergence/expansion/fragmentation/merger/successor lineage, regional panels, digest-pinned snapshot/store/routes and Research UI; no engine dependency |
 | [Long-horizon scalability](docs/long-horizon-scalability.md) | Measured 10k/100k lanes, historical query/latency evidence, verified envelope, retirement/archive/client limits |
 | [Persistence](docs/persistence.md) | Event store, Alembic through `0017`, subjective + scientific evidence, run control, stream outbox, replay |
+| [Cognitive level of detail](docs/cognitive-lod.md) | Opt-in `runner-config-v64` fidelity schedules, reduced recall/prospective/ToM/reflection work, continuity, and bounded finalized fidelity reports |
 
 ## Invariants (summary)
 

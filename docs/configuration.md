@@ -715,6 +715,14 @@ Disaster-active runs write reserved event **26** / codec **`v24`**. Legacy
 feature-off and prior-channel selections stay accepted. No environment
 variable, route, or migration is added. See [Disasters](disasters.md).
 
+`runner-config-v64` is an accepted **wire-only** outer envelope, never a domain
+base. It carries exactly `schema_version`, `base_config`, and `cognitive_lod`;
+`base_config` is any exact accepted domain config and keeps its own schema
+version for simulation, replay, and feature selection. The optional
+`cognitive_lod` value contains a nonempty `default_schedule` beginning at tick
+`0` plus sorted `founder_overrides`. Omitted LOD keeps legacy bytes and native
+execution unchanged. See [Cognitive level of detail](cognitive-lod.md).
+
 ## Optional scientific models (V4-30)
 
 Scientific models deepen the owned `science` flag and require

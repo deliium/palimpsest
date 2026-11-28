@@ -7,12 +7,23 @@ boundaries with injectable pending repositories.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 from tests.simulation_helpers import alive_body, make_location, make_weather
 
+from agents.cognition.fidelity import CognitiveFidelityLevel
 from agents.models import AgentId
+from infrastructure.database import DatabaseResources
+from persistence import (
+    create_pending_finalization_repository,
+    create_run_repository,
+    create_tick_journal_repository,
+)
+from simulation.clock import Tick
+from simulation.cognitive_lod import CognitiveLodSpec, CognitiveLodTransition
 from simulation.memory_finalization import InMemoryPendingFinalizationRepository
 from simulation.models import RunId, StochasticIdentity
 from simulation.run_control import (
@@ -25,6 +36,7 @@ from simulation.runner_models import (
     AgentCognitionSpec,
     AgentRunnerSpec,
     RunnerAttemptStatus,
+    RunnerPersistenceSpec,
     RunnerStopPolicy,
     SimulationRunnerConfig,
     WorldScenarioSpec,
@@ -99,3 +111,65 @@ async def test_integration_crash_matrix_never_duplicates_objective() -> None:
             continued = await runner.run_tick()
             assert continued.status is RunnerAttemptStatus.FINALIZED
             assert runner.engine.tick.value == 2
+
+
+def _v64_config() -> SimulationRunnerConfig:
+    base = _config(max_ticks=3)
+    return replace(
+        base,
+        persistence=RunnerPersistenceSpec(durable=True),
+        cognitive_lod=CognitiveLodSpec(
+            default_schedule=(
+                CognitiveLodTransition(0, CognitiveFidelityLevel.HIGH),
+                CognitiveLodTransition(1, CognitiveFidelityLevel.LOW),
+            )
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_v64_sql_pending_recovery_keeps_next_tick_level(
+    database_resources: DatabaseResources,
+) -> None:
+    factory = database_resources.session_factory
+    run_id = RunId(f"run-lod-sql-{uuid.uuid4().hex[:12]}")
+    config = _v64_config()
+    factories = RunnerDependencyFactories(
+        run_repository=create_run_repository(factory),
+        journal=create_tick_journal_repository(factory),
+        pending_finalizations=create_pending_finalization_repository(factory),
+    )
+    runner = await SimulationRunner.from_config(
+        config, run_id=run_id, factories=factories
+    )
+    try:
+        runner.set_crash_hook(_crash(RunnerCrashPoint.AFTER_OBJECTIVE_COMMIT))
+        with pytest.raises(RunnerCrashInjected):
+            await runner.run_tick()
+        assert runner.engine.tick.value == 1
+        commits = await factories.journal.list_tick_commits(
+            run_id, from_tick=Tick(0), to_tick=Tick(1)
+        )
+        assert len(commits) == 1
+        assert commits[0].tick.value == 0
+        runtime = runner._runtimes[0]
+        invocation_count = runtime._internal_state.invocation_count
+        runner.set_crash_hook(None)
+        receipt = await runner.recover_pending_finalizations()
+        assert receipt.status is RunnerAttemptStatus.FINALIZED
+        assert runner.engine.tick.value == 1
+        assert runtime._internal_state.invocation_count == invocation_count
+        assert (
+            runner._cognitive_lod_resolver.directive_for(runtime.agent_id, 1).level
+            is CognitiveFidelityLevel.LOW
+        )
+        continued = await runner.run_tick()
+        assert continued.status is RunnerAttemptStatus.FINALIZED
+        assert runner.engine.tick.value == 2
+        assert runtime._internal_state.invocation_count == invocation_count + 1
+        commits = await factories.journal.list_tick_commits(
+            run_id, from_tick=Tick(0), to_tick=Tick(2)
+        )
+        assert len(commits) == 2
+    finally:
+        await runner.aclose()

@@ -128,7 +128,10 @@ class CognitiveFidelityDirective:
         """Return True when the carried ToM model must be held unchanged."""
         if self.level is CognitiveFidelityLevel.LOW:
             return True
-        return self.level is CognitiveFidelityLevel.MEDIUM and not self.expanded_pass_due
+        return (
+            self.level is CognitiveFidelityLevel.MEDIUM
+            and not self.expanded_pass_due
+        )
 
     @property
     def max_new_tom_subjects(self) -> int | None:
@@ -147,7 +150,10 @@ class CognitiveFidelityDirective:
         """True when reflection work must not run on this invocation."""
         if self.level is CognitiveFidelityLevel.LOW:
             return True
-        return self.level is CognitiveFidelityLevel.MEDIUM and not self.expanded_pass_due
+        return (
+            self.level is CognitiveFidelityLevel.MEDIUM
+            and not self.expanded_pass_due
+        )
 
     @property
     def reflection_allows_provider(self) -> bool:

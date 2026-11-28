@@ -806,13 +806,6 @@ from agents.cognition.evidence_testimony import (
     require_owner_evidence,
     set_contradiction_preference,
 )
-from agents.cognition.fidelity import (
-    COGNITIVE_FIDELITY_LEVELS,
-    CognitiveFidelityDirective,
-    CognitiveFidelityLevel,
-    fidelity_cadence,
-    is_cognitive_fidelity_level,
-)
 from agents.cognition.evidence_testimony_communication import (
     EVIDENCE_COMMUNICATION_POLICY_VERSION,
     EVIDENCE_CONFIDENCE_BANDS,
@@ -857,6 +850,13 @@ from agents.cognition.experimentation import (
     experiment_hypothesis_id,
     parse_experiment_draft,
     record_trial,
+)
+from agents.cognition.fidelity import (
+    COGNITIVE_FIDELITY_LEVELS,
+    CognitiveFidelityDirective,
+    CognitiveFidelityLevel,
+    fidelity_cadence,
+    is_cognitive_fidelity_level,
 )
 from agents.cognition.formal_rule_communication import (
     FORMAL_RULE_COMMUNICATION_POLICY_VERSION,
@@ -2308,6 +2308,7 @@ __all__ = [
     "COGNITION_IMAGINATION_POLICY_VERSION",
     "COGNITION_TRACE_SUMMARY_SCHEMA",
     "COGNITIVE_BUDGET_POLICY_VERSION",
+    "COGNITIVE_FIDELITY_LEVELS",
     "COLLECTIVE_DECISION_COMMUNICATION_POLICY_VERSION",
     "COLLECTIVE_DECISION_POLICY_VERSION",
     "COLLECTIVE_DECISION_PREDICATES",
@@ -2710,6 +2711,8 @@ __all__ = [
     "CognitionWorldModelMode",
     "CognitiveBudgetAudit",
     "CognitiveBudgetPolicy",
+    "CognitiveFidelityDirective",
+    "CognitiveFidelityLevel",
     "CognitiveLoop",
     "CognitiveLoopError",
     "CognitiveLoopFailure",
@@ -3940,12 +3943,8 @@ __all__ = [
     "expire_representation_mandates",
     "expire_treaty_records",
     "export_organized_conflict_ledger",
-    "fill_institutional_inscription",
-    "COGNITIVE_FIDELITY_LEVELS",
-    "CognitiveFidelityDirective",
-    "CognitiveFidelityLevel",
     "fidelity_cadence",
-    "is_cognitive_fidelity_level",
+    "fill_institutional_inscription",
     "formal_rule_claim_relation",
     "formal_rule_communicate_utterance",
     "formal_rule_direction_preference",
@@ -3992,6 +3991,7 @@ __all__ = [
     "intention_for_action_direction",
     "interpret_replication_evidence",
     "is_agreement_view",
+    "is_cognitive_fidelity_level",
     "issue_model_forecasts",
     "issue_theory_case",
     "known_destination_ids",

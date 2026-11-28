@@ -120,6 +120,14 @@ from simulation.cognition_trace import (
     CognitionTraceRepository,
     select_cognition_trace_repository,
 )
+from simulation.cognitive_lod_evidence import (
+    MAX_COGNITIVE_LOD_REPORT_OWNER_ROWS,
+    CognitiveLodCaptureQuotaExceeded,
+    CognitiveLodCoverage,
+    CognitiveLodFinalizedTick,
+    CognitiveLodOwnerRow,
+    CognitiveLodSink,
+)
 from simulation.commons_governance_evidence import (
     CommonsGovernanceBoundarySink,
     CommonsGovernanceConsiderationDelta,
@@ -2202,7 +2210,10 @@ class SimulationRunner:
         "_civilization_capture",
         "_closed",
         "_cognition_counters",
+        "_cognitive_lod_capture_fault_code",
+        "_cognitive_lod_capture_fault_tick",
         "_cognitive_lod_resolver",
+        "_cognitive_lod_sink",
         "_commons_governance_boundary_sink",
         "_commons_governance_capture_failed",
         "_commons_governance_capture_failure_boundary",
@@ -2277,6 +2288,9 @@ class SimulationRunner:
         self._cognitive_lod_resolver = (
             None if config.cognitive_lod is None else config.cognitive_lod.resolver()
         )
+        self._cognitive_lod_sink: CognitiveLodSink | None = None
+        self._cognitive_lod_capture_fault_code: str | None = None
+        self._cognitive_lod_capture_fault_tick: int | None = None
         self._run_id = run_id
         self._run_config = run_config
         self._bootstrap = bootstrap
@@ -2348,6 +2362,10 @@ class SimulationRunner:
     @property
     def config(self) -> SimulationRunnerConfig:
         return self._config
+
+    @property
+    def config_fingerprint(self) -> str:
+        return runner_config_fingerprint(self._config)
 
     @property
     def run_id(self) -> RunId:
@@ -3783,6 +3801,7 @@ class SimulationRunner:
         pendings: list[PendingRuntimeFinalization] = []
         commands: list[FinalizationCommand] = []
         submissions: list[ActionSubmission] = []
+        cognitive_lod_rows: list[CognitiveLodOwnerRow] = []
         civilization = self._civilization_capture
         stage_grounding = civilization is not None and civilization.wants_events()
         if civilization is not None:
@@ -3801,6 +3820,7 @@ class SimulationRunner:
                 observation = self._engine.observation_for(runtime.agent_id)
                 if stage_grounding and civilization is not None:
                     civilization.stage_observation(runtime.agent_id.value, observation)
+                directive = None
                 if self._cognitive_lod_resolver is None:
                     prepared = await runtime.prepare_observation(
                         observation, token=batch.token
@@ -3837,6 +3857,14 @@ class SimulationRunner:
                 pending = await runtime.bind_effective_command(
                     prepared, effective_command=effective
                 )
+                if directive is not None and self._cognitive_lod_sink is not None:
+                    cognitive_lod_rows.append(
+                        CognitiveLodOwnerRow(
+                            agent_id=runtime.agent_id,
+                            level=directive.level,
+                            expanded_pass_due=directive.expanded_pass_due,
+                        )
+                    )
                 command = pending.to_finalization_command(run_id=self._run_id)
                 assert type(command) is FinalizationCommand
                 pendings.append(pending)
@@ -3880,6 +3908,8 @@ class SimulationRunner:
                 commands=tuple(commands),
                 tick_result=tick_result,
             )
+            if self._cognitive_lod_sink is not None:
+                self._publish_cognitive_lod_frame(tick_value, cognitive_lod_rows)
             # Capture commons deltas before terminal-owner retirement.
             self._publish_commons_governance_boundary_if_complete(
                 tick_value + 1, result=tick_result
@@ -4463,6 +4493,92 @@ class SimulationRunner:
             self._run_id.value,
             sink is not None,
         )
+
+    def set_cognitive_lod_sink(self, sink: CognitiveLodSink | None) -> None:
+        """Install the optional finalized-fidelity sink before first tick."""
+        if self._config.cognitive_lod is None:
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.INVALID_CONFIG,
+                stage="cognitive_lod_sink_requires_config",
+            )
+        if self._started or self._ticks_committed > 0:
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.INVALID_CONFIG,
+                stage="cognitive_lod_sink_after_start",
+            )
+        if self._cognitive_lod_sink is not None:
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.INVALID_CONFIG,
+                stage="cognitive_lod_sink_replacement",
+            )
+        if sink is not None and not callable(getattr(sink, "publish", None)):
+            raise TypeError("sink must implement publish(frame)")
+        self._cognitive_lod_sink = sink
+        _LOG.debug(
+            "cognitive_lod_capture_sink_installed run_id=%s active=%s",
+            self._run_id.value,
+            sink is not None,
+        )
+
+    def cognitive_lod_coverage(self) -> CognitiveLodCoverage:
+        """Return the committed and finalized extent for the collector."""
+        return CognitiveLodCoverage(
+            committed_through_boundary=self._engine.tick.value,
+            finalized_through_boundary=self._ticks_committed,
+        )
+
+    @property
+    def cognitive_lod_capture_fault(self) -> tuple[str, int] | None:
+        if self._cognitive_lod_capture_fault_code is None:
+            return None
+        return (
+            self._cognitive_lod_capture_fault_code,
+            self._cognitive_lod_capture_fault_tick or 0,
+        )
+
+    def _fail_cognitive_lod_capture(self, code: str, tick: int) -> None:
+        if self._cognitive_lod_capture_fault_code is not None:
+            return
+        self._cognitive_lod_capture_fault_code = code
+        self._cognitive_lod_capture_fault_tick = tick
+        self._cognitive_lod_sink = None
+        _LOG.warning(
+            "cognitive_lod_capture_failed run_id=%s tick=%s reason_code=%s",
+            self._run_id.value,
+            tick,
+            code,
+        )
+
+    def _publish_cognitive_lod_frame(
+        self, observation_tick: int, rows: list[CognitiveLodOwnerRow]
+    ) -> None:
+        sink = self._cognitive_lod_sink
+        if sink is None:
+            return
+        if len(rows) > MAX_COGNITIVE_LOD_REPORT_OWNER_ROWS:
+            self._fail_cognitive_lod_capture(
+                "capture_quota_exceeded", observation_tick
+            )
+            return
+        try:
+            ordered = tuple(sorted(rows, key=lambda row: row.agent_id.value))
+            frame = CognitiveLodFinalizedTick(
+                observation_tick=observation_tick,
+                resulting_tick=observation_tick + 1,
+                owners=ordered,
+            )
+            if len(frame.owners) != len(rows):
+                self._fail_cognitive_lod_capture("capture_mismatch", observation_tick)
+                return
+            sink.publish(frame)
+        except CognitiveLodCaptureQuotaExceeded:
+            self._fail_cognitive_lod_capture(
+                "capture_quota_exceeded", observation_tick
+            )
+        except (TypeError, ValueError):
+            self._fail_cognitive_lod_capture("capture_mismatch", observation_tick)
+        except Exception:
+            self._fail_cognitive_lod_capture("capture_sink_failed", observation_tick)
 
     def export_commons_governance_capture_status(
         self,

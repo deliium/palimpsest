@@ -1,6 +1,6 @@
 # Persistence and Deterministic Replay
 
-[← Long-horizon scalability](long-horizon-scalability.md) · [Back to README](../README.md)
+[← Long-horizon scalability](long-horizon-scalability.md) · [Back to README](../README.md) · [Cognitive level of detail →](cognitive-lod.md)
 
 ## Boundaries
 

@@ -212,15 +212,6 @@ from simulation.civilization_rows import (
     CivilizationRow,
 )
 from simulation.clock import LogicalClock, Tick, require_exact_nonneg_int, require_tick
-from simulation.cognitive_lod import (
-    MAX_COGNITIVE_LOD_OVERRIDES,
-    MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS,
-    MAX_COGNITIVE_LOD_TOTAL_TRANSITIONS,
-    CognitiveLodOwnerSchedule,
-    CognitiveLodResolver,
-    CognitiveLodSpec,
-    CognitiveLodTransition,
-)
 from simulation.cognition_trace import (
     COGNITION_TRACE_SCHEMA_VERSION,
     CognitionTraceConflictError,
@@ -240,6 +231,23 @@ from simulation.cognition_trace_serialization import (
     cognition_trace_content_hash,
     decode_cognition_trace_invocation,
     encode_cognition_trace_invocation,
+)
+from simulation.cognitive_lod import (
+    MAX_COGNITIVE_LOD_OVERRIDES,
+    MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS,
+    MAX_COGNITIVE_LOD_TOTAL_TRANSITIONS,
+    CognitiveLodOwnerSchedule,
+    CognitiveLodResolver,
+    CognitiveLodSpec,
+    CognitiveLodTransition,
+)
+from simulation.cognitive_lod_evidence import (
+    MAX_COGNITIVE_LOD_REPORT_OWNER_ROWS,
+    CognitiveLodCaptureQuotaExceeded,
+    CognitiveLodCoverage,
+    CognitiveLodFinalizedTick,
+    CognitiveLodOwnerRow,
+    CognitiveLodSink,
 )
 from simulation.commons_governance_config import CommonsGovernanceSpec
 from simulation.compatibility import (
@@ -1790,6 +1798,10 @@ __all__ = [
     "MARKET_INSTITUTIONS_SNAPSHOT_VERSION",
     "MAX_CANDIDATE_DETAIL_ROWS",
     "MAX_CANDIDATE_OPERATIONS",
+    "MAX_COGNITIVE_LOD_OVERRIDES",
+    "MAX_COGNITIVE_LOD_REPORT_OWNER_ROWS",
+    "MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS",
+    "MAX_COGNITIVE_LOD_TOTAL_TRANSITIONS",
     "MAX_DISPUTE_CANDIDATES",
     "MAX_DISPUTE_CASES",
     "MAX_DISPUTE_CLAIMS",
@@ -2077,6 +2089,15 @@ __all__ = [
     "CognitionTraceStageRecord",
     "CognitiveBudgetLimits",
     "CognitiveBudgetMode",
+    "CognitiveLodCaptureQuotaExceeded",
+    "CognitiveLodCoverage",
+    "CognitiveLodFinalizedTick",
+    "CognitiveLodOwnerRow",
+    "CognitiveLodOwnerSchedule",
+    "CognitiveLodResolver",
+    "CognitiveLodSink",
+    "CognitiveLodSpec",
+    "CognitiveLodTransition",
     "CohortPopulationRow",
     "CommandKindMapping",
     "CommandKindMappingStatus",
@@ -2644,13 +2665,6 @@ __all__ = [
     "classify_resume_mode",
     "cognition_fingerprint",
     "cognition_trace_content_hash",
-    "CognitiveLodOwnerSchedule",
-    "CognitiveLodResolver",
-    "CognitiveLodSpec",
-    "CognitiveLodTransition",
-    "MAX_COGNITIVE_LOD_OVERRIDES",
-    "MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS",
-    "MAX_COGNITIVE_LOD_TOTAL_TRANSITIONS",
     "compare_branch_timelines",
     "compatibility_entry",
     "compute_commit_hash",

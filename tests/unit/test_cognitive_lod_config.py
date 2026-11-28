@@ -14,6 +14,7 @@ from agents.cognition.fidelity import (
     fidelity_cadence,
 )
 from agents.models import AgentId
+from simulation.branch_service import write_child_run_control_record
 from simulation.cognitive_lod import (
     MAX_COGNITIVE_LOD_OVERRIDES,
     MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS,
@@ -22,17 +23,13 @@ from simulation.cognitive_lod import (
     CognitiveLodSpec,
     CognitiveLodTransition,
 )
+from simulation.models import RunId
 from simulation.runner_models import (
-    RUNNER_SCHEMA_VERSION,
-    RUNNER_SCHEMA_VERSION_V55,
-    RUNNER_SCHEMA_VERSION_V63,
     RUNNER_SCHEMA_VERSION_V64,
     SUPPORTED_RUNNER_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
     SimulationRunnerConfig,
 )
-from simulation.branch_service import write_child_run_control_record
-from simulation.models import RunId
 from simulation.runner_serialization import (
     RunnerSerializationError,
     cognition_fingerprint,
@@ -42,8 +39,8 @@ from simulation.runner_serialization import (
     runner_config_fingerprint,
     scenario_fingerprint,
 )
-from tests.unit.test_resilience_capture import _v63_config
 from tests.unit.test_replication_real_runner import _science_config
+from tests.unit.test_resilience_capture import _v63_config
 from world.identifiers import AgentId as WorldAgentId
 
 
@@ -222,7 +219,10 @@ def test_resolver_uses_latest_transition_and_is_repeatable() -> None:
     # Repeated and out-of-order resolution is side-effect free.
     repeat = resolver.directive_for(AgentId("alpha"), 4)
     assert repeat == resolver.directive_for(AgentId("alpha"), 4)
-    assert resolver.directive_for(AgentId("newborn"), 3).level is CognitiveFidelityLevel.LOW
+    assert (
+        resolver.directive_for(AgentId("newborn"), 3).level
+        is CognitiveFidelityLevel.LOW
+    )
 
 
 def test_runner_facade_reexports_agent_ids() -> None:

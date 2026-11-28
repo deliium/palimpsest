@@ -116,13 +116,13 @@ All caps are upper bounds intersected with native limits; prospective horizon al
 
 ### Phase 3: Track active fidelity as finalized research evidence
 
-- [ ] Task 5: Capture finalized owner level rows ([details](phase-03-research.md#task-5-capture-finalized-owner-level-rows)) (depends on 4)
-- [ ] Task 6: Expose a bounded detached fidelity report ([details](phase-03-research.md#task-6-expose-a-bounded-detached-fidelity-report)) (depends on 5)
+- [x] Task 5: Capture finalized owner level rows ([details](phase-03-research.md#task-5-capture-finalized-owner-level-rows)) (depends on 4)
+- [x] Task 6: Expose a bounded detached fidelity report ([details](phase-03-research.md#task-6-expose-a-bounded-detached-fidelity-report)) (depends on 5)
 
 ### Phase 4: Qualify continuity, work reduction and reproducibility
 
-- [ ] Task 7: Compare deterministic twins and matched fidelity arms ([details](phase-04-verify.md#task-7-compare-deterministic-twins-and-matched-fidelity-arms)) (depends on 4, 6)
-- [ ] Task 8: Document the contract and pass release gates ([details](phase-04-verify.md#task-8-document-the-contract-and-pass-release-gates)) (depends on 7)
+- [x] Task 7: Compare deterministic twins and matched fidelity arms ([details](phase-04-verify.md#task-7-compare-deterministic-twins-and-matched-fidelity-arms)) (depends on 4, 6)
+- [x] Task 8: Document the contract and pass release gates ([details](phase-04-verify.md#task-8-document-the-contract-and-pass-release-gates)) (depends on 7)
 
 ## Commit Plan
 

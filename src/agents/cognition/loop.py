@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from agents.cognition.subjective_value import SubjectiveValuationLedger
     from agents.cognition.symbolic_language import SymbolicCueSummary
     from agents.cognition.territorial import TerritorialClaimPolicy
-    from agents.cognition.theory_of_mind import MindCue, TheoryOfMind
+    from agents.cognition.theory_of_mind import TheoryOfMind
     from agents.cognition.world_model import CausalWorldModel
     from agents.models import AgentId
     from memory.beliefs import BeliefRevisionRequest
@@ -6470,8 +6470,11 @@ class CognitiveLoop:
             if type(directive) is CognitiveFidelityDirective
             else None
         )
-        lower_fidelity = fidelity is not None and not fidelity.uses_provider
-        if lower_fidelity and not fidelity.expanded_pass_due:
+        if (
+            fidelity is not None
+            and not fidelity.uses_provider
+            and not fidelity.expanded_pass_due
+        ):
             return None
         effective = policy
         ledger = budget_ledger if type(budget_ledger) is TickBudgetLedger else None
@@ -6508,15 +6511,15 @@ class CognitiveLoop:
                     max_tokens=token_cap,
                     horizon=min(policy.horizon, depth),
                 )
-        if lower_fidelity:
-            branch_cap = fidelity.prospective_branch_cap
-            depth_cap = fidelity.prospective_depth_cap
-            assert branch_cap is not None
-            assert depth_cap is not None
-            depth = min(effective.max_depth, depth_cap)
+        if fidelity is not None and not fidelity.uses_provider:
+            fidelity_branch_cap = fidelity.prospective_branch_cap
+            fidelity_depth_cap = fidelity.prospective_depth_cap
+            assert fidelity_branch_cap is not None
+            assert fidelity_depth_cap is not None
+            depth = min(effective.max_depth, fidelity_depth_cap)
             effective = replace(
                 effective,
-                max_branches=min(effective.max_branches, branch_cap),
+                max_branches=min(effective.max_branches, fidelity_branch_cap),
                 max_depth=depth,
                 horizon=min(effective.horizon, depth),
                 max_llm_calls=0,

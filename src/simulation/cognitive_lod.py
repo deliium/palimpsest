@@ -95,10 +95,14 @@ class CognitiveLodTransition:
         object.__setattr__(
             self,
             "start_tick",
-            _require_exact_tick(self.start_tick, field="CognitiveLodTransition.start_tick"),
+            _require_exact_tick(
+                self.start_tick, field="CognitiveLodTransition.start_tick"
+            ),
         )
         if type(self.level) is not CognitiveFidelityLevel:
-            raise TypeError("CognitiveLodTransition.level must be CognitiveFidelityLevel")
+            raise TypeError(
+                "CognitiveLodTransition.level must be CognitiveFidelityLevel"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,7 +202,13 @@ class CognitiveLodSpec:
 class CognitiveLodResolver:
     """Precompiled owner/tick resolver; safe to share across one runner."""
 
-    __slots__ = ("_default_starts", "_defaults", "_override_starts", "_overrides", "_spec")
+    __slots__ = (
+        "_default_starts",
+        "_defaults",
+        "_override_starts",
+        "_overrides",
+        "_spec",
+    )
 
     def __init__(self, spec: CognitiveLodSpec) -> None:
         if type(spec) is not CognitiveLodSpec:
@@ -216,7 +226,9 @@ class CognitiveLodResolver:
             for agent_id, transitions in overrides.items()
         }
 
-    def directive_for(self, agent_id: AgentId, observation_tick: int) -> CognitiveFidelityDirective:
+    def directive_for(
+        self, agent_id: AgentId, observation_tick: int
+    ) -> CognitiveFidelityDirective:
         """Resolve the most recent applicable transition for one invocation."""
         if type(agent_id) is not AgentId:
             raise TypeError("agent_id must be AgentId")
@@ -231,7 +243,10 @@ class CognitiveLodResolver:
         if index < 0:
             # Schedules are validated to begin at tick 0, so a negative index can
             # only arise from a caller bypassing validation; fail closed.
-            raise ValueError("observation_tick precedes the schedule (code=tick_before_schedule)")
+            raise ValueError(
+                "observation_tick precedes the schedule "
+                "(code=tick_before_schedule)"
+            )
         transition = transitions[index]
         due = (tick - transition.start_tick) % fidelity_cadence(transition.level) == 0
         return CognitiveFidelityDirective(

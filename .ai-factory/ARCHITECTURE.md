@@ -179,7 +179,7 @@ are presentation only; neither client advances the simulation.
 | Surface | Current contract |
 | --- | --- |
 | Default runner write | `runner-config-v4`; newer writes selected by enabled features |
-| Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags |
+| Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags; `runner-config-v64` is an accepted wire-only outer envelope for opt-in cognitive LOD |
 | Closed commands / observer semantic types | 45 / 73 |
 | Metric families | 275 (unchanged by V4-36–V4-44; programmatic commons/resilience/collapse/institution-network/organization-politics reports and organization-lineage snapshots only) |
 | Latest replay / codec pair | Disaster-active runs use reserved event 26 / codec `v24`; active ecology / overexploitation keep event 29 / codec `v27` / projector `v2`; disease-active runs use reserved event 24 / codec `v22`; measurement instruments still select `EVENT_SCHEMA_REPLAY_V28` / `v26`; travel-network runs use replay-v27 / `v25`; infrastructure-only runs keep replay-v23 / `v21`; prior maxima remain accepted |
@@ -1657,6 +1657,33 @@ execution and never changes the scientific result. There is no `Religion`
 domain type, gameplay mechanic, behavior controller, universal score,
 population label, or global registry. Pins unchanged from V4-45. See
 `docs/religion-like-systems.md`.
+
+### V4-49 cognitive level-of-detail seam
+
+`simulation.cognitive_lod` owns immutable absolute-tick level schedules and a
+pure owner/tick resolver; `agents.cognition.fidelity` owns the closed
+`high`/`medium`/`low` levels and their per-invocation caps and channel gates.
+`runner-config-v64` is a wire-only envelope around an exact accepted base
+config. The decoded domain config keeps the base `schema_version` for replay,
+feature selection, and version-sensitive branches; child run-control metadata
+and API schema diagnostics use `wire_schema_version`.
+
+A lower level reduces real work at existing boundaries: recall source caps in
+both reference and scoped reconstructors (including destination capacity),
+forced deterministic reconstruction, provider-assisted selector suppression,
+reduced prospective branches/depth/horizon, held ToM/epistemic state, skipped
+reflection, disabled retrospective counterfactuals, and deterministic sleep
+consolidation. The same owner runtime, stores, identity, ordinary observation,
+command admission, and subjective finalization survive every transition in
+either direction. No level, command, memory, or checkpoint payload is rewritten.
+
+Optional `simulation.cognitive_lod_evidence` metadata frames are published only
+after a completely finalized tick. `experiments.cognitive_lod_capture` is the
+only opt-in report bridge and emits bounded `cognitive-lod-report-v1` evidence
+with explicit ranges and coverage limits. Capture failure never changes the
+native result. No command, event, replay/codec pair, result version, observer
+semantic, metric family, API route, or migration is added; schema, metric, and
+capability pins are unchanged from V4-47/V4-48.
 
 ### V4-47 civilization-analytics seam
 

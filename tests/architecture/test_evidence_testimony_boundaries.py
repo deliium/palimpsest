@@ -326,7 +326,7 @@ def test_compatibility_pins_are_exact() -> None:
         "disasters",
         }
     )
-    assert "runner-config-v64" not in (
+    assert "runner-config-v65" not in (
         ROOT / "src" / "simulation" / "runner_models.py"
     ).read_text(encoding="utf-8")
     assert not list((ROOT / "alembic" / "versions").glob("0018_*.py"))

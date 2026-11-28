@@ -8464,7 +8464,10 @@ class SimulationRunnerConfig:
                 self.schema_version,
             )
             raise ValueError("unsupported runner schema_version")
-        if self.cognitive_lod is not None and type(self.cognitive_lod) is not CognitiveLodSpec:
+        if (
+            self.cognitive_lod is not None
+            and type(self.cognitive_lod) is not CognitiveLodSpec
+        ):
             raise TypeError("cognitive_lod must be CognitiveLodSpec or None")
         if self.cognitive_lod is not None:
             founder_ids = {agent.agent_id for agent in self.agents}
