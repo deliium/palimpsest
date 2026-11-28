@@ -120,12 +120,30 @@ def _reading(attempt: dict, worker: dict) -> tuple[dict, list[str]]:
         reasons.append("no_admitted_entry")
     if worker["terminal_decisions"]:
         reasons.append("terminal_cognition")
-    if lane.durable and (
-        worker["replay"].get("status") != "verified"
-        or not worker["sql_statements"]
-        or attempt["cleanup_failure"]
-    ):
-        reasons.append("durable_evidence_incomplete")
+    if lane.durable:
+        replay = worker.get("replay")
+        classification = replay.get("classification") if type(replay) is dict else None
+        if (
+            type(replay) is not dict
+            or replay.get("status") not in ("verified", "divergence")
+            or bool(replay.get("missing_observations"))
+            or type(classification) is not dict
+            or type(classification.get("objective_mismatches")) not in (list, tuple)
+            or type(classification.get("observation_divergences")) not in (list, tuple)
+            or (replay["status"] == "verified")
+            != (
+                not classification["objective_mismatches"]
+                and not classification["observation_divergences"]
+            )
+        ):
+            reasons.append("durable_evidence_incomplete")
+        else:
+            if classification["objective_mismatches"]:
+                reasons.append("replay_objective_mismatch")
+            if classification["observation_divergences"]:
+                reasons.append("replay_observation_divergence")
+        if not worker["sql_statements"] or attempt["cleanup_failure"]:
+            reasons.append("durable_evidence_incomplete")
     if research and not worker["coverage"].get("native_complete"):
         reasons.append("native_research_coverage_incomplete")
     if research and (

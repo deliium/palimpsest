@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime
@@ -131,6 +132,67 @@ def compare_population_twins(reference: dict, profiled: dict) -> tuple[str, ...]
         elif canonical_json(left) != canonical_json(right):
             mismatches.append(name)
     return tuple(mismatches)
+
+
+def _replay_targets(record: object, side: str) -> dict[int, dict[str, str | None]]:
+    """Normalize boundary digests; reject duplicates and unverified surfaces."""
+    if type(record) is not dict or not record:
+        raise ValueError(f"population_replay_{side}_missing")
+    normalized: dict[int, dict[str, str | None]] = {}
+    for key, row in record.items():
+        if (
+            type(key) is not str
+            or not key.isascii()
+            or not key.isdecimal()
+            or str(int(key)) != key
+            or int(key) <= 0
+        ):
+            raise ValueError(f"population_replay_{side}_boundary_invalid")
+        boundary = int(key)
+        if boundary in normalized:
+            raise ValueError(f"population_replay_{side}_duplicate_boundary")
+        if type(row) is not dict or set(row) != {"objective", "observations"}:
+            raise ValueError(f"population_replay_{side}_surface_invalid")
+        for value in row.values():
+            if value is not None and (
+                type(value) is not str or re.fullmatch("[0-9a-f]{64}", value) is None
+            ):
+                raise ValueError(f"population_replay_{side}_digest_invalid")
+        normalized[boundary] = row
+    return normalized
+
+
+def compare_population_replay(
+    live: dict[str, dict[str, str | None]],
+    replay: dict[str, dict[str, str | None]],
+) -> dict[str, tuple[str, ...]]:
+    """Classify objective parity separately from restored observations.
+
+    Returns boundary-tagged surface names only. Qualification treats objective
+    mismatches as hard failures and observation divergences as durable-lane
+    disqualifiers; neither may be compared approximately. A missing surface is
+    reported as a divergence; callers that can distinguish an unavailable live
+    oracle must classify that evidence separately.
+    """
+    left = _replay_targets(live, "live")
+    right = _replay_targets(replay, "replay")
+    objectives: list[str] = []
+    observations: list[str] = []
+    for boundary in sorted(left.keys() | right.keys()):
+        label = str(boundary)
+        live_row = left.get(boundary)
+        replay_row = right.get(boundary)
+        if live_row is None or replay_row is None:
+            objectives.append(f"{label}:objective")
+            continue
+        if live_row["objective"] != replay_row["objective"]:
+            objectives.append(f"{label}:objective")
+        if live_row["observations"] != replay_row["observations"]:
+            observations.append(f"{label}:observation")
+    return {
+        "objective_mismatches": tuple(objectives),
+        "observation_divergences": tuple(observations),
+    }
 
 
 def compare_population_science(

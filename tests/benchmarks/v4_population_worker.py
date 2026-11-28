@@ -44,7 +44,11 @@ from tests.benchmarks.v4_population_parity import (
     fingerprint_population_outcome,
 )
 from tests.benchmarks.v4_population_profiling import PopulationProbe
-from tests.benchmarks.v4_population_provider import PopulationProvider
+from tests.benchmarks.v4_population_provider import (
+    PopulationProvider,
+    run_selector_transport_probe,
+    runner_provider_binding,
+)
 from tests.benchmarks.v4_population_workloads import (
     SHAPE,
     PopulationCell,
@@ -141,6 +145,10 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
     sql = None
     backend = None
     provider = None
+    provider_probe = None
+    provider_binding = (
+        runner_provider_binding(config) if cell.lane.provider_diagnostic else None
+    )
     async with AsyncExitStack() as cleanup:
         if cell.lane.durable:
             url = os.environ["PALIMPSEST_TEST_DATABASE_URL"]
@@ -196,6 +204,20 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
             recordings = cleanup.enter_context(
                 TemporaryDirectory(prefix="recording-", dir=output)
             )
+            provider_probe = await run_selector_transport_probe(
+                Path(recordings), cell.run_id, probe
+            )
+            with (output / "provider_diagnostic.json").open("xb") as stream:
+                stream.write(
+                    canonical_json(
+                        {
+                            "schema": "v4-population-provider-diagnostic-v1",
+                            "lane": cell.lane.value,
+                            "binding": provider_binding,
+                            "probe": provider_probe,
+                        }
+                    )
+                )
             if cell.lane is PopulationLane.LLM_REPLAY:
                 recorder = PopulationProvider(
                     RecordingMode.RECORD, recordings, cell.run_id, probe
@@ -390,6 +412,8 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
         "sql_bytes": None,
         "sql_bytes_reason": "driver_counter_unavailable" if sql else "memory_backend",
         "provider": None if provider is None else provider.summary(),
+        "provider_binding": provider_binding,
+        "provider_probe": provider_probe,
         **evidence,
     }
 

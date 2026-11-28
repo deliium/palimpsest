@@ -292,29 +292,53 @@ async def run_population_matrix(
     ):
         fake_cell = PopulationCell(PopulationLane.LLM_FAKE, founders, 23, ticks)
         replay_cell = PopulationCell(PopulationLane.LLM_REPLAY, founders, 23, ticks)
-        _, fake, _ = await attempt(fake_cell, "profiled")
-        _, replay, _ = await attempt(replay_cell, "profiled")
-        diagnostics[f"provider-{founders}"] = (
-            {"status": "unverified", "reason": "attempt_unavailable"}
-            if fake is None or replay is None
-            else {
-                "status": "verified"
-                if (
-                    fake["science"] == replay["science"]
-                    and fake["fixture"]["config_fingerprint"]
-                    == replay["fixture"]["config_fingerprint"]
-                    and fake["provider"]["calls"] == replay["provider"]["calls"] > 0
-                    and fake["provider"]["call_identity_digest"]
-                    == replay["provider"]["call_identity_digest"]
-                    and fake["provider"]["errors"] == replay["provider"]["errors"] == 0
-                    and replay["provider"]["replay_hits"] == replay["provider"]["calls"]
-                    and replay["provider"]["upstream_attempts"] == 0
-                )
-                else "unverified",
-                "fake": fake["provider"],
-                "replay": replay["provider"],
+        fake_record, fake, _ = await attempt(fake_cell, "profiled")
+        replay_record, replay, _ = await attempt(replay_cell, "profiled")
+        evidence = {}
+        for name, record in (("fake", fake_record), ("replay", replay_record)):
+            path = root / record["id"] / "provider_diagnostic.json"
+            try:
+                value, checksum = load_document(path)
+            except (OSError, ValueError):
+                evidence[name] = (None, None)
+            else:
+                evidence[name] = (value, checksum)
+        if any(value is None for value, _ in evidence.values()):
+            diagnostics[f"provider-{founders}"] = {
+                "status": "unverified",
+                "reason": "probe_unavailable",
+                "runner_status": [fake_record["status"], replay_record["status"]],
             }
-        )
+        else:
+            fake_diag, replay_diag = (evidence[name][0] for name in ("fake", "replay"))
+            fake_probe = fake_diag.get("probe")
+            replay_probe = replay_diag.get("probe")
+            bindings = [fake_diag.get("binding"), replay_diag.get("binding")]
+            probes_verified = bool(
+                type(fake_probe) is dict
+                and type(replay_probe) is dict
+                and fake_probe.get("status") == replay_probe.get("status") == "verified"
+                and fake_probe.get("call_count") == replay_probe.get("call_count")
+                and fake_probe.get("call_count")
+            )
+            diagnostics[f"provider-{founders}"] = {
+                "status": "verified"
+                if probes_verified
+                and bindings[0] == bindings[1]
+                and bindings[0] in {"runner_provider_bound", "runner_provider_unbound"}
+                else "unverified",
+                "runner_binding": bindings,
+                "probe_digests": {
+                    name: evidence[name][1] for name in ("fake", "replay")
+                },
+                "runner_status": [fake_record["status"], replay_record["status"]],
+                "runner_science_equal": (
+                    fake["science"] == replay["science"]
+                    if fake is not None and replay is not None
+                    else None
+                ),
+                "probe": {"fake": fake_probe, "replay": replay_probe},
+            }
     if mode == "baseline":
         module = "tests.benchmarks.v4_population_diagnostics"
         for count in (128, 512):

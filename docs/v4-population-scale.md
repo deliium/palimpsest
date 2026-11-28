@@ -40,9 +40,11 @@ requires:
 - For research, complete native evidence, warm p95 at or below 250 ms for each
   of Observer state, analytics summary and analytics windows, and at most 60
   seconds for detached build, canonical encoding and first publication.
-- Exact reference/profiled parity. Only reference wall times count against
-  evaluation budgets. A profiled/reference service ratio above 1.10 is flagged
-  separately.
+- Exact reference/profiled parity. Objective mismatches in the live/replay
+  comparison are hard failures; boundary-tagged observation divergences
+  disqualify the durable lane without overriding the objective result. Only
+  reference wall times count against evaluation budgets. A profiled/reference
+  service ratio above 1.10 is flagged separately.
 
 ## Reproduce
 
@@ -109,17 +111,35 @@ founders and above was skipped. The 512-founder reflection diagnostic
 completed only one tick and made no provider calls.
 
 The 32-founder reflection fake stopped with a native relationship
-`idempotency_conflict` during owner finalization; the replay setup failed
-before timing. The 128- and 512-founder provider pairs had zero calls, so no
-runner-level provider latency or parity qualified. The zero-call result is a
-configuration-boundary drift, not a transport result: `simulation.runner`
-binds an LLM-assisted selector only for `LIVE`/`RECORD`/`CACHE`/`REPLAY`
-(`_LLM_ASSISTED_POLICIES`), so the planned `DETERMINISTIC_FAKE` lane constructs
+`idempotency_conflict` during owner finalization. The sealed baseline's
+128- and 512-founder provider pairs had zero calls, so no runner-level provider
+latency or parity qualified. The zero-call result is a configuration-boundary
+drift, not a transport result: `simulation.runner` binds an LLM-assisted
+selector only for `LIVE`/`RECORD`/`CACHE`/`REPLAY` (`_LLM_ASSISTED_POLICIES`),
+so the planned `DETERMINISTIC_FAKE` lane constructs
 `LLMReflectionSelector(None)` and takes its deterministic fallback. Switching
 that policy would also switch memory reconstruction to the provider, changing
-the scientific workload, so it stays out of this baseline. Strict transport
-hits, corrupt/missing-record failures and zero replay upstream attempts passed
-in focused tests; the provider lane remains unverified. The first 512-trace
+the scientific workload, so it stays out of this baseline.
+
+A refined diagnostic (2026-11-28) leaves the sealed baseline unchanged while
+making the transport evidence observable. The worker records
+`runner_provider_unbound` from the declared `deterministic_fake` policy and
+writes it with a benchmark-local probe that drives the injected transport
+through the production `LLMReflectionSelector` and a fixed native-shaped
+selection request in `RECORD`, then `REPLAY`. The probe requires a nonzero
+identical call set, equal selected ids, zero replay misses, zero upstream
+attempts and intact request identity. The 32-founder smoke produced one call
+per side with equal outputs, one replay hit, zero misses and zero upstream
+attempts for both provider lanes. The probe is diagnostic-only and never vetoes
+or qualifies a capacity cell; external latency and billing remain unmeasured.
+The same refinement classifies live/restart evidence with
+`compare_population_replay`: objective mismatches are hard failures, while
+observation divergences are recorded with boundary and surface names and
+disqualify only the durable lane. The 32-founder SQL smoke matched every
+objective receipt while observation digests diverged at 16, 17, 31, 32, 63 and
+64 in research, and at 32 and 64 in the V3 durable lane. Strict transport hits,
+corrupt/missing-record failures and zero replay upstream attempts passed in
+focused tests. The first 512-trace
 pgvector and V3 suite baseline diagnostics failed during harness setup. The
 corrected 512-trace diagnostic is retained
 separately at `/tmp/opencode/v4-48-diagnostic-followup/pgvector-result.json`
@@ -169,11 +189,23 @@ more than 5% without an explicit decision.
 The Task 8 delivery gate (`tests/architecture`, the V1 regression gate, the V2
 scientific invariants, and the population contracts) passed 883 tests with one
 skip; the earlier broader focused regression run passed 915 with one skip.
-`lint-imports` kept all 25 contracts and Ruff passed. The population contract
-file holds 34 tests, including truncated owner export, unverified research
-coverage, diverging fixture identity, and query under-sampling. All six research
-fixture sizes, including 2,048 founders, passed construction and codec tests.
-Those tests make no claim about executing a full horizon. The scoped diff
+After the Task 4 refinement it passed 887 tests with one skip, with 38
+population contract tests. After the verification follow-up it passed 893 tests
+with one skip, with 44 population contract tests. `lint-imports` kept all 25
+contracts and Ruff passed.
+The added population contract cases cover objective mismatches versus
+observation divergences, `runner_provider_unbound` versus a replay miss,
+transport-probe hit/miss accounting, non-canonical boundary spellings,
+unavailable replay surfaces, incomplete live-oracle evidence, profiling-wrapper
+exactly-once and exception transparency, cognition-oracle counter identity
+across modes, stale heartbeat and invalid worker records, process-group cleanup,
+and a durable lane that stays `tested_incomplete` after a recorded divergence.
+The refinement's SQL smoke is sealed at
+`/tmp/opencode/v4-48-task4-smoke2/manifest.json` (SHA-256
+`2bf956fd4f2a6f37b90cbce2ad74935f616e66e3cf996c376bce3f842999bdc8`);
+it is a smoke, not tier evidence, and it does not rewrite the baseline. All six
+research fixture sizes, including 2,048 founders, passed construction and codec
+tests. Those tests make no claim about executing a full horizon. The scoped diff
 contains only `tests/benchmarks`, `tests/unit/test_v4_population_scale.py`, and
 documentation; `src/`, `alembic/`, and `clients/` are unchanged.
 

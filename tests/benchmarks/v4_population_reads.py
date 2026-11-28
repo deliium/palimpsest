@@ -37,6 +37,7 @@ from simulation.runner_serialization import objective_projection_hash
 from simulation.serialization import encode_domain
 from tests.benchmarks.v4_population_parity import (
     canonical_json,
+    compare_population_replay,
     detached_digest,
     digest,
 )
@@ -90,8 +91,9 @@ async def _check_replay(service, resources, runner, live_oracles, first_admissio
         targets.update((first_admission - 1, first_admission))
     checkpoint = runner.export_runtime_checkpoint()
     index = {row.tick + 1: row for row in checkpoint.finalized_tick_receipts}
-    verified = {}
-    mismatches = []
+    live_targets = {}
+    restored_targets = {}
+    missing_observations = []
     for boundary in sorted(targets):
         outcome = await service.replay.replay(
             ReplayRequest(
@@ -107,11 +109,18 @@ async def _check_replay(service, resources, runner, live_oracles, first_admissio
             raise ValueError("population_replay_boundary_missing")
         objective = objective_projection_hash(restored.detached_objective_projection())
         observation = observation_oracle(restored)
-        if objective != index[boundary].objective_state_hash:
-            mismatches.append({"boundary": boundary, "surface": "objective"})
-        if observation != live_oracles.get(boundary):
-            mismatches.append({"boundary": boundary, "surface": "observation"})
-        verified[str(boundary)] = {"objective": objective, "observations": observation}
+        live_observation = live_oracles.get(boundary)
+        if live_observation is None:
+            missing_observations.append(str(boundary))
+        live_targets[str(boundary)] = {
+            "objective": index[boundary].objective_state_hash,
+            "observations": live_observation,
+        }
+        restored_targets[str(boundary)] = {
+            "objective": objective,
+            "observations": observation,
+        }
+    classification = compare_population_replay(live_targets, restored_targets)
     head = await service.replay.head(run_id)
     negative_status = "no_admitted_entry"
     if first_admission is not None:
@@ -133,10 +142,20 @@ async def _check_replay(service, resources, runner, live_oracles, first_admissio
         or head.latest_event_sequence != events[-1].sequence
     ):
         raise ValueError("population_durable_head_unverified")
+    diverged = bool(
+        classification["objective_mismatches"]
+        or classification["observation_divergences"]
+    )
     return {
-        "status": "mismatch" if mismatches else "verified",
-        "targets": verified,
-        "mismatches": mismatches,
+        "status": (
+            "incomplete"
+            if missing_observations
+            else ("divergence" if diverged else "verified")
+        ),
+        "missing_observations": missing_observations,
+        "targets": restored_targets,
+        "live": live_targets,
+        "classification": classification,
         "without_run_control_context": negative_status,
         "head": detached_digest(head),
     }
