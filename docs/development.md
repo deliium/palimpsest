@@ -267,6 +267,19 @@ evidence-rich 100k completion is not claimed; the generational 100k lane can
 complete ticks with an extinct final population, which is a throughput result
 only.
 
+## Live-population scale (V4-48)
+
+The [live-population baseline](v4-population-scale.md) documents the opt-in
+matrix, artifact verification, and SQL prerequisites. To run a covered smoke
+with a fresh output root outside the checkout:
+
+```bash
+PALIMPSEST_POP_SCALE=1 PALIMPSEST_POP_SCALE_MODE=smoke \
+  PALIMPSEST_POP_SCALE_OUTPUT=/tmp/opencode/v4-48-smoke \
+  uv run pytest -m 'integration and scale' \
+  tests/benchmarks/test_v4_population_scale.py -q --cov --cov-report=term
+```
+
 ## Civilization analytics (V4-47)
 
 ```bash

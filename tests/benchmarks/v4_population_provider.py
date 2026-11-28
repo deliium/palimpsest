@@ -1,0 +1,120 @@
+"""Same-config deterministic reflection transport and strict replay diagnostics."""
+
+from __future__ import annotations
+
+from hashlib import sha256
+from time import perf_counter
+
+from agents.cognition.reflection import ReflectionSelectionOutput
+from llm.errors import LLMError, LLMErrorCode
+from llm.models import FinishReason, LLMResult, LLMResultMetadata, StructuredOutputMode
+from llm.recording.factory import (
+    create_filesystem_recording_store,
+    wrap_recording_provider,
+)
+from llm.recording.provider import RecordingMode
+from llm.recording.store import LookupMode
+from simulation.runner import RunnerDependencyFactories
+from tests.benchmarks.v4_population_parity import canonical_json
+
+_MODEL = "population-reflection-v1"
+
+
+class _ReflectionFake:
+    def __init__(self, *, fail=False) -> None:
+        self.fail = fail
+        self.attempts = 0
+
+    async def generate(self, request):
+        self.attempts += 1
+        if self.fail or request.response_model is not ReflectionSelectionOutput:
+            raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False)
+        return LLMResult(
+            output=ReflectionSelectionOutput(selected_ids=()),
+            metadata=LLMResultMetadata("population-fake", _MODEL, FinishReason.STOP),
+        )
+
+    async def close(self) -> None:
+        pass
+
+
+class PopulationProvider:
+    """Count actual calls at the injected transport, including swallowed errors."""
+
+    def __init__(self, mode, recording_root, run_id, probe) -> None:
+        self.mode = mode
+        self.probe = probe
+        self.inner = _ReflectionFake(fail=mode is RecordingMode.REPLAY)
+        self.provider = self.inner
+        self.calls = 0
+        self.errors = 0
+        self.replay_hits = 0
+        self.metadata_attempts = 0
+        self.call_identity = sha256()
+        self.usage_count = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        if mode is not None:
+            self.provider = wrap_recording_provider(
+                inner=self.inner,
+                mode=mode,
+                store=create_filesystem_recording_store(recording_root),
+                cache_namespace=run_id.value,
+                lookup_mode=LookupMode.BY_CACHE_KEY,
+                structured_output_mode=StructuredOutputMode.JSON_SCHEMA,
+                provider_name="population-fake",
+                model_name=_MODEL,
+                monotonic=perf_counter,
+                on_replay_consumed=self._hit,
+            )
+
+    def _hit(self, _consumption) -> None:
+        self.replay_hits += 1
+
+    @property
+    def factories(self) -> RunnerDependencyFactories:
+        return RunnerDependencyFactories(
+            provider_factory=lambda _settings, _credentials: self
+        )
+
+    async def generate(self, request):
+        self.calls += 1
+        self.call_identity.update(canonical_json(request.context.llm_request_id))
+        try:
+            with self.probe.measure("llm.generate"):
+                result = await self.provider.generate(request)
+        except Exception:
+            self.errors += 1
+            raise
+        self.metadata_attempts += result.metadata.attempts
+        if result.metadata.usage is not None:
+            self.usage_count += 1
+            self.input_tokens += result.metadata.usage.input_tokens
+            self.output_tokens += result.metadata.usage.output_tokens
+        return result
+
+    async def close(self) -> None:
+        await self.provider.close()
+
+    def summary(self) -> dict:
+        return {
+            "calls": self.calls,
+            "errors": self.errors,
+            "replay_hits": self.replay_hits,
+            "replay_misses": self.calls - self.replay_hits
+            if self.mode is RecordingMode.REPLAY
+            else 0,
+            "upstream_attempts": self.inner.attempts,
+            "adapter_attempt_metadata_total": self.metadata_attempts,
+            "call_identity_digest": self.call_identity.hexdigest(),
+            "usage": {
+                "input_tokens": self.input_tokens,
+                "output_tokens": self.output_tokens,
+            }
+            if self.usage_count and self.usage_count == self.calls
+            else None,
+            "usage_reason": None
+            if self.usage_count and self.usage_count == self.calls
+            else "provider_usage_unavailable",
+            "external_latency_or_billing": "unmeasured_offline_transport",
+        }

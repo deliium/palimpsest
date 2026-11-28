@@ -49,8 +49,9 @@ elapsed time, balance, and a digest prefix. It writes no artifact.
 
 This lane measures **partition mapping only**. It is not a release gate and it is
 not evidence about tick throughput, memory, or civilization capacity. The
-existing [long-horizon scalability](long-horizon-scalability.md) page remains the
-only source of measured envelope statements, and V4-01 adds no new number to it.
+[long-horizon scalability](long-horizon-scalability.md) page measures tick
+horizons. The separate [live-population baseline](v4-population-scale.md) measures
+ordinary live-owner work across predeclared founder sizes.
 
 ## Presentation levels
 

@@ -1,0 +1,155 @@
+"""Payload-free exact scientific fingerprints for population attempts."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from enum import Enum
+from hashlib import sha256
+
+from simulation.runner_serialization import (
+    build_runner_result_document,
+    encode_runner_result_document,
+    objective_projection_hash,
+)
+from simulation.serialization import encode_domain
+
+
+def canonical_json(value: object) -> bytes:
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def digest(data: bytes) -> str:
+    return sha256(data).hexdigest()
+
+
+def _typed_value(value):
+    """Encode native detached DTOs for which no public wire codec is provided."""
+    if isinstance(value, Enum):
+        return ["enum", type(value).__qualname__, _typed_value(value.value)]
+    if value is None or type(value) in (bool, int, float, str):
+        return value
+    if isinstance(value, bytes):
+        return ["bytes", value.hex()]
+    if isinstance(value, (date, datetime)):
+        return ["time", value.isoformat()]
+    if is_dataclass(value):
+        return [
+            "value",
+            type(value).__qualname__,
+            [
+                [item.name, _typed_value(getattr(value, item.name))]
+                for item in fields(value)
+            ],
+        ]
+    if isinstance(value, Mapping):
+        pairs = [[_typed_value(key), _typed_value(item)] for key, item in value.items()]
+        return ["mapping", sorted(pairs, key=lambda pair: canonical_json(pair[0]))]
+    if isinstance(value, (tuple, list)):
+        return [type(value).__name__, [_typed_value(item) for item in value]]
+    if isinstance(value, (set, frozenset)):
+        return [
+            "set",
+            sorted((_typed_value(item) for item in value), key=canonical_json),
+        ]
+    raise TypeError(f"unsupported_population_oracle_type:{type(value).__qualname__}")
+
+
+def detached_digest(value: object) -> str:
+    return digest(canonical_json(_typed_value(value)))
+
+
+async def fingerprint_population_outcome(runner, result, ticks: list[dict]) -> dict:
+    checkpoint = runner.export_runtime_checkpoint()
+    research = await runner.export_finalized_research_boundary()
+    expected = {reg.agent_id for reg in runner.engine.ordered_registrations}
+    if (
+        {row.owner_id for row in research.owners} != expected
+        or {row.agent_id for row in checkpoint.runtime_states} != expected
+        or checkpoint.pending_count
+        or checkpoint.ticks_committed != len(ticks)
+    ):
+        raise ValueError("population_owner_export_incomplete")
+    document = build_runner_result_document(result=result, config=runner.config)
+    encoded = encode_runner_result_document(document)
+    events = runner.engine.export_events().events
+    return {
+        "ticks": digest(canonical_json(ticks)),
+        "result": digest(encoded),
+        # Only this reference is backend-specific for the core/durable smoke.
+        "backend_neutral_result": digest(
+            canonical_json(
+                {
+                    key: value
+                    for key, value in json.loads(encoded).items()
+                    if key != "config_fingerprint"
+                }
+            )
+        ),
+        "projection": objective_projection_hash(runner.final_objective_projection()),
+        "objective_facts": detached_digest(runner.engine.detached_objective_facts()),
+        "checkpoint": detached_digest(checkpoint),
+        "research_owners": detached_digest(
+            tuple(detached_digest(row) for row in research.owners)
+        ),
+        "events": digest(
+            canonical_json([digest(encode_domain(event)) for event in events])
+        ),
+        "event_count": len(events),
+        "owner_count": len(expected),
+    }
+
+
+def compare_population_twins(reference: dict, profiled: dict) -> tuple[str, ...]:
+    """Return only field names; never report divergent world or owner payloads."""
+    mismatches = []
+    if reference["mode"] != "reference" or profiled["mode"] != "profiled":
+        mismatches.append("mode")
+    if reference["fixture"] != profiled["fixture"]:
+        mismatches.append("fixture")
+    for name in ("science", "coverage", "read_oracles", "replay"):
+        left = reference.get(name)
+        right = profiled.get(name)
+        if left is None or right is None:
+            mismatches.append(name)
+        elif type(left) is dict and type(right) is dict:
+            mismatches.extend(
+                f"{name}.{key}"
+                for key in sorted(left.keys() | right.keys())
+                if key not in left
+                or key not in right
+                or canonical_json(left[key]) != canonical_json(right[key])
+            )
+        elif canonical_json(left) != canonical_json(right):
+            mismatches.append(name)
+    return tuple(mismatches)
+
+
+def compare_population_science(
+    first: dict, second: dict, *, cross_backend: bool = False
+):
+    """Compare capture twins or V3 backend twins with only the known exclusion."""
+    first_science, second_science = first["science"], second["science"]
+    if cross_backend and (
+        first["fixture"]["scenario_fingerprint"]
+        != second["fixture"]["scenario_fingerprint"]
+    ):
+        return ("fixture.scenario_fingerprint",)
+    return tuple(
+        key
+        for key in sorted(first_science.keys() | second_science.keys())
+        if not (cross_backend and key == "result")
+        and (
+            key not in first_science
+            or key not in second_science
+            or canonical_json(first_science[key]) != canonical_json(second_science[key])
+        )
+    )
