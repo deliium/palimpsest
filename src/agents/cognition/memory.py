@@ -161,6 +161,11 @@ class ScopedMemoryRetriever:
             raise ValueError("memory service scope owner mismatch")
 
         observation = loop_input.observation
+        directive = loop_input.fidelity_directive
+        source_cap = None if directive is None else directive.recall_source_cap
+        effective_limit = (
+            self._limit if source_cap is None else min(self._limit, source_cap)
+        )
         tags = tuple(code.value for code in perception.claim_codes[:16])
         beliefs: tuple[Belief, ...] = ()
         belief_ids: tuple[BeliefId, ...] = ()
@@ -183,7 +188,7 @@ class ScopedMemoryRetriever:
 
         retrieve = MemoryRetrieveRequest(
             current_tick=perception.tick,
-            limit=self._limit,
+            limit=effective_limit,
             scoring_policy=self._scoring_policy,
             filters=MemoryQueryFilters(
                 location_id=perception.location_id,
@@ -199,6 +204,17 @@ class ScopedMemoryRetriever:
             ),
         )
         policy = self._reconstruction_policy
+        forced_deterministic = directive is not None and not directive.uses_provider
+        if forced_deterministic:
+            policy = replace(
+                policy,
+                allow_provider=False,
+                max_source_traces=(
+                    policy.max_source_traces
+                    if source_cap is None
+                    else min(policy.max_source_traces, source_cap)
+                ),
+            )
         reconstruction_id = ReconstructionId(
             f"recon-{loop_input.agent_id.value}-t{perception.tick}-{policy.version}"
         )
@@ -219,6 +235,7 @@ class ScopedMemoryRetriever:
             ),
             derived_memory_id=derived_id,
             dynamics_policy=self._dynamics_policy,
+            deterministic_reconstruction=forced_deterministic,
         )
         # Service recall (incl. V2 dynamics + audits) completes before any
         # emotion re-ranking below. Audit selected_ids are pre-emotion.
@@ -245,9 +262,12 @@ class ScopedMemoryRetriever:
                 memories=owned_memories,
                 hop_limit=self._destination_hop_limit,
             )
-            shared_source_limit = min(self._limit, policy.max_source_traces)
+            shared_source_limit = min(effective_limit, policy.max_source_traces)
+            touched_source_ids = {
+                source.memory_id for source in result.evidence.sources
+            } | {receipt.memory_id for receipt in result.pending_accesses}
             remaining_sources = max(
-                0, shared_source_limit - len(result.evidence.sources)
+                0, shared_source_limit - len(touched_source_ids)
             )
             destination_limit = min(self._destination_memory_limit, remaining_sources)
             local_narrative_chars = sum(
@@ -360,6 +380,7 @@ class ScopedMemoryRetriever:
                         recall_context=MemoryRecallContext(tags=("destination",)),
                         derived_memory_id=destination_derived_id,
                         dynamics_policy=self._dynamics_policy,
+                        deterministic_reconstruction=forced_deterministic,
                         pre_retrieved=destination_retrieval_result,
                     )
                     destination_result = await self._service.recall(destination_request)
@@ -613,6 +634,11 @@ class ReferenceMemoryRetriever:
             raise ValueError("memory service scope owner mismatch")
 
         observation = loop_input.observation
+        directive = loop_input.fidelity_directive
+        source_cap = None if directive is None else directive.recall_source_cap
+        effective_limit = (
+            self._limit if source_cap is None else min(self._limit, source_cap)
+        )
         tags = tuple(code.value for code in perception.claim_codes[:16])
         belief_ids: tuple[BeliefId, ...] = ()
         semantic_beliefs: tuple[SemanticBelief, ...] = ()
@@ -631,7 +657,7 @@ class ReferenceMemoryRetriever:
 
         retrieve = MemoryRetrieveRequest(
             current_tick=perception.tick,
-            limit=self._limit,
+            limit=effective_limit,
             scoring_policy=self._scoring_policy,
             filters=MemoryQueryFilters(
                 location_id=perception.location_id,
@@ -666,7 +692,7 @@ class ReferenceMemoryRetriever:
                 ),
                 hop_limit=self._destination_hop_limit,
             )
-            remaining = max(0, self._limit - len(result.hits))
+            remaining = max(0, effective_limit - len(result.hits))
             destination_limit = min(self._destination_memory_limit, remaining)
             if destination_ids and destination_limit > 0:
                 destination_request = MemoryRetrieveRequest(

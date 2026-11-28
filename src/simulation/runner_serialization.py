@@ -12,6 +12,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
@@ -23,9 +24,18 @@ if TYPE_CHECKING:
         ProductionRecipe,
     )
 
+from agents.cognition.fidelity import CognitiveFidelityLevel
 from agents.models import AgentId, DriveKind, Goal
 from llm.factory import ProviderAdapterKind
 from llm.models import StructuredOutputMode
+from simulation.cognitive_lod import (
+    MAX_COGNITIVE_LOD_OVERRIDES,
+    MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS,
+    MAX_COGNITIVE_LOD_TOTAL_TRANSITIONS,
+    CognitiveLodOwnerSchedule,
+    CognitiveLodSpec,
+    CognitiveLodTransition,
+)
 from simulation.commons_governance_config import (
     CommonsGovernanceConfigError,
     decode_commons_governance,
@@ -153,8 +163,10 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V61,
     RUNNER_SCHEMA_VERSION_V62,
     RUNNER_SCHEMA_VERSION_V63,
+    RUNNER_SCHEMA_VERSION_V64,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_SCHEMA_VERSIONS,
+    SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
     V4_RUNNER_SCHEMA_VERSIONS,
     AgentCognitionSpec,
     AgentRunnerSpec,
@@ -9920,11 +9932,122 @@ def _encode_runner_document(config: SimulationRunnerConfig) -> dict[str, Any]:
     return document
 
 
+def _encode_lod_transition(transition: CognitiveLodTransition) -> dict[str, object]:
+    return {"start_tick": transition.start_tick, "level": transition.level.value}
+
+
+def _encode_cognitive_lod(spec: CognitiveLodSpec) -> dict[str, object]:
+    return {
+        "default_schedule": [
+            _encode_lod_transition(transition)
+            for transition in spec.default_schedule
+        ],
+        "founder_overrides": [
+            {
+                "agent_id": override.agent_id.value,
+                "transitions": [
+                    _encode_lod_transition(transition)
+                    for transition in override.transitions
+                ],
+            }
+            for override in spec.founder_overrides
+        ],
+    }
+
+
 def encode_runner_config(config: SimulationRunnerConfig) -> bytes:
     """Encode a runner config to strict canonical UTF-8 JSON bytes."""
     if type(config) is not SimulationRunnerConfig:
         raise TypeError("encode_runner_config requires SimulationRunnerConfig")
-    return _canonical_dumps(_encode_runner_document(config))
+    base_document = _encode_runner_document(config)
+    if config.cognitive_lod is None:
+        return _canonical_dumps(base_document)
+    return _canonical_dumps(
+        {
+            "schema_version": RUNNER_SCHEMA_VERSION_V64,
+            "base_config": base_document,
+            "cognitive_lod": _encode_cognitive_lod(config.cognitive_lod),
+        }
+    )
+
+
+def _decode_lod_transition(
+    data: object, *, path: str
+) -> CognitiveLodTransition:
+    if not isinstance(data, dict):
+        raise RunnerSerializationError("invalid_object", path)
+    _require_keys(data, {"start_tick", "level"}, path=path)
+    start_tick = _nonneg_int_field(data, "start_tick", path=path)
+    level_raw = _str_field(data, "level", path=path)
+    try:
+        level = CognitiveFidelityLevel(level_raw)
+    except ValueError as exc:
+        raise RunnerSerializationError("invalid_model", f"{path}.level") from exc
+    return CognitiveLodTransition(start_tick=start_tick, level=level)
+
+
+def _decode_lod_transition_list(
+    data: object, *, path: str
+) -> tuple[CognitiveLodTransition, ...]:
+    if not isinstance(data, list):
+        raise RunnerSerializationError("invalid_array", path)
+    if len(data) > MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS:
+        raise RunnerSerializationError("invalid_model", path)
+    return tuple(
+        _decode_lod_transition(item, path=f"{path}[{index}]")
+        for index, item in enumerate(data)
+    )
+
+
+def _decode_cognitive_lod(data: object) -> CognitiveLodSpec:
+    path = "$.cognitive_lod"
+    if not isinstance(data, dict):
+        raise RunnerSerializationError("invalid_object", path)
+    _require_keys(data, {"default_schedule", "founder_overrides"}, path=path)
+    default_schedule = _decode_lod_transition_list(
+        data["default_schedule"], path=f"{path}.default_schedule"
+    )
+    overrides_raw = data["founder_overrides"]
+    if not isinstance(overrides_raw, list):
+        raise RunnerSerializationError(
+            "invalid_array", f"{path}.founder_overrides"
+        )
+    if len(overrides_raw) > MAX_COGNITIVE_LOD_OVERRIDES:
+        raise RunnerSerializationError(
+            "invalid_model", f"{path}.founder_overrides"
+        )
+    overrides: list[CognitiveLodOwnerSchedule] = []
+    for index, item in enumerate(overrides_raw):
+        item_path = f"{path}.founder_overrides[{index}]"
+        if not isinstance(item, dict):
+            raise RunnerSerializationError("invalid_object", item_path)
+        _require_keys(item, {"agent_id", "transitions"}, path=item_path)
+        agent_value = _str_field(item, "agent_id", path=item_path)
+        try:
+            agent_id = AgentId(agent_value)
+        except ValueError as exc:
+            raise RunnerSerializationError(
+                "invalid_model", f"{item_path}.agent_id"
+            ) from exc
+        transitions = _decode_lod_transition_list(
+            item["transitions"], path=f"{item_path}.transitions"
+        )
+        overrides.append(
+            CognitiveLodOwnerSchedule(agent_id=agent_id, transitions=transitions)
+        )
+    if (
+        len(default_schedule)
+        + sum(len(override.transitions) for override in overrides)
+        > MAX_COGNITIVE_LOD_TOTAL_TRANSITIONS
+    ):
+        raise RunnerSerializationError("invalid_model", path)
+    try:
+        return CognitiveLodSpec(
+            default_schedule=default_schedule,
+            founder_overrides=tuple(overrides),
+        )
+    except (TypeError, ValueError) as exc:
+        raise RunnerSerializationError("invalid_model", path) from exc
 
 
 def _decode_environmental_dynamics(data: object) -> EnvironmentalDynamicsSpec:
@@ -10014,8 +10137,34 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
     schema_version = data.get("schema_version")
     if not isinstance(schema_version, str):
         raise RunnerSerializationError("invalid_string", "$.schema_version")
-    if schema_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
+    if schema_version not in SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS:
         raise RunnerSerializationError("unsupported_version", "$.schema_version")
+    if schema_version == RUNNER_SCHEMA_VERSION_V64:
+        _require_keys(
+            data,
+            {"schema_version", "base_config", "cognitive_lod"},
+            path="$",
+        )
+        base_data = data["base_config"]
+        if not isinstance(base_data, dict):
+            raise RunnerSerializationError("invalid_object", "$.base_config")
+        if base_data.get("schema_version") == RUNNER_SCHEMA_VERSION_V64:
+            raise RunnerSerializationError(
+                "nested_wire_envelope", "$.base_config.schema_version"
+            )
+        spec = _decode_cognitive_lod(data["cognitive_lod"])
+        try:
+            base = decode_runner_config(_canonical_dumps(base_data))
+        except RunnerSerializationError as exc:
+            suffix = exc.path[1:] if exc.path.startswith("$") else exc.path
+            raise RunnerSerializationError(
+                exc.code, f"$.base_config{suffix}"
+            ) from exc
+        if base.schema_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
+            raise RunnerSerializationError(
+                "unsupported_version", "$.base_config.schema_version"
+            )
+        return replace(base, cognitive_lod=spec)
     wire_schema_version = schema_version
     if schema_version == RUNNER_SCHEMA_VERSION_V33:
         has_lifecycle = "population_lifecycle" in data
@@ -12969,6 +13118,8 @@ def cognition_fingerprint(config: SimulationRunnerConfig) -> str:
         document["medical_beliefs"] = encode_medical_beliefs(
             config.medical_beliefs
         )
+    if config.cognitive_lod is not None:
+        document["cognitive_lod"] = _encode_cognitive_lod(config.cognitive_lod)
     return _sha256_hex(_canonical_dumps(document))
 
 

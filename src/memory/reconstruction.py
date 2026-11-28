@@ -413,7 +413,10 @@ class MemoryRecallOrchestrator:
                 },
             )
         else:
-            reconstructed = await self._reconstructor.reconstruct(evidence)
+            reconstructor = self._reconstructor
+            if request.deterministic_reconstruction:
+                reconstructor = DeterministicMemoryReconstructor()
+            reconstructed = await reconstructor.reconstruct(evidence)
             reconstructed = validate_reconstructed_memory(
                 reconstructed, evidence=evidence
             )

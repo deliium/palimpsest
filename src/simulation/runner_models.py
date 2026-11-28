@@ -35,6 +35,7 @@ from llm.factory import ProviderAdapterKind
 from llm.models import StructuredOutputMode
 from simulation.bootstrap import AgentRegistration
 from simulation.clock import require_exact_nonneg_int
+from simulation.cognitive_lod import CognitiveLodSpec
 from simulation.commons_governance_config import CommonsGovernanceSpec
 from simulation.disasters_config import DisastersSpec, bind_disaster_targets
 from simulation.disease_config import DiseaseMechanicsSpec
@@ -167,6 +168,7 @@ RUNNER_SCHEMA_VERSION_V60: Final[str] = "runner-config-v60"
 RUNNER_SCHEMA_VERSION_V61: Final[str] = "runner-config-v61"
 RUNNER_SCHEMA_VERSION_V62: Final[str] = "runner-config-v62"
 RUNNER_SCHEMA_VERSION_V63: Final[str] = "runner-config-v63"
+RUNNER_SCHEMA_VERSION_V64: Final[str] = "runner-config-v64"
 # Ecology/overexploitation family membership (inherited by later exact roots).
 ECOLOGY_FAMILY_RUNNER_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
     {
@@ -275,6 +277,9 @@ SUPPORTED_RUNNER_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
         RUNNER_SCHEMA_VERSION_V62,
         RUNNER_SCHEMA_VERSION_V63,
     }
+)
+SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS: Final[frozenset[str]] = (
+    SUPPORTED_RUNNER_SCHEMA_VERSIONS | frozenset({RUNNER_SCHEMA_VERSION_V64})
 )
 EXPLICIT_NEW_AGENT_INITIALIZATION_SCHEMAS: Final[frozenset[str]] = frozenset(
     {
@@ -8096,6 +8101,14 @@ class SimulationRunnerConfig:
     overexploitation: OverexploitationSpec | None = None
     commons_governance: CommonsGovernanceSpec | None = None
     disasters: DisastersSpec | None = None
+    cognitive_lod: CognitiveLodSpec | None = None
+
+    @property
+    def wire_schema_version(self) -> str:
+        """Version used on the wire and in child run-control metadata."""
+        if self.cognitive_lod is not None:
+            return RUNNER_SCHEMA_VERSION_V64
+        return self.schema_version
 
     def __post_init__(self) -> None:
         # Late import avoids circular import with new_agent_initialization.
@@ -8434,6 +8447,16 @@ class SimulationRunnerConfig:
             raise TypeError("v4_capability_flags must be V4CapabilityFlags")
         if type(self.cognition_trace) is not CognitionTraceSpec:
             raise TypeError("cognition_trace must be CognitionTraceSpec")
+        if self.schema_version == RUNNER_SCHEMA_VERSION_V64:
+            _LOGGER.error(
+                "wire_schema_version_is_not_a_domain_base schema_version=%s "
+                "reason_code=wire_schema_version_requires_envelope",
+                self.schema_version,
+            )
+            raise ValueError(
+                "runner-config-v64 is a wire envelope, not a domain base "
+                "(code=wire_schema_version_requires_envelope)"
+            )
         if self.schema_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
             logging.getLogger("simulation.runner").error(
                 "unsupported_schema_version schema_version=%s "
@@ -8441,6 +8464,31 @@ class SimulationRunnerConfig:
                 self.schema_version,
             )
             raise ValueError("unsupported runner schema_version")
+        if self.cognitive_lod is not None and type(self.cognitive_lod) is not CognitiveLodSpec:
+            raise TypeError("cognitive_lod must be CognitiveLodSpec or None")
+        if self.cognitive_lod is not None:
+            founder_ids = {agent.agent_id for agent in self.agents}
+            max_ticks = self.stop_policy.max_ticks
+            for transition in self.cognitive_lod.default_schedule:
+                if transition.start_tick >= max_ticks:
+                    raise ValueError(
+                        "cognitive_lod transition start_tick must be below "
+                        "stop_policy.max_ticks (code=cognitive_lod_tick_at_horizon)"
+                    )
+            for override in self.cognitive_lod.founder_overrides:
+                if override.agent_id not in founder_ids:
+                    raise ValueError(
+                        "cognitive_lod founder override requires a configured founder "
+                        f"agent_id={override.agent_id.value!r} "
+                        "(code=cognitive_lod_unknown_founder)"
+                    )
+                for transition in override.transitions:
+                    if transition.start_tick >= max_ticks:
+                        raise ValueError(
+                            "cognitive_lod transition start_tick must be below "
+                            "stop_policy.max_ticks "
+                            "(code=cognitive_lod_tick_at_horizon)"
+                        )
         if require_derivation_version(self.derivation_version) != DERIVATION_VERSION_V3:
             raise ValueError("runner config requires derivation-v3")
         if self.mortality_policy_version != MORTALITY_POLICY_VERSION:

@@ -335,6 +335,7 @@ class CognitiveLoop:
         "_counterfactual_policy",
         "_counterfactual_skipped",
         "_counterfactual_state",
+        "_counterfactual_suppressed",
         "_credit_relationship_mode",
         "_credit_relationship_policy",
         "_cultural_features_spec",
@@ -722,6 +723,7 @@ class CognitiveLoop:
         self._counterfactual_skipped = 0
         self._counterfactual_fallback = False
         self._counterfactual_llm_calls = 0
+        self._counterfactual_suppressed = False
         from agents.cognition.communication_strategy import CommunicationStrategyPolicy
         from agents.cognition.configuration import CognitionCommunicationStrategyMode
 
@@ -6449,46 +6451,79 @@ class CognitiveLoop:
         return updated
 
     def _effective_prospective_policy(
-        self, budget_ledger: object | None
+        self,
+        budget_ledger: object | None,
+        *,
+        directive: object | None = None,
     ) -> object | None:
         from dataclasses import replace
 
         from agents.cognition.budget import BudgetDimension, TickBudgetLedger
+        from agents.cognition.fidelity import CognitiveFidelityDirective
         from agents.cognition.prospective import ProspectivePolicy
 
         policy = self._prospective_policy
         if policy is None or type(policy) is not ProspectivePolicy:
             return policy
-        if type(budget_ledger) is not TickBudgetLedger:
-            return policy
-        if budget_ledger.check_timeout():
-            return replace(
-                policy,
-                max_branches=1,
-                max_depth=1,
-                horizon=1,
+        fidelity = (
+            directive
+            if type(directive) is CognitiveFidelityDirective
+            else None
+        )
+        lower_fidelity = fidelity is not None and not fidelity.uses_provider
+        if lower_fidelity and not fidelity.expanded_pass_due:
+            return None
+        effective = policy
+        ledger = budget_ledger if type(budget_ledger) is TickBudgetLedger else None
+        if ledger is not None:
+            if ledger.check_timeout():
+                effective = replace(
+                    policy,
+                    max_branches=1,
+                    max_depth=1,
+                    horizon=1,
+                    max_llm_calls=0,
+                    max_tokens=0,
+                )
+            else:
+                branch_cap = ledger.effective_cap(
+                    BudgetDimension.BRANCHES, policy.max_branches
+                )
+                depth_cap = ledger.effective_cap(
+                    BudgetDimension.DEPTH, policy.max_depth
+                )
+                llm_cap = ledger.effective_cap(
+                    BudgetDimension.LLM, policy.max_llm_calls
+                )
+                token_cap = ledger.effective_cap(
+                    BudgetDimension.TOKENS, policy.max_tokens
+                )
+                depth = max(1, depth_cap) if depth_cap > 0 else 1
+                branches = max(1, branch_cap) if branch_cap > 0 else 1
+                effective = replace(
+                    policy,
+                    max_branches=branches,
+                    max_depth=depth,
+                    max_llm_calls=llm_cap,
+                    max_tokens=token_cap,
+                    horizon=min(policy.horizon, depth),
+                )
+        if lower_fidelity:
+            branch_cap = fidelity.prospective_branch_cap
+            depth_cap = fidelity.prospective_depth_cap
+            assert branch_cap is not None
+            assert depth_cap is not None
+            depth = min(effective.max_depth, depth_cap)
+            effective = replace(
+                effective,
+                max_branches=min(effective.max_branches, branch_cap),
+                max_depth=depth,
+                horizon=min(effective.horizon, depth),
                 max_llm_calls=0,
                 max_tokens=0,
             )
-        branch_cap = budget_ledger.effective_cap(
-            BudgetDimension.BRANCHES, policy.max_branches
-        )
-        depth_cap = budget_ledger.effective_cap(BudgetDimension.DEPTH, policy.max_depth)
-        llm_cap = budget_ledger.effective_cap(BudgetDimension.LLM, policy.max_llm_calls)
-        token_cap = budget_ledger.effective_cap(
-            BudgetDimension.TOKENS, policy.max_tokens
-        )
-        depth = max(1, depth_cap) if depth_cap > 0 else 1
-        branches = max(1, branch_cap) if branch_cap > 0 else 1
-        effective = replace(
-            policy,
-            max_branches=branches,
-            max_depth=depth,
-            max_llm_calls=llm_cap,
-            max_tokens=token_cap,
-            horizon=min(policy.horizon, depth),
-        )
-        budget_ledger.note_planning_depth(effective.effective_depth)
+        if ledger is not None:
+            ledger.note_planning_depth(effective.effective_depth)
         return effective
 
     def last_cognitive_budget_audit(self) -> object | None:
@@ -6516,6 +6551,7 @@ class CognitiveLoop:
         owner = loop_input.agent_id
         tick = loop_input.observation.tick
         mode = self._theory_of_mind_mode
+        directive = loop_input.fidelity_directive
         if mode is not CognitionTheoryOfMindMode.ENABLED:
             _LOG.debug(
                 "theory_of_mind_prepare owner_id=%s tick=%s mode=%s "
@@ -6529,6 +6565,14 @@ class CognitiveLoop:
                 "epistemic_prepare_skipped owner_id=%s tick=%s status=passthrough",
                 owner.value,
                 tick,
+            )
+            return None
+        if directive is not None and directive.suppresses_theory_of_mind:
+            _LOG.debug(
+                "theory_of_mind_held owner_id=%s tick=%s fidelity=%s",
+                owner.value,
+                tick,
+                directive.level.value,
             )
             return None
         snapshot = loop_input.snapshot
@@ -6566,25 +6610,33 @@ class CognitiveLoop:
             policy=policy,
         )
         cues = observed + recalled
-        if budget_ledger is not None:
+        max_new_subjects = (
+            None if directive is None else directive.max_new_tom_subjects
+        )
+        if budget_ledger is not None or max_new_subjects is not None:
             from agents.cognition.budget import TickBudgetLedger
 
-            if type(budget_ledger) is TickBudgetLedger:
-                allowed_subjects: set[object] = set()
-                filtered: list[MindCue] = []
-                for cue in cues:
-                    subject = getattr(cue, "subject_id", None)
-                    if subject is None:
-                        filtered.append(cue)
-                        continue
-                    if subject in allowed_subjects:
-                        filtered.append(cue)
-                        continue
-                    if budget_ledger.try_tom_target():
-                        allowed_subjects.add(subject)
-                        filtered.append(cue)
-                    # else: refuse further distinct ToM targets
-                cues = tuple(filtered)
+            ledger = budget_ledger if type(budget_ledger) is TickBudgetLedger else None
+            allowed_subjects: set[object] = set()
+            filtered = []
+            for cue in cues:
+                subject = getattr(cue, "subject_id", None)
+                if subject is None:
+                    filtered.append(cue)
+                    continue
+                if subject in allowed_subjects:
+                    filtered.append(cue)
+                    continue
+                if (
+                    max_new_subjects is not None
+                    and len(allowed_subjects) >= max_new_subjects
+                ):
+                    continue
+                if ledger is not None and not ledger.try_tom_target():
+                    continue
+                allowed_subjects.add(subject)
+                filtered.append(cue)
+            cues = tuple(filtered)
         updated = update_theory_of_mind(
             prior,
             cues,
@@ -6603,6 +6655,14 @@ class CognitiveLoop:
             update_epistemic_state,
         )
 
+        if directive is not None and not directive.refreshes_epistemic_attributions:
+            _LOG.debug(
+                "epistemic_prepare_held owner_id=%s tick=%s fidelity=%s",
+                owner.value,
+                tick,
+                directive.level.value,
+            )
+            return updated
         epistemic = self._epistemic_policy
         if epistemic is None:
             epistemic = default_epistemic_policy()
@@ -6648,6 +6708,11 @@ class CognitiveLoop:
 
         records: list[ComponentBoundaryRecord] = []
         agent_id = loop_input.agent_id.value
+        directive = loop_input.fidelity_directive
+        provider_enabled = directive is None or directive.uses_provider
+        retrospective_enabled = (
+            directive is None or directive.retrospective_counterfactuals_enabled
+        )
         fail = self._make_fail(
             records=records, invocation_id=invocation_id, agent_id=agent_id
         )
@@ -6738,26 +6803,34 @@ class CognitiveLoop:
             ),
             expected_type=GoalBoard,
         )
-        considered, skipped = self._consider(
-            loop_input,
-            remembered_decisions,
-            memory=memory,
-            goal_board=goal_board,
-            self_model=self_state,
-            budget_ledger=budget_ledger,
-        )
-        self._counterfactual_skipped = skipped
-        self._last_counterfactual_scenarios = await self._rank_counterfactuals(
-            loop_input,
-            considered,
-            provider=provider,
-            budget_ledger=budget_ledger,
-        )
-        from agents.cognition.counterfactual import counterfactual_state_for
+        if retrospective_enabled:
+            considered, skipped = self._consider(
+                loop_input,
+                remembered_decisions,
+                memory=memory,
+                goal_board=goal_board,
+                self_model=self_state,
+                budget_ledger=budget_ledger,
+            )
+            self._counterfactual_skipped = skipped
+            self._last_counterfactual_scenarios = await self._rank_counterfactuals(
+                loop_input,
+                considered,
+                provider=provider,
+                budget_ledger=budget_ledger,
+            )
+            from agents.cognition.counterfactual import counterfactual_state_for
 
-        self._counterfactual_state = counterfactual_state_for(
-            self._last_counterfactual_scenarios  # type: ignore[arg-type]
-        )
+            self._counterfactual_state = counterfactual_state_for(
+                self._last_counterfactual_scenarios  # type: ignore[arg-type]
+            )
+            self._counterfactual_suppressed = False
+        else:
+            self._counterfactual_skipped = 0
+            self._counterfactual_fallback = False
+            self._counterfactual_llm_calls = 0
+            self._last_counterfactual_scenarios = ()
+            self._counterfactual_suppressed = True
         prior_emotion = None
         if loop_input.snapshot is not None:
             prior_emotion = loop_input.snapshot.emotional_state
@@ -7113,7 +7186,11 @@ class CognitiveLoop:
         )
         recipe_beliefs = self._prepare_recipe_beliefs(loop_input)
         production_recipe_id = None
-        if recipe_beliefs is not None and self._production_allow_provider:
+        if (
+            recipe_beliefs is not None
+            and self._production_allow_provider
+            and provider_enabled
+        ):
             from agents.cognition.production_selection import select_production_recipe
 
             selection = await select_production_recipe(
@@ -7129,6 +7206,7 @@ class CognitiveLoop:
             competence is not None
             and competence_policy is not None
             and competence_policy.allow_provider
+            and provider_enabled
         ):
             from agents.cognition.competence_selection import select_competence_domains
 
@@ -7144,6 +7222,7 @@ class CognitiveLoop:
             claim_policy is not None
             and claim_policy.allow_provider
             and competence is not None
+            and provider_enabled
         ):
             from agents.cognition.teaching_selection import select_teaching_act
 
@@ -7157,7 +7236,12 @@ class CognitiveLoop:
             if chosen_act is not None and not chosen_act.fallback_used:
                 teaching_selection = (chosen_act.act, chosen_act.domain)
         policy = self._world_model_policy
-        if world_model is not None and policy is not None and policy.allow_provider:
+        if (
+            world_model is not None
+            and policy is not None
+            and policy.allow_provider
+            and provider_enabled
+        ):
             from agents.cognition.world_model_selection import (
                 select_world_model_hypotheses,
             )
@@ -7169,7 +7253,12 @@ class CognitiveLoop:
                 tick=loop_input.observation.tick,
             )
         mind_policy = self._theory_of_mind_policy
-        if mind is not None and mind_policy is not None and mind_policy.allow_provider:
+        if (
+            mind is not None
+            and mind_policy is not None
+            and mind_policy.allow_provider
+            and provider_enabled
+        ):
             from agents.cognition.theory_of_mind_selection import (
                 select_theory_of_mind_hypotheses,
             )
@@ -7190,7 +7279,9 @@ class CognitiveLoop:
             structured_commitments,
             emergent_prices,
         )
-        effective_prospective = self._effective_prospective_policy(budget_ledger)
+        effective_prospective = self._effective_prospective_policy(
+            budget_ledger, directive=directive
+        )
         futures = await run_stage(
             kind=ComponentKind.FUTURES,
             ordinal=6,
@@ -8659,6 +8750,12 @@ class CognitiveLoop:
         mode = self._reflection_mode
         if mode is CognitionReflectionMode.DISABLED:
             return None
+        directive = proposal.loop_input.fidelity_directive
+        if directive is not None and directive.reflection_suppressed:
+            return None
+        effective_mode = mode
+        if directive is not None and not directive.uses_provider:
+            effective_mode = CognitionReflectionMode.DETERMINISTIC
         owner = proposal.agent_id
         observation = proposal.loop_input.observation
         tick = observation.tick
@@ -8690,8 +8787,10 @@ class CognitiveLoop:
         policy = self._reflection_policy
         if policy is None:
             policy = default_reflection_policy(
-                allow_provider=mode is CognitionReflectionMode.LLM_ASSISTED
+                allow_provider=effective_mode is CognitionReflectionMode.LLM_ASSISTED
             )
+        if directive is not None and not directive.reflection_allows_provider:
+            policy = _policy_replace(policy, allow_provider=False)
         if type(ledger) is TickBudgetLedger:
             floor = ledger.policy.reflection_interval_ticks
             effective_interval = max(
@@ -8779,7 +8878,7 @@ class CognitiveLoop:
                     tick=tick,
                     policy=policy,
                     cursor=cursor,
-                    mode=mode.value,
+                    mode=effective_mode.value,
                     occurrence_kinds=occurrence_kinds,
                     emotion_max_intensity=intensity,
                     journal=tuple(journal),
@@ -8838,7 +8937,7 @@ class CognitiveLoop:
             )
             selected_ids = None
             fallback_used = False
-            if mode is CognitionReflectionMode.LLM_ASSISTED:
+            if effective_mode is CognitionReflectionMode.LLM_ASSISTED:
                 selector = self._reflection_selector
                 if type(selector) is not LLMReflectionSelector:
                     selector = LLMReflectionSelector(None)
@@ -8851,7 +8950,7 @@ class CognitiveLoop:
             planned = plan_reflection(
                 context=context,
                 triggers=matched,
-                mode=mode.value,
+                mode=effective_mode.value,
                 consolidation=consolidation,
                 acknowledged_goal_ids=tuple(completed),
                 selected_ids=selected_ids,
@@ -8877,6 +8976,8 @@ class CognitiveLoop:
         command: AgentCommand,
         updates: tuple[object, ...],
     ) -> OfflineConsolidationPlan | None:
+        from dataclasses import replace as _policy_replace
+
         from agents.cognition.configuration import CognitionConsolidationMode
         from agents.cognition.consolidation import orchestrate_offline_consolidation
         from agents.cognition.models import MemoryUpdateIntent, MemoryUpdateKind
@@ -8885,6 +8986,11 @@ class CognitiveLoop:
         from world.models import LifeStatus
 
         mode = self._consolidation_mode
+        directive = proposal.loop_input.fidelity_directive
+        effective_mode = mode
+        if directive is not None and not directive.uses_provider:
+            if mode is CognitionConsolidationMode.LLM_ASSISTED:
+                effective_mode = CognitionConsolidationMode.DETERMINISTIC
         terminal = proposal.perception.life_status is LifeStatus.DEAD
         is_sleep = type(command) is Sleep
         if mode is CognitionConsolidationMode.DISABLED or not is_sleep or terminal:
@@ -8920,17 +9026,21 @@ class CognitiveLoop:
         policy = self._consolidation_policy
         if type(policy) is not OfflineConsolidationPolicy:
             policy = OfflineConsolidationPolicy(
-                allow_provider=mode is CognitionConsolidationMode.LLM_ASSISTED
+                allow_provider=(
+                    effective_mode is CognitionConsolidationMode.LLM_ASSISTED
+                )
             )
+        if directive is not None and not directive.uses_provider:
+            policy = _policy_replace(policy, allow_provider=False)
         plan = orchestrate_offline_consolidation(
             snapshot=snapshot,
             self_model=proposal.self_state,
             write_intents=write_intents,
             tick=proposal.loop_input.observation.tick,
-            mode=mode.value,
+            mode=effective_mode.value,
             policy=policy,
         )
-        if mode is CognitionConsolidationMode.LLM_ASSISTED:
+        if effective_mode is CognitionConsolidationMode.LLM_ASSISTED:
             from agents.cognition.consolidation import LLMOfflineConsolidationSelector
 
             selector = self._consolidation_selector
@@ -8943,7 +9053,7 @@ class CognitiveLoop:
                     self_model=proposal.self_state,
                     write_intents=write_intents,
                     tick=proposal.loop_input.observation.tick,
-                    mode=mode.value,
+                    mode=effective_mode.value,
                     policy=policy,
                     selection_override=restricted,
                 )
@@ -8952,7 +9062,7 @@ class CognitiveLoop:
             "merge_count=%s strengthen_count=%s soft_forget_count=%s",
             proposal.agent_id.value,
             plan.audit.tick,
-            mode.value,
+            effective_mode.value,
             plan.audit.merge_count,
             plan.audit.strengthen_count,
             plan.audit.soft_forget_count,
@@ -9180,6 +9290,7 @@ class CognitiveLoop:
         if (
             self._counterfactual_mode is CognitionCounterfactualMode.DISABLED
             or self._counterfactual_policy is None
+            or self._counterfactual_suppressed
             or type(owner_id) is not AgentId
         ):
             return None

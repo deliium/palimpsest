@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from agents.cognition.world_model import CausalWorldModel
     from social.relationships import DirectedRelationshipProfile
 
+from agents.cognition.fidelity import CognitiveFidelityDirective
 from agents.cognition.identity import (
     IDENTITY_POLICY_ID,
     IDENTITY_POLICY_VERSION,
@@ -1269,10 +1270,19 @@ class CognitiveLoopInput:
     observation: Observation
     internal_state: InternalAgentState
     snapshot: SubjectiveSnapshot | None = None
+    fidelity_directive: CognitiveFidelityDirective | None = None
 
     def __post_init__(self) -> None:
         if type(self.agent_id) is not AgentId:
             raise TypeError("CognitiveLoopInput.agent_id must be AgentId")
+        if (
+            self.fidelity_directive is not None
+            and type(self.fidelity_directive) is not CognitiveFidelityDirective
+        ):
+            raise TypeError(
+                "CognitiveLoopInput.fidelity_directive must be "
+                "CognitiveFidelityDirective or None"
+            )
         if type(self.observation) is not Observation:
             raise TypeError("CognitiveLoopInput.observation must be Observation")
         if type(self.internal_state) is not InternalAgentState:

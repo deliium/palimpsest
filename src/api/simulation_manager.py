@@ -42,7 +42,7 @@ from simulation.run_control import (
     RunLifecycleState,
     is_terminal_lifecycle_state,
 )
-from simulation.runner_models import SUPPORTED_RUNNER_SCHEMA_VERSIONS
+from simulation.runner_models import SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS
 
 _LOGGER = get_logger("api.simulation_manager")
 
@@ -154,7 +154,7 @@ class SimulationManager:
     def _warn_unsupported_config_schema(
         self, *, schema_version: str, run_id: str
     ) -> None:
-        if schema_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
+        if schema_version not in SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS:
             _LOGGER.warning(
                 "unsupported_config_schema_version",
                 run_id=run_id,

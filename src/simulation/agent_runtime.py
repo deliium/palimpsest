@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
+from agents.cognition.fidelity import CognitiveFidelityDirective
 from agents.cognition.loop import CognitiveLoop, CognitiveLoopError
 from agents.cognition.models import (
     AgentEmotionalState,
@@ -2635,12 +2636,20 @@ class AgentRuntime:
         observation: Observation,
         *,
         token: TickToken,
+        fidelity_directive: CognitiveFidelityDirective | None = None,
     ) -> PreparedObservation | AgentStepResult:
         """Deliberate only. Does not mutate subjective or internal state."""
         if type(observation) is not Observation:
             raise TypeError("observation must be Observation")
         if type(token) is not TickToken:
             raise TypeError("token must be TickToken")
+        if (
+            fidelity_directive is not None
+            and type(fidelity_directive) is not CognitiveFidelityDirective
+        ):
+            raise TypeError(
+                "fidelity_directive must be CognitiveFidelityDirective or None"
+            )
 
         agent_id = self._agent.agent_id
         tick = observation.tick
@@ -2875,6 +2884,7 @@ class AgentRuntime:
             observation=observation,
             internal_state=self._internal_state,
             snapshot=snapshot,
+            fidelity_directive=fidelity_directive,
         )
         try:
             proposal = await self._loop.prepare(

@@ -879,7 +879,7 @@ def write_child_run_control_record(
         config_availability=ConfigAvailability.AVAILABLE,
         ticks_committed=committed,
         progress_cursor=committed,
-        config_schema_version=runner_config.schema_version,
+        config_schema_version=runner_config.wire_schema_version,
         config_fingerprint=fingerprint,
         config_payload=payload,
         lease=None,

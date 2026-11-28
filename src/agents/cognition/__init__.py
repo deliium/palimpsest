@@ -806,6 +806,13 @@ from agents.cognition.evidence_testimony import (
     require_owner_evidence,
     set_contradiction_preference,
 )
+from agents.cognition.fidelity import (
+    COGNITIVE_FIDELITY_LEVELS,
+    CognitiveFidelityDirective,
+    CognitiveFidelityLevel,
+    fidelity_cadence,
+    is_cognitive_fidelity_level,
+)
 from agents.cognition.evidence_testimony_communication import (
     EVIDENCE_COMMUNICATION_POLICY_VERSION,
     EVIDENCE_CONFIDENCE_BANDS,
@@ -3934,6 +3941,11 @@ __all__ = [
     "expire_treaty_records",
     "export_organized_conflict_ledger",
     "fill_institutional_inscription",
+    "COGNITIVE_FIDELITY_LEVELS",
+    "CognitiveFidelityDirective",
+    "CognitiveFidelityLevel",
+    "fidelity_cadence",
+    "is_cognitive_fidelity_level",
     "formal_rule_claim_relation",
     "formal_rule_communicate_utterance",
     "formal_rule_direction_preference",

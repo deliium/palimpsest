@@ -212,6 +212,15 @@ from simulation.civilization_rows import (
     CivilizationRow,
 )
 from simulation.clock import LogicalClock, Tick, require_exact_nonneg_int, require_tick
+from simulation.cognitive_lod import (
+    MAX_COGNITIVE_LOD_OVERRIDES,
+    MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS,
+    MAX_COGNITIVE_LOD_TOTAL_TRANSITIONS,
+    CognitiveLodOwnerSchedule,
+    CognitiveLodResolver,
+    CognitiveLodSpec,
+    CognitiveLodTransition,
+)
 from simulation.cognition_trace import (
     COGNITION_TRACE_SCHEMA_VERSION,
     CognitionTraceConflictError,
@@ -2635,6 +2644,13 @@ __all__ = [
     "classify_resume_mode",
     "cognition_fingerprint",
     "cognition_trace_content_hash",
+    "CognitiveLodOwnerSchedule",
+    "CognitiveLodResolver",
+    "CognitiveLodSpec",
+    "CognitiveLodTransition",
+    "MAX_COGNITIVE_LOD_OVERRIDES",
+    "MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS",
+    "MAX_COGNITIVE_LOD_TOTAL_TRANSITIONS",
     "compare_branch_timelines",
     "compatibility_entry",
     "compute_commit_hash",

@@ -73,7 +73,7 @@ class PersistenceObserverReplayContextSource:
             raise ObserverReplayContextError("observer_replay_context_invalid") from exc
         if (
             record.config_schema_version is not None
-            and config.schema_version != record.config_schema_version
+            and config.wire_schema_version != record.config_schema_version
         ):
             _LOGGER.warning(
                 "observer_replay_context_invalid run_id=%s reason_code=schema_mismatch",

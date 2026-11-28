@@ -2202,6 +2202,7 @@ class SimulationRunner:
         "_civilization_capture",
         "_closed",
         "_cognition_counters",
+        "_cognitive_lod_resolver",
         "_commons_governance_boundary_sink",
         "_commons_governance_capture_failed",
         "_commons_governance_capture_failure_boundary",
@@ -2273,6 +2274,9 @@ class SimulationRunner:
         bootstrap_snapshot: WorldSnapshot | None = None,
     ) -> None:
         self._config = config
+        self._cognitive_lod_resolver = (
+            None if config.cognitive_lod is None else config.cognitive_lod.resolver()
+        )
         self._run_id = run_id
         self._run_config = run_config
         self._bootstrap = bootstrap
@@ -3797,9 +3801,19 @@ class SimulationRunner:
                 observation = self._engine.observation_for(runtime.agent_id)
                 if stage_grounding and civilization is not None:
                     civilization.stage_observation(runtime.agent_id.value, observation)
-                prepared = await runtime.prepare_observation(
-                    observation, token=batch.token
-                )
+                if self._cognitive_lod_resolver is None:
+                    prepared = await runtime.prepare_observation(
+                        observation, token=batch.token
+                    )
+                else:
+                    directive = self._cognitive_lod_resolver.directive_for(
+                        runtime.agent_id, tick_value
+                    )
+                    prepared = await runtime.prepare_observation(
+                        observation,
+                        token=batch.token,
+                        fidelity_directive=directive,
+                    )
                 if type(prepared) is not PreparedObservation:
                     _LOG.debug(
                         "runner_agent_terminal_skip run_id=%s tick=%s ordinal=%s",

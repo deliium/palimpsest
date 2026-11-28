@@ -2585,6 +2585,7 @@ class MemoryRecallRequest:
     derived_memory_id: MemoryId | None = None
     dynamics_policy: MemoryDynamicsPolicy | None = None
     pre_retrieved: MemoryRetrieveResult | None = None
+    deterministic_reconstruction: bool = False
 
     def __post_init__(self) -> None:
         if type(self.retrieve) is not MemoryRetrieveRequest:
@@ -2630,6 +2631,10 @@ class MemoryRecallRequest:
             MemoryDynamicsPolicy
         ):
             raise TypeError("MemoryRecallRequest.dynamics_policy: invalid_type")
+        if type(self.deterministic_reconstruction) is not bool:
+            raise TypeError(
+                "MemoryRecallRequest.deterministic_reconstruction: invalid_type"
+            )
         if self.pre_retrieved is not None:
             if type(self.pre_retrieved) is not MemoryRetrieveResult:
                 raise TypeError("MemoryRecallRequest.pre_retrieved: invalid_type")

@@ -108,8 +108,10 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V61,
     RUNNER_SCHEMA_VERSION_V62,
     RUNNER_SCHEMA_VERSION_V63,
+    RUNNER_SCHEMA_VERSION_V64,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_SCHEMA_VERSIONS,
+    SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
 )
 from simulation.subjective_serialization import SUBJECTIVE_SCHEMA_VERSION
 from world.events import (
@@ -302,7 +304,7 @@ _MATRIX: dict[str, CompatibilityEntry] = {
     "runner_config": CompatibilityEntry(
         entry_id="runner_config",
         write_version=RUNNER_SCHEMA_VERSION,
-        accepted_restore=_versions(*sorted(SUPPORTED_RUNNER_SCHEMA_VERSIONS)),
+        accepted_restore=_versions(*sorted(SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS)),
         bump_trigger=(
             "New runner fields require a versioned exact key set "
             f"(default write stays {RUNNER_SCHEMA_VERSION_V4}; "
@@ -589,7 +591,10 @@ _MATRIX: dict[str, CompatibilityEntry] = {
             "inherited measurement, disease, and medical siblings; disasters "
             "is owned and selects write pair event 26 / codec v24; "
             f"default write remains {RUNNER_SCHEMA_VERSION_V4} and the latest "
-            f"opt-in cognition runner is {RUNNER_SCHEMA_VERSION_V63})."
+            f"opt-in cognition runner is {RUNNER_SCHEMA_VERSION_V63}; "
+            f"{RUNNER_SCHEMA_VERSION_V64} is an accepted wire-only outer "
+            "envelope around an exact accepted base config plus optional "
+            "cognitive_lod, and is never a domain base)."
         ),
         owner_package="simulation.runner_models / simulation.runner_serialization",
         v1_fixture_impact=(
