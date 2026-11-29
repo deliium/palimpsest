@@ -179,7 +179,7 @@ are presentation only; neither client advances the simulation.
 | Surface | Current contract |
 | --- | --- |
 | Default runner write | `runner-config-v4`; newer writes selected by enabled features |
-| Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags; `runner-config-v64` is an accepted wire-only outer envelope for opt-in cognitive LOD |
+| Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags; `runner-config-v64` is an accepted wire-only outer envelope for opt-in cognitive LOD; `runner-config-v65` adds event-driven scheduling; `runner-config-v66` adds routine policies |
 | Closed commands / observer semantic types | 45 / 73 |
 | Metric families | 275 (unchanged by V4-36–V4-44; programmatic commons/resilience/collapse/institution-network/organization-politics reports and organization-lineage snapshots only) |
 | Latest replay / codec pair | Disaster-active runs use reserved event 26 / codec `v24`; active ecology / overexploitation keep event 29 / codec `v27` / projector `v2`; disease-active runs use reserved event 24 / codec `v22`; measurement instruments still select `EVENT_SCHEMA_REPLAY_V28` / `v26`; travel-network runs use replay-v27 / `v25`; infrastructure-only runs keep replay-v23 / `v21`; prior maxima remain accepted |
@@ -1725,3 +1725,25 @@ Wake cursors publish at a finalized boundary and travel only in complete
 process-local runtime and fork checkpoints. If an interrupted durable commit
 cannot be matched to the live applied result, or a cold runner has only objective
 history, execution fails closed without disabling objective replay.
+
+### V4-51 routine-policies seam
+
+`agents.cognition.routine_policies` owns the immutable owner-local routine
+state, action evidence, deterministic candidate resolution, and escalation
+screen. `SimulationRunner` stages a copy of committed owner history, screens
+the existing redacted observation before the idle decision, and folds
+next-observation corroboration only after an exact applied result and a
+successful finalized boundary. A shortcut supplies one ordinary immutable
+command; perception, recall, native owner state, proposal binding, subjective
+finalization, objective admission, and engine commits are unchanged.
+
+Only FUTURES, MOTIVATION, INTENTION, and PLANNING are bypassed, and the trace
+marks those stages unavailable with `routine_policy`. `runner-config-v66` is a
+wire-only envelope around an accepted domain config, with mandatory
+`routine_policy` and independently optional `cognitive_lod` and
+`event_driven_cognition`. Shortcuts execute only on audited exact base versions
+with reviewed strategy defaults and no V2/V3/V4 flags. Routine history travels
+only in complete process-local runtime and fork checkpoints; cold objective
+history fails closed rather than inventing subjective scheduling. No command,
+event, replay/codec pair, result schema, observer semantic, metric family,
+API version, or migration is added.

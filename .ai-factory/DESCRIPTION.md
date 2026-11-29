@@ -1146,3 +1146,35 @@ and coverage limits. No command, event, replay/codec pair, result schema,
 observer semantic, metric family, API route, or migration is added; pins remain
 45 commands, 73 observer semantic types, 275 metric families, Alembic `0017`,
 `/v1`, and `observer-protocol-v1`. See `docs/cognitive-lod.md`.
+
+V4-50 (event-driven cognition, 2026-11-29) adds an opt-in scheduling treatment
+on the wire-only `runner-config-v65` envelope around an exact accepted base.
+`simulation.event_driven_cognition` owns the immutable wake policy and bounded
+owner-local screening cursors; `SimulationRunner` screens the existing redacted
+observation before preparation, invokes only woken owners, and still commits
+every engine tick, including empty-submission ticks. Seven requested cue
+classes, first observation, and a bounded idle backstop wake an owner once on
+that observation. `runner-config-v65` carries mandatory
+`event_driven_cognition` and optional `cognitive_lod`; the base schema still
+selects replay and finalization versions. Cursors publish only at finalized
+boundaries and travel only in complete process-local runtime/fork checkpoints;
+unprovable live commits and cold objective-only resumes fail closed. No
+command, event, replay/codec pair, result schema, observer semantic, metric
+family, API route, or migration is added. See `docs/event-driven-cognition.md`.
+
+V4-51 (routine policies, 2026-11-29) adds an opt-in work-reduction treatment on
+the wire-only `runner-config-v66` envelope around an accepted base, with
+mandatory `routine_policy` (`routine-policies.v1`) and independently optional
+`cognitive_lod` and `event_driven_cognition`. `agents.cognition.routine_policies`
+learns only from an owner's own admitted actions and next-observation
+corroboration, keeping at most eight keys and three confirmations each in a
+128-tick window. A matching familiar Move, Harvest, Repair, Eat, or Sleep may
+bypass FUTURES, MOTIVATION, INTENTION, and PLANNING; perception, recall, owner
+state, proposal binding, finalization, admission, and the trace's fixed stage
+order remain. Unexpected results, danger, social input, novelty, goal conflict,
+reflection/refresh, and need pressure escalate to the ordinary path exactly
+once. Shortcuts execute only on audited exact base versions with reviewed
+strategy defaults and no V2/V3/V4 flags. History is process-local and
+checkpoint-bound; cold objective history fails closed. No new capability flag,
+command, event, replay/codec pair, result schema, observer semantic, metric
+family, API route, or SQL migration is added. See `docs/routine-policies.md`.

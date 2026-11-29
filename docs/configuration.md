@@ -730,6 +730,15 @@ execution unchanged. See [Cognitive level of detail](cognitive-lod.md).
 and selects feature and replay versions. The scheduler object requires
 `max_idle_ticks`, `urgent_need_threshold`, and `critical_health_threshold`.
 
+`runner-config-v66` is the **wire-only** envelope for
+[routine policies](routine-policies.md). It carries exactly `schema_version`,
+`base_config`, `routine_policy`, with optional `cognitive_lod` and
+`event_driven_cognition` siblings. `routine_policy` is exactly
+`{"policy_id": "routine-policies.v1"}`. `base_config` remains the unwrapped
+domain config and selects feature and replay versions. The envelope is valid on
+any accepted base; shortcuts execute only on the audited bases documented in
+the feature page.
+
 ## Optional scientific models (V4-30)
 
 Scientific models deepen the owned `science` flag and require

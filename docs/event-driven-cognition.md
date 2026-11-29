@@ -141,4 +141,5 @@ throughput nor population capacity.
 
 - [Configuration](configuration.md) — accepted runner versions and feature gates
 - [Cognitive level of detail](cognitive-lod.md) — per-invocation work limits
+- [Routine policies](routine-policies.md) — familiar-action shortcuts on eligible wakes
 - [Persistence](persistence.md) — replay, checkpoints, and pending recovery

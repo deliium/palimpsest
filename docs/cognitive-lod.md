@@ -136,5 +136,7 @@ equivalence claims.
 ## See Also
 
 - [Configuration](configuration.md) — exact runner versions and feature gates
+- [Event-driven cognition](event-driven-cognition.md) — owner wake scheduling
+- [Routine policies](routine-policies.md) — familiar-action shortcuts and escalation
 - [Experiments](experiments.md) — trusted scenario and comparison composition
 - [Persistence](persistence.md) — replay, checkpoints, and pending recovery

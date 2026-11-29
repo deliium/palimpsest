@@ -110,3 +110,4 @@ also cover searches and shell access; they are behavioral rules for other agents
 | Long-horizon scalability | `docs/long-horizon-scalability.md` | Measured 10k/100k envelope, query latency, retirement/archive/client limits |
 | Cognitive LOD | `docs/cognitive-lod.md` | Opt-in `runner-config-v64` fidelity schedules, work caps, continuity, bounded finalized reports |
 | Event-driven cognition | `docs/event-driven-cognition.md` | Opt-in `runner-config-v65` wake policy, idle tick semantics, LOD composition, and recovery |
+| Routine policies | `docs/routine-policies.md` | Opt-in `runner-config-v66` familiar-action shortcuts, escalation, bounded owner history, composition, and limits |

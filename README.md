@@ -140,6 +140,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Persistence](docs/persistence.md) | Event store, Alembic through `0017`, subjective + scientific evidence, run control, stream outbox, replay |
 | [Cognitive level of detail](docs/cognitive-lod.md) | Opt-in `runner-config-v64` fidelity schedules, reduced recall/prospective/ToM/reflection work, continuity, and bounded finalized fidelity reports |
 | [Event-driven cognition](docs/event-driven-cognition.md) | Opt-in `runner-config-v65` wake policy, idle ticks, LOD composition, and recovery |
+| [Routine policies](docs/routine-policies.md) | Opt-in `runner-config-v66` familiar-action shortcuts, disruption escalation, bounded owner history, and checkpoint limits |
 
 ## Invariants (summary)
 
