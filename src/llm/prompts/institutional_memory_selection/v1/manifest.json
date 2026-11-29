@@ -1,0 +1,21 @@
+{
+  "name": "institutional_memory_selection",
+  "version": "v1",
+  "messages": [
+    {
+      "role": "system",
+      "template": "system.txt",
+      "sha256": "1dde3005085d8582742a135abde21a12ea5531ddc7a101a2367181502f168342"
+    },
+    {
+      "role": "user",
+      "template": "user.txt",
+      "sha256": "5fbe08f65eeaafb5819a4e1ccc764a34cc5d8bed434770288b6550aa45566a16"
+    }
+  ],
+  "variables": [
+    "schema_name",
+    "schema_json",
+    "candidate_json"
+  ]
+}

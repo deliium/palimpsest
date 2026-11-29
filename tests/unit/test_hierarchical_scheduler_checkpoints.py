@@ -13,6 +13,7 @@ from simulation.engine import WorldEngine
 from simulation.event_driven_cognition import EventDrivenCognitionSpec
 from simulation.fork_checkpoint import RunnerForkCheckpoint, fork_state_digest
 from simulation.hierarchical_scheduler import encode_scheduler_tick_decision
+from llm.routing import CognitiveModelTask, ModelRoutingSpec
 from simulation.memory_finalization import InMemoryPendingFinalizationRepository
 from simulation.models import RunId
 from simulation.persistence import SnapshotId
@@ -241,3 +242,21 @@ def test_v67_checkpoint_requires_a_wake_spec() -> None:
             hierarchical_scheduler=config.hierarchical_scheduler,
         )
     assert EventDrivenCognitionSpec(max_idle_ticks=64) == config.event_driven_cognition
+
+
+def test_api_wire_guard_accepts_scheduled_v68_and_keeps_legacy_opaque() -> None:
+    base = v67_config(owners=1, ticks=3)
+    config = replace(
+        base,
+        provider=replace(base.provider, model="base-model-v1"),
+        model_routing=ModelRoutingSpec(
+            models=((CognitiveModelTask.PLANNING, "plan-model-v1"),)
+        ),
+    )
+    payload = encode_runner_config(config)
+    _validate_event_driven_wire(payload, "runner-config-v68", "run-1")
+    with pytest.raises(ApiError):
+        _validate_event_driven_wire(payload, "runner-config-v67", "run-1")
+    with pytest.raises(ApiError):
+        _validate_event_driven_wire(payload, "runner-config-v4", "run-1")
+    _validate_event_driven_wire(b"not-json", "runner-config-v4", "run-1")

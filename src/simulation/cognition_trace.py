@@ -18,6 +18,10 @@ from agents.cognition.trace import (
     stage_summaries_content_hash,
 )
 from agents.models import AgentId
+from llm.routing import (
+    MAX_MODEL_SELECTIONS,
+    ModelSelectionReceipt,
+)
 from simulation.models import RunId
 from simulation.runner_models import CognitionTraceSpec
 from world.identifiers import require_exact_nonneg_int, require_stable_id
@@ -43,6 +47,7 @@ __all__ = [
 ]
 
 COGNITION_TRACE_SCHEMA_VERSION: Final[str] = "cognition-trace-v1"
+COGNITION_TRACE_SCHEMA_VERSION_V2: Final[str] = "cognition-trace-v2"
 
 
 class CognitionTraceConflictError(ValueError):
@@ -113,6 +118,8 @@ class CognitionTraceInvocation:
     command_kind: str | None
     final_confidence: float | None
     content_hash: str
+    model_selections: tuple[ModelSelectionReceipt, ...] = ()
+    model_selections_truncated: bool = False
     schema_version: str = COGNITION_TRACE_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -176,10 +183,28 @@ class CognitionTraceInvocation:
                 "CognitionTraceInvocation.schema_version", self.schema_version
             ),
         )
-        if self.schema_version != COGNITION_TRACE_SCHEMA_VERSION:
-            raise ValueError(
-                f"schema_version must be {COGNITION_TRACE_SCHEMA_VERSION!r}"
-            )
+        if not isinstance(self.model_selections, tuple):
+            raise TypeError("model_selections must be a tuple")
+        if len(self.model_selections) > MAX_MODEL_SELECTIONS:
+            raise ValueError("model_selections exceeds maximum count")
+        for ordinal, row in enumerate(self.model_selections):
+            if type(row) is not ModelSelectionReceipt:
+                raise TypeError("model_selections entries must be receipts")
+            if row.ordinal != ordinal:
+                raise ValueError("model_selections ordinals must be consecutive")
+        if type(self.model_selections_truncated) is not bool:
+            raise TypeError("model_selections_truncated must be bool")
+        if (
+            self.model_selections or self.model_selections_truncated
+        ) and self.schema_version != COGNITION_TRACE_SCHEMA_VERSION_V2:
+            raise ValueError("model selections require cognition-trace-v2")
+        if self.schema_version not in {
+            COGNITION_TRACE_SCHEMA_VERSION,
+            COGNITION_TRACE_SCHEMA_VERSION_V2,
+        }:
+            raise ValueError("unsupported cognition trace schema_version")
+        if self.schema_version == COGNITION_TRACE_SCHEMA_VERSION_V2:
+            object.__setattr__(self, "model_selections", tuple(self.model_selections))
 
     def __repr__(self) -> str:
         return (
@@ -222,6 +247,9 @@ def build_cognition_trace_invocation(
     command_kind: str | None = None,
     final_confidence: float | None = None,
     content_hash: str | None = None,
+    model_selections: Sequence[ModelSelectionReceipt] = (),
+    model_selections_truncated: bool = False,
+    schema_version: str = COGNITION_TRACE_SCHEMA_VERSION,
 ) -> CognitionTraceInvocation:
     """Attach ``run_id`` to cognition stage summaries and build an invocation."""
     if type(run_id) is not RunId:
@@ -259,6 +287,9 @@ def build_cognition_trace_invocation(
         command_kind=command_kind,
         final_confidence=final_confidence,
         content_hash=digest,
+        model_selections=tuple(model_selections),
+        model_selections_truncated=model_selections_truncated,
+        schema_version=schema_version,
     )
     _LOG.debug(
         "cognition_trace_invocation_built",
@@ -688,6 +719,16 @@ async def export_cognition_trace_invocations(
     return tuple(collected)
 
 
+def cognition_trace_sampled(spec: CognitionTraceSpec, tick: int) -> bool:
+    """Return the one sampling decision shared by collection and append."""
+    if not spec.enabled:
+        return False
+    if spec.sample_every_n_ticks is not None:
+        if tick != 0 and (tick % spec.sample_every_n_ticks) != 0:
+            return False
+    return True
+
+
 async def maybe_append_cognition_trace(
     *,
     repository: CognitionTraceRepository,
@@ -702,6 +743,9 @@ async def maybe_append_cognition_trace(
     command_kind: str | None = None,
     final_confidence: float | None = None,
     budget_audit: object | None = None,
+    model_selections: Sequence[ModelSelectionReceipt] = (),
+    model_selections_truncated: bool = False,
+    routed: bool = False,
 ) -> bool:
     """Project and soft-append a cognition trace when enabled.
 
@@ -709,11 +753,8 @@ async def maybe_append_cognition_trace(
     retry). Returns False when skipped or soft-failed. Never raises into the
     cognition/admission path for sink errors.
     """
-    if not spec.enabled:
-        return False
-    if spec.sample_every_n_ticks is not None:
-        # tick 0 always sampled; then every N ticks.
-        if tick != 0 and (tick % spec.sample_every_n_ticks) != 0:
+    if not cognition_trace_sampled(spec, tick):
+        if spec.enabled:
             _LOG.debug(
                 "cognition_trace_skipped",
                 extra={
@@ -724,7 +765,7 @@ async def maybe_append_cognition_trace(
                     "invocation_id": invocation_id,
                 },
             )
-            return False
+        return False
     try:
         stages = project_cognition_trace_stages(
             loop_result=loop_result,  # type: ignore[arg-type]
@@ -747,11 +788,19 @@ async def maybe_append_cognition_trace(
             stage_summaries=stages,
             command_kind=command_kind,
             final_confidence=final_confidence,
+            model_selections=tuple(model_selections),
+            model_selections_truncated=model_selections_truncated,
+            schema_version=(
+                COGNITION_TRACE_SCHEMA_VERSION_V2
+                if routed
+                else COGNITION_TRACE_SCHEMA_VERSION
+            ),
         )
         # Prefer durable codec hash when serialization is available.
         try:
             from simulation.cognition_trace_serialization import (
                 cognition_trace_content_hash,
+                encode_cognition_trace_invocation,
             )
 
             digest = cognition_trace_content_hash(invocation)
@@ -764,7 +813,50 @@ async def maybe_append_cognition_trace(
                 command_kind=command_kind,
                 final_confidence=final_confidence,
                 content_hash=digest,
+                model_selections=tuple(model_selections),
+                model_selections_truncated=model_selections_truncated,
+                schema_version=(
+                    COGNITION_TRACE_SCHEMA_VERSION_V2
+                    if routed
+                    else COGNITION_TRACE_SCHEMA_VERSION
+                ),
             )
+            cap = spec.max_bytes_per_invocation
+            if routed and cap is not None:
+                while (
+                    invocation.model_selections
+                    and len(encode_cognition_trace_invocation(invocation)) > cap
+                ):
+                    kept = invocation.model_selections[:-1]
+                    digest = cognition_trace_content_hash(
+                        build_cognition_trace_invocation(
+                            run_id=run_id,
+                            agent_id=agent_id,
+                            tick=tick,
+                            invocation_id=invocation_id,
+                            stage_summaries=stages,
+                            command_kind=command_kind,
+                            final_confidence=final_confidence,
+                            model_selections=kept,
+                            model_selections_truncated=True,
+                            schema_version=COGNITION_TRACE_SCHEMA_VERSION_V2,
+                        )
+                    )
+                    invocation = build_cognition_trace_invocation(
+                        run_id=run_id,
+                        agent_id=agent_id,
+                        tick=tick,
+                        invocation_id=invocation_id,
+                        stage_summaries=stages,
+                        command_kind=command_kind,
+                        final_confidence=final_confidence,
+                        content_hash=digest,
+                        model_selections=kept,
+                        model_selections_truncated=True,
+                        schema_version=COGNITION_TRACE_SCHEMA_VERSION_V2,
+                    )
+                if len(encode_cognition_trace_invocation(invocation)) > cap:
+                    return False
         except Exception:  # pragma: no cover - codec always present in-tree
             pass
         await repository.append_invocation(invocation)

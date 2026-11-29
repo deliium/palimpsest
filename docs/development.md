@@ -160,6 +160,22 @@ uv run --frozen --python 3.12.14 pytest \
   tests/unit/test_generational_execution.py \
   tests/unit/test_generational_cli.py -q
 uv run --frozen --python 3.12.14 palimpsest-matrix generational --help
+uv run --frozen --python 3.12.14 palimpsest-matrix model-routing --help
+```
+
+Model routing (V4-53) focused checks:
+
+```bash
+uv run --frozen --python 3.12.14 pytest \
+  tests/unit/test_runner_model_routing.py \
+  tests/unit/test_llm_model_routing.py \
+  tests/unit/test_model_routing_cognitive_dispatch.py \
+  tests/unit/test_model_routing_cognition_trace.py \
+  tests/unit/test_model_routing_experiment.py \
+  tests/unit/test_model_routing_cli.py \
+  tests/unit/test_model_routing_runner_e2e.py -q
+uv run --frozen --python 3.12.14 pytest -m integration \
+  tests/integration/test_llm_recording_replay.py -q
 ```
 
 Durability and history require a validated disposable `palimpsest_test`

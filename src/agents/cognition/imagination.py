@@ -178,6 +178,7 @@ class ImaginationEngine:
         prospective_policy: object | None = None,
         llm_provider: object | None = None,
         budget_ledger: object | None = None,
+        critical_eligible: bool = False,
     ) -> PossibleFutures:
         owner = loop_input.agent_id
         tick = loop_input.observation.tick
@@ -256,6 +257,7 @@ class ImaginationEngine:
                     prospective_policy=prospective_policy,
                     llm_provider=llm_provider,
                     budget_ledger=budget_ledger,
+                    critical_eligible=critical_eligible,
                 )
             else:
                 evidence = _collect_evidence(
@@ -431,6 +433,7 @@ class ImaginationEngine:
         prospective_policy: object,
         llm_provider: object | None,
         budget_ledger: object | None = None,
+        critical_eligible: bool = False,
     ) -> tuple[ImaginedFuture, ...]:
         from dataclasses import replace
 
@@ -477,12 +480,21 @@ class ImaginationEngine:
                     rank_prospective_transitions,
                 )
 
+                critical = critical_eligible and (
+                    sum(
+                        1
+                        for item in rollout.transitions
+                        if item.prune_reason is None
+                    )
+                    >= 2
+                )
                 ranked = await rank_prospective_transitions(
                     rollout,
                     prospective_policy,
                     provider=llm_provider,
                     tick=loop_input.observation.tick,
                     output_tokens=floor,
+                    critical=critical,
                 )
                 preferred = ranked.selected_ids
                 fallback_used = ranked.fallback_used

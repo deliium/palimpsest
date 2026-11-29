@@ -33,6 +33,7 @@ from agents.models import (
 )
 from llm.factory import ProviderAdapterKind
 from llm.models import StructuredOutputMode
+from llm.routing import ModelRoutingSpec
 from simulation.bootstrap import AgentRegistration
 from simulation.clock import require_exact_nonneg_int
 from simulation.cognitive_lod import CognitiveLodSpec
@@ -178,6 +179,7 @@ RUNNER_SCHEMA_VERSION_V64: Final[str] = "runner-config-v64"
 RUNNER_SCHEMA_VERSION_V65: Final[str] = "runner-config-v65"
 RUNNER_SCHEMA_VERSION_V66: Final[str] = "runner-config-v66"
 RUNNER_SCHEMA_VERSION_V67: Final[str] = "runner-config-v67"
+RUNNER_SCHEMA_VERSION_V68: Final[str] = "runner-config-v68"
 # Ecology/overexploitation family membership (inherited by later exact roots).
 ECOLOGY_FAMILY_RUNNER_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
     {
@@ -295,6 +297,7 @@ SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS: Final[frozenset[str]] = (
             RUNNER_SCHEMA_VERSION_V65,
             RUNNER_SCHEMA_VERSION_V66,
             RUNNER_SCHEMA_VERSION_V67,
+            RUNNER_SCHEMA_VERSION_V68,
         }
     )
 )
@@ -8128,10 +8131,13 @@ class SimulationRunnerConfig:
     event_driven_cognition: EventDrivenCognitionSpec | None = None
     routine_policy: RoutinePolicySpec | None = None
     hierarchical_scheduler: HierarchicalSchedulerSpec | None = None
+    model_routing: ModelRoutingSpec | None = None
 
     @property
     def wire_schema_version(self) -> str:
         """Version used on the wire and in child run-control metadata."""
+        if self.model_routing is not None:
+            return RUNNER_SCHEMA_VERSION_V68
         if self.hierarchical_scheduler is not None:
             return RUNNER_SCHEMA_VERSION_V67
         if self.routine_policy is not None:
@@ -8484,6 +8490,7 @@ class SimulationRunnerConfig:
             RUNNER_SCHEMA_VERSION_V65,
             RUNNER_SCHEMA_VERSION_V66,
             RUNNER_SCHEMA_VERSION_V67,
+            RUNNER_SCHEMA_VERSION_V68,
         }:
             _LOGGER.error(
                 "wire_schema_version_is_not_a_domain_base schema_version=%s "
@@ -8491,7 +8498,7 @@ class SimulationRunnerConfig:
                 self.schema_version,
             )
             raise ValueError(
-                "runner-config-v64/v65/v66/v67 are wire envelopes, not domain "
+                "runner-config-v64/v65/v66/v67/v68 are wire envelopes, not domain "
                 "bases (code=wire_schema_version_requires_envelope)"
             )
         if self.schema_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
@@ -8537,6 +8544,53 @@ class SimulationRunnerConfig:
             raise ValueError(
                 "hierarchical_scheduler requires event_driven_cognition "
                 "(code=hierarchical_scheduler_requires_wake_policy)"
+            )
+        if (
+            self.model_routing is not None
+            and type(self.model_routing) is not ModelRoutingSpec
+        ):
+            raise TypeError("model_routing must be ModelRoutingSpec or None")
+        if self.model_routing is not None:
+            if self.provider.model is None or not self.provider.model.strip():
+                _LOGGER.error(
+                    "model_routing_failed reason=base_model_required "
+                    "schema_version=%s",
+                    self.schema_version,
+                )
+                raise ValueError(
+                    "model_routing requires an explicit provider base model "
+                    "(code=model_routing_requires_base_model)"
+                )
+            if (
+                self.provider.recording_policy
+                is RecordingPolicy.DETERMINISTIC_FAKE
+            ):
+                if self.provider.adapter_kind is not ProviderAdapterKind.DISABLED:
+                    _LOGGER.error(
+                        "model_routing_failed reason=fake_adapter_unsupported "
+                        "adapter_kind=%s",
+                        self.provider.adapter_kind.value,
+                    )
+                    raise ValueError(
+                        "deterministic fake model routing requires the existing "
+                        "disabled adapter (code=model_routing_fake_adapter_unsupported)"
+                    )
+            elif self.provider.adapter_kind is ProviderAdapterKind.DISABLED:
+                _LOGGER.error(
+                    "model_routing_failed reason=adapter_disabled "
+                    "recording_policy=%s",
+                    self.provider.recording_policy.value,
+                )
+                raise ValueError(
+                    "model_routing requires an enabled provider adapter "
+                    "(code=model_routing_adapter_disabled)"
+                )
+            _LOGGER.debug(
+                "model_routing_configured entry_count=%s base_model_present=%s "
+                "recording_policy=%s",
+                len(self.model_routing.models),
+                True,
+                self.provider.recording_policy.value,
             )
         if self.cognitive_lod is not None:
             founder_ids = {agent.agent_id for agent in self.agents}

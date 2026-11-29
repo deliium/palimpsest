@@ -34,6 +34,7 @@ from llm.providers.openai_compatible_codec import (
     decode_chat_completions_response,
     encode_chat_completions_body,
 )
+from llm.routing import ModelRouter
 
 __all__ = [
     "CORRELATION_HEADER_NAME",
@@ -126,6 +127,7 @@ class OpenAICompatibleProvider:
         max_request_bytes: int = _DEFAULT_MAX_REQUEST_BYTES,
         max_response_bytes: int = _DEFAULT_MAX_RESPONSE_BYTES,
         max_header_bytes: int = _DEFAULT_MAX_HEADER_BYTES,
+        model_router: ModelRouter | None = None,
     ) -> None:
         if not callable(sleep):
             raise TypeError("sleep must be an async callable")
@@ -141,6 +143,8 @@ class OpenAICompatibleProvider:
             raise TypeError("defaults must be ProviderDefaults")
         if retry is not None and type(retry) is not RetryPolicy:
             raise TypeError("retry must be RetryPolicy")
+        if model_router is not None and type(model_router) is not ModelRouter:
+            raise TypeError("model_router must be ModelRouter or None")
 
         self._base_url = _normalize_base_url(base_url)
         self._model = _require_non_blank_config("model", model, max_chars=128)
@@ -155,6 +159,7 @@ class OpenAICompatibleProvider:
         )
         self._defaults = defaults if defaults is not None else ProviderDefaults()
         self._retry = retry if retry is not None else RetryPolicy()
+        self._model_router = model_router
         self._send_correlation_header = send_correlation_header
         self._correlation_header_name = _require_header_name(correlation_header_name)
         self._max_request_bytes = _require_positive_byte_limit(
@@ -211,11 +216,16 @@ class OpenAICompatibleProvider:
             raise LLMError(LLMErrorCode.CLOSED, retryable=False)
 
         effective = resolve_effective_options(self._defaults, request.options)
+        model = (
+            self._model
+            if self._model_router is None
+            else self._model_router.resolve(request.context.component).model_name
+        )
         encode_error: LLMError | None = None
         try:
             body = encode_chat_completions_body(
                 request,
-                model=self._model,
+                model=model,
                 mode=self._mode,
                 options=effective,
             )
@@ -245,7 +255,7 @@ class OpenAICompatibleProvider:
         _LOG.debug(
             "generate_started llm_request_id=%s model=%s mode=%s max_attempts=%s",
             llm_request_id,
-            self._model,
+            model,
             self._mode.value,
             self._retry.max_attempts,
         )
@@ -286,6 +296,7 @@ class OpenAICompatibleProvider:
                     payload=payload,
                     headers=headers,
                     attempts=attempt,
+                    model=model,
                 )
             except _AttemptFailure as failure:
                 error = _with_attempts(failure.error, attempts=attempt)
@@ -362,6 +373,7 @@ class OpenAICompatibleProvider:
         payload: bytes,
         headers: dict[str, str],
         attempts: int,
+        model: str,
     ) -> LLMResult[T]:
         client = self._ensure_client()
         timeout = httpx.Timeout(self._retry.per_attempt_timeout_seconds)
@@ -401,7 +413,7 @@ class OpenAICompatibleProvider:
                 parsed,
                 response_model=request.response_model,
                 provider_name=self._provider_name,
-                model_name=self._model,
+                model_name=model,
                 attempts=attempts,
             )
         except LLMError as exc:

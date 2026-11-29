@@ -174,12 +174,12 @@ are presentation only; neither client advances the simulation.
 
 ## Versioned Extension Contract
 
-### Current baseline through V4-52
+### Current baseline through V4-53
 
 | Surface | Current contract |
 | --- | --- |
 | Default runner write | `runner-config-v4`; newer writes selected by enabled features |
-| Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags; `runner-config-v64` is an accepted wire-only outer envelope for opt-in cognitive LOD; `runner-config-v65` adds event-driven scheduling; `runner-config-v66` adds routine policies; `runner-config-v67` adds the hierarchical scheduler with mandatory wake policy and optional LOD/routine siblings |
+| Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags; `runner-config-v64` is an accepted wire-only outer envelope for opt-in cognitive LOD; `runner-config-v65` adds event-driven scheduling; `runner-config-v66` adds routine policies; `runner-config-v67` adds the hierarchical scheduler; `runner-config-v68` adds mandatory `model_routing` with optional `cognitive_lod`, `event_driven_cognition`, `routine_policy`, and `hierarchical_scheduler` siblings, and remains a wire-only envelope |
 | Closed commands / observer semantic types | 45 / 73 |
 | Metric families | 275 (unchanged by V4-36–V4-44; programmatic commons/resilience/collapse/institution-network/organization-politics reports and organization-lineage snapshots only) |
 | Latest replay / codec pair | Disaster-active runs use reserved event 26 / codec `v24`; active ecology / overexploitation keep event 29 / codec `v27` / projector `v2`; disease-active runs use reserved event 24 / codec `v22`; measurement instruments still select `EVENT_SCHEMA_REPLAY_V28` / `v26`; travel-network runs use replay-v27 / `v25`; infrastructure-only runs keep replay-v23 / `v21`; prior maxima remain accepted |
@@ -187,9 +187,12 @@ are presentation only; neither client advances the simulation.
 | Alembic head | `0018` (nullable bounded scheduler decision receipt on `tick_commits`) |
 | Stable API / observer protocol | `/v1` / `observer-protocol-v1` |
 
-These are a dated baseline, not grounds to rewrite legacy runs. The executable
-version taxonomy is `simulation.compatibility`; version-specific codecs and
-feature gates determine accepted inputs and actual writes. Current catalog: 275 metric families. Older sections of
+These are a dated baseline, not grounds to rewrite legacy runs. V4-53 adds no
+command, event, replay/codec pair, result schema, observer semantic, metric
+family, HTTP route, or migration; `cognition-trace-v2` remains detached audit
+data. The executable version taxonomy is `simulation.compatibility`;
+version-specific codecs and feature gates determine accepted inputs and actual
+writes. Current catalog: 275 metric families. Older sections of
 `docs/architecture.md` and the roadmap retain historical counts; do not treat
 those as current pins or silently drop their legacy accepted versions.
 
@@ -1768,3 +1771,44 @@ lives only in `experiments.hierarchical_scheduler_capture` and
 `analysis.hierarchical_scheduler`; it never feeds decisions, stop selectors,
 checkpoints, or authority. No command, event, result/pending codec, observer
 semantic, metric family, HTTP surface, or catalog entry is added.
+
+### V4-53 model-routing seam
+
+`llm.routing` owns the closed `model-routing.v1` task vocabulary, immutable
+`ModelRoutingSpec`, one pure resolver, bounded invocation-local selection
+capture, and a routing decorator that records receipts without changing
+results. The LLM request, options, and upstream schemas are unchanged; routing
+selects only one configured model name from trusted local component identity.
+`runner-config-v68` is a wire-only outer envelope around an accepted domain
+base with mandatory `model_routing` and optional `cognitive_lod`,
+`event_driven_cognition`, `routine_policy`, and `hierarchical_scheduler`
+siblings. It is accepted, never a domain base, and never selects a physical or
+pending codec. No command, event, replay/codec pair, result schema, observer
+semantic, metric family, HTTP route, or migration is added; Alembic stays
+`0018` and default writes stay runner v4 / result v2.
+
+`SimulationRunner` enables the existing ToM and teaching provider policies only
+when the routine-social route is configured, routes the existing prospective
+selector as `prospective` or the severe fresh-target variant as
+`critical_prospective`, and passes the same wrapped provider to native
+reflection. The institutional-memory seam reuses active owner-local candidates,
+submits only per-call ordinals and closed channel facts, and maps one validated
+ordinal back to an existing deterministic selection; all decorators, receipts,
+admission, and owner scope remain downstream.
+
+Recording derives transport and cache identity from the same effective model
+and provider defaults. Correlation entries are verified by reconstructing the
+stored key; an incompatible correlation may fall through to the requested key,
+while corruption under that key fails closed. In required exact routed replay,
+`llm.ReplayIntegrityGuard` is marked by the recorder and the runtime maps it to
+its existing pre-commit cognition failure, independent of trace sampling.
+
+`cognition-trace-v2` adds bounded `model_selections` rows and
+`model_selections_truncated`; v1 keys, bytes, and hashes are unchanged. The rows
+are detached audit data and never enter pending finalization, snapshots,
+scheduling receipts, replay identity, or authority. Detached
+`model-routing-report-v1` is produced only by
+`experiments.model_routing_experiment` through the `palimpsest-matrix
+model-routing` CLI; it separates structural, acceptance, rubric, cost, and
+latency measures and never feeds cognition, prompts, stop selectors, or a
+composite score.

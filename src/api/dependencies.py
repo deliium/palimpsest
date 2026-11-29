@@ -157,7 +157,7 @@ def get_organization_lineage_reader(request: Request) -> object | None:
     reader = getattr(request.app.state, "organization_lineage_reader", None)
     if reader is None:
         return None
-    return reader
+    return cast(object | None, reader)
 
 
 def get_formal_rule_reader(request: Request) -> object | None:

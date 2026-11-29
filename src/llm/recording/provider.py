@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Final, cast
 
 from llm.contracts import LLMProvider
-from llm.errors import LLMError, LLMErrorCode
+from llm.errors import LLMError, LLMErrorCode, RoutedReplayIntegrityError
 from llm.models import (
     EffectiveOptions,
     FinishReason,
@@ -46,6 +46,7 @@ from llm.recording.store import (
     RecordingStore,
     RecordingStoreError,
 )
+from llm.routing import ModelRouter
 
 _LOG: Final[logging.Logger] = logging.getLogger("llm.recording")
 _DIGEST_PREFIX: Final[int] = 12
@@ -73,12 +74,15 @@ class RecordingLLMProvider:
         "_cache_namespace",
         "_defaults",
         "_inner",
+        "_integrity_guard",
         "_lookup_mode",
         "_mode",
         "_model_name",
+        "_model_router",
         "_monotonic",
         "_on_replay_consumed",
         "_provider_name",
+        "_require_exact_replay",
         "_store",
         "_structured_output_mode",
     )
@@ -96,6 +100,9 @@ class RecordingLLMProvider:
         model_name: str,
         monotonic: MonotonicClock,
         defaults: ProviderDefaults | None = None,
+        model_router: ModelRouter | None = None,
+        require_exact_replay: bool = False,
+        integrity_guard: object | None = None,
         on_replay_consumed: (
             Callable[[ReplayConsumption], None] | None
         ) = None,
@@ -114,6 +121,12 @@ class RecordingLLMProvider:
             raise ValueError("model_name must be a non-blank string")
         if defaults is not None and type(defaults) is not ProviderDefaults:
             raise TypeError("defaults must be ProviderDefaults")
+        if model_router is not None and type(model_router) is not ModelRouter:
+            raise TypeError("model_router must be ModelRouter or None")
+        if type(require_exact_replay) is not bool:
+            raise TypeError("require_exact_replay must be bool")
+        if integrity_guard is not None and not hasattr(integrity_guard, "mark_failed"):
+            raise TypeError("integrity_guard must expose mark_failed")
         if on_replay_consumed is not None and not callable(on_replay_consumed):
             raise TypeError("on_replay_consumed must be callable or None")
 
@@ -142,6 +155,9 @@ class RecordingLLMProvider:
         self._provider_name = provider_name.strip()
         self._model_name = model_name.strip()
         self._defaults = defaults if defaults is not None else ProviderDefaults()
+        self._model_router = model_router
+        self._require_exact_replay = require_exact_replay
+        self._integrity_guard = integrity_guard
         self._monotonic = monotonic
         self._on_replay_consumed = on_replay_consumed
         _LOG.debug(
@@ -193,10 +209,11 @@ class RecordingLLMProvider:
         schema_identity = schema_identity_for(request.response_model)
         request_digest = digest_request_messages(request.messages)
         effective = resolve_effective_options(self._defaults, request.options)
+        model_name = self._effective_model(request)
         cache_key = derive_cache_key(
             cache_namespace=self._cache_namespace,
             provider_name=self._provider_name,
-            model_name=self._model_name,
+            model_name=model_name,
             structured_output_mode=self._structured_output_mode,
             schema_identity=schema_identity,
             prompt=request.prompt,
@@ -206,11 +223,13 @@ class RecordingLLMProvider:
             component=request.context.component or "",
         )
         _LOG.debug(
-            "recording_generate mode=%s llm_request_id=%s key_prefix=%s lookup_mode=%s",
+            "recording_generate mode=%s llm_request_id=%s key_prefix=%s "
+            "lookup_mode=%s routed=%s",
             self._mode.value,
             request.context.llm_request_id,
             cache_key[:_DIGEST_PREFIX],
             self._lookup_mode.value,
+            self._model_router is not None,
         )
 
         if self._mode is RecordingMode.REPLAY:
@@ -219,6 +238,7 @@ class RecordingLLMProvider:
                 cache_key=cache_key,
                 schema_identity=schema_identity,
                 request_digest=request_digest,
+                model_name=model_name,
                 started=started,
             )
 
@@ -227,6 +247,7 @@ class RecordingLLMProvider:
                 request,
                 cache_key=cache_key,
                 schema_identity=schema_identity,
+                model_name=model_name,
                 fail_on_digest_mismatch=False,
             )
             if hit is not None:
@@ -252,6 +273,7 @@ class RecordingLLMProvider:
             schema_identity=schema_identity,
             request_digest=request_digest,
             effective=effective,
+            model_name=model_name,
             latency_ms=latency_ms,
         )
         _LOG.info(
@@ -279,6 +301,20 @@ class RecordingLLMProvider:
             elapsed = 0.0
         return int(elapsed * 1000.0)
 
+    def _effective_model[T: StructuredOutput](self, request: LLMRequest[T]) -> str:
+        if self._model_router is None:
+            return self._model_name
+        return self._model_router.resolve(request.context.component).model_name
+
+    def _routed_failure(self) -> LLMError:
+        if self._model_router is None:
+            return LLMError(LLMErrorCode.CONFIGURATION, retryable=False)
+        if self._require_exact_replay:
+            if self._integrity_guard is not None:
+                self._integrity_guard.mark_failed()
+            return RoutedReplayIntegrityError()
+        return LLMError(LLMErrorCode.CONFIGURATION, retryable=False)
+
     def _replay[T: StructuredOutput](
         self,
         request: LLMRequest[T],
@@ -286,22 +322,25 @@ class RecordingLLMProvider:
         cache_key: str,
         schema_identity: SchemaIdentity,
         request_digest: str,
+        model_name: str,
         started: float,
     ) -> LLMResult[T]:
         result = self._lookup(
             request,
             cache_key=cache_key,
             schema_identity=schema_identity,
+            model_name=model_name,
             fail_on_digest_mismatch=True,
         )
         if result is None:
             _LOG.error(
                 "recording_generate_failed reason=replay_miss mode=replay "
-                "key_prefix=%s llm_request_id=%s",
+                "key_prefix=%s llm_request_id=%s routed=%s",
                 cache_key[:_DIGEST_PREFIX],
                 request.context.llm_request_id,
+                self._model_router is not None,
             )
-            raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False)
+            raise self._routed_failure()
         latency_ms = self._latency_ms(started)
         _LOG.info(
             "recording_generate mode=replay outcome=hit key_prefix=%s "
@@ -318,6 +357,7 @@ class RecordingLLMProvider:
         *,
         cache_key: str,
         schema_identity: SchemaIdentity,
+        model_name: str,
         fail_on_digest_mismatch: bool,
     ) -> LLMResult[T] | None:
         assert self._store is not None
@@ -338,18 +378,57 @@ class RecordingLLMProvider:
                 )
         except RecordingStoreError:
             _LOG.error(
-                "recording_lookup_failed reason=store_error mode=%s",
+                "recording_lookup_failed reason=store_error mode=%s routed=%s",
                 self._mode.value,
+                self._model_router is not None,
             )
-            raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False) from None
+            raise self._routed_failure() from None
 
         if record is None:
             return None
 
+        if self._model_router is not None and not self._record_matches_request(
+            record,
+            request,
+            cache_key=cache_key,
+            model_name=model_name,
+        ):
+            if self._lookup_mode is LookupMode.BY_CORRELATION:
+                _LOG.info(
+                    "recording_lookup mode=%s outcome=correlation_route_mismatch "
+                    "key_prefix=%s",
+                    self._mode.value,
+                    cache_key[:_DIGEST_PREFIX],
+                )
+                try:
+                    key_record = self._store.get_by_cache_key(
+                        cache_key, cache_namespace=self._cache_namespace
+                    )
+                except RecordingStoreError:
+                    raise self._routed_failure() from None
+                if key_record is None:
+                    return None
+                if not self._record_matches_request(
+                    key_record,
+                    request,
+                    cache_key=cache_key,
+                    model_name=model_name,
+                ):
+                    raise self._routed_failure()
+                record = key_record
+            else:
+                _LOG.error(
+                    "recording_lookup_failed reason=routed_key_corruption "
+                    "mode=%s key_prefix=%s",
+                    self._mode.value,
+                    cache_key[:_DIGEST_PREFIX],
+                )
+                raise self._routed_failure()
+
         if not self._digests_compatible(
             record, schema_identity=schema_identity, request=request
         ):
-            if fail_on_digest_mismatch:
+            if self._model_router is not None or fail_on_digest_mismatch:
                 _LOG.error(
                     "recording_generate_failed "
                     "reason=schema_or_prompt_version_mismatch mode=%s "
@@ -357,7 +436,7 @@ class RecordingLLMProvider:
                     self._mode.value,
                     schema_identity.digest[:_DIGEST_PREFIX],
                 )
-                raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False)
+                raise self._routed_failure()
             _LOG.info(
                 "recording_lookup mode=%s outcome=digest_mismatch_as_miss "
                 "key_prefix=%s",
@@ -399,6 +478,55 @@ class RecordingLLMProvider:
                 ) from None
         return result
 
+    def _record_matches_request[T: StructuredOutput](
+        self,
+        record: LLMExchangeRecord,
+        request: LLMRequest[T],
+        *,
+        cache_key: str,
+        model_name: str,
+    ) -> bool:
+        """Verify a stored record was produced by this exact routed request."""
+        if record.model != model_name:
+            return False
+        if record.cache_namespace != self._cache_namespace:
+            return False
+        try:
+            inferred_key = self._reconstructed_key(record)
+        except (TypeError, ValueError):
+            return False
+        if inferred_key != cache_key:
+            return False
+        if self._lookup_mode is LookupMode.BY_CORRELATION:
+            if record.correlation.tick != request.context.tick:
+                return False
+            if record.correlation.llm_request_id != str(
+                request.context.llm_request_id
+            ):
+                return False
+        return True
+
+    def _reconstructed_key(self, record: LLMExchangeRecord) -> str:
+        options = record.effective_options
+        return derive_cache_key(
+            cache_namespace=record.cache_namespace,
+            provider_name=record.provider,
+            model_name=record.model,
+            structured_output_mode=record.structured_output_mode,
+            schema_identity=record.schema_identity,
+            prompt=record.prompt,
+            request_digest=record.request_digest,
+            effective_options=EffectiveOptions(
+                temperature=options.temperature,
+                max_output_tokens=options.max_output_tokens,
+                top_p=options.top_p,
+                seed=options.seed,
+                stop=options.stop,
+            ),
+            agent_id=record.correlation.agent_id,
+            component=record.component,
+        )
+
     def _digests_compatible[T: StructuredOutput](
         self,
         record: LLMExchangeRecord,
@@ -432,7 +560,7 @@ class RecordingLLMProvider:
                 "recording_generate_failed reason=empty_stored_response mode=%s",
                 self._mode.value,
             )
-            raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False)
+            raise self._routed_failure()
         try:
             output = validate_structured_output(request.response_model, record.response)
         except (TypeError, ValueError):
@@ -440,7 +568,7 @@ class RecordingLLMProvider:
                 "recording_generate_failed reason=stored_response_invalid mode=%s",
                 self._mode.value,
             )
-            raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False) from None
+            raise self._routed_failure() from None
 
         usage: TokenUsage | None = None
         if record.usage is not None:
@@ -469,9 +597,21 @@ class RecordingLLMProvider:
         schema_identity: SchemaIdentity,
         request_digest: str,
         effective: EffectiveOptions,
+        model_name: str,
         latency_ms: int,
     ) -> None:
         assert self._store is not None
+        if (
+            result.metadata.provider_name != self._provider_name
+            or result.metadata.model_name != model_name
+        ):
+            _LOG.error(
+                "recording_persist_failed reason=provider_identity_mismatch "
+                "mode=%s routed=%s",
+                self._mode.value,
+                self._model_router is not None,
+            )
+            raise self._routed_failure()
         prompt_ref: ExchangePromptRef | None = None
         if request.prompt is not None:
             prompt_ref = ExchangePromptRef(

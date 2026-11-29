@@ -28,7 +28,7 @@ from simulation.runner import (
     RunnerDependencyFactories,
     SimulationRunner,
 )
-from simulation.runner_models import RunnerPersistenceSpec
+from simulation.runner_models import RecordingPolicy, RunnerPersistenceSpec
 from simulation.runner_serialization import decode_runner_config
 
 _LOGGER = get_logger("api.durable_runner")
@@ -52,6 +52,21 @@ def make_durable_runner_factory(
             raise RunnerConstructionError(
                 RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED,
                 stage="event_driven_cold_resume",
+            )
+        if (
+            config.model_routing is not None
+            and config.provider.recording_policy
+            is not RecordingPolicy.DETERMINISTIC_FAKE
+        ):
+            _LOGGER.error(
+                "durable_runner_model_routing_rejected",
+                run_id=record.run_id.value,
+                reason_code="provider_failed",
+                stage="model_routing_provider_unsupported",
+            )
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.PROVIDER_FAILED,
+                stage="model_routing_provider_unsupported",
             )
         if not config.persistence.durable:
             config = replace(

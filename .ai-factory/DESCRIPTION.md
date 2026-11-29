@@ -1197,3 +1197,20 @@ finalized windows and never feed decisions, stop selectors, checkpoints, or
 authority. No command, event, result/pending codec, observer semantic, metric
 family, API route, or catalog entry is added; default writes remain runner
 v4/result v2. See `docs/hierarchical-scheduler.md`.
+
+V4-53 (model routing, 2026-11-29) adds an opt-in, deployment-configured
+task-to-model profile on the wire-only `runner-config-v68` envelope. Five
+closed tasks cover routine social interaction, prospective planning, native
+reflection, bounded institutional reasoning, and rare severe fresh-target
+critical decisions. `llm.routing` keeps one pure resolver and a routing
+decorator; the request, option, and upstream schemas are unchanged. Recording
+derives transport and cache identity from the same effective model and defaults,
+verifies reconstructed correlation keys, and marks a pre-commit integrity guard
+for required exact replay. Sampled traces use `cognition-trace-v2` with bounded
+`model_selections` rows while v1 bytes and hashes stay unchanged. Detached
+`model-routing-report-v1` compares a one-model baseline against a routed
+profile with explicit structural, acceptance, rubric, cost, and latency
+coverage; fake and replay create no new performance measurements. No command,
+event, replay/codec pair, result schema, observer semantic, metric family, API
+route, or migration is added; Alembic stays `0018`, default writes remain runner
+v4/result v2, and the v67 scheduler stays independent.

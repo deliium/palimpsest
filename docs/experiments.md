@@ -623,3 +623,42 @@ communication in the communication arm. No explanation, supporter or winner is
 preloaded. Autonomous nulls are legal; controlled coexistence is demonstrated in
 the verification suite, not required from autonomous runs. See
 [Competing theories](competing-theories.md).
+## Model routing (`model-routing-experiment-v1`, V4-53)
+
+`palimpsest-matrix model-routing` compares a one-model baseline against a
+configured task-routed profile on the same frozen selector cases. The input is
+`model-routing-experiment-v1` with exact keys `schema_version`,
+`runner_config`, `comparison_id`, `treatment_models`, `seeds`, and `prices`.
+`treatment_models` must cover all five routing tasks; `seeds` holds 1–32
+distinct seeds. Prices are optional integer USD microdollars per million
+tokens keyed only by configured treatment model.
+
+For each seed the workflow builds one two-candidate case per task and runs the
+baseline then treatment in alternating order. Baseline maps every task to the
+configured base model; treatment uses the supplied map. The same prompts,
+schemas, candidates, policy and critical component are held constant.
+
+`model-routing-report-v1` reports per case the configured model, attempted and
+structured indicators, selector acceptance, fallback, rubric hit, verified
+replay coverage, nullable token usage, nullable live elapsed microseconds,
+nullable estimated cost, and completeness. Per-task/arm summaries include
+expected, attempted, structured, accepted, fallback, verified-replay and
+rubric counts plus nearest-rank p50/p95 latency for known values. Cost is
+successful-response only:
+`(input_tokens * input_rate + output_tokens * output_rate + 500_000) // 1_000_000`.
+Missing usage or pricing is unknown, never zero. Fake and replay runs publish
+no new cost or latency measurements.
+
+```
+palimpsest-matrix model-routing --spec model-routing.json --output report.json
+```
+
+Use a fresh comparison ID per attempt. Record mode requires `--recording-root`
+and `PALIMPSEST_LLM_BASE_URL`/`PALIMPSEST_LLM_API_KEY`; it calls the configured
+OpenAI-compatible adapter and reserves the comparison ID exclusively under
+`<recording-root>/comparisons/` before the first request. Reservations survive
+interruption, so a new attempt needs a fresh ID. Replay requires one verified
+recorded hit per expected call, never resolves credentials, never touches the
+network and never reserves. Fake mode is synthetic and reports unsupported
+responses as explicit fallback. This is a controlled selector benchmark, not a
+cognition input, stop selector, or capacity claim.

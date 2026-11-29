@@ -164,3 +164,86 @@ async def test_replay_schema_digest_mismatch_fails_closed(tmp_path: Path) -> Non
             inner=FakeLLMProvider(clock=clock),
         ).generate(drifted)
     assert exc_info.value.code is LLMErrorCode.CONFIGURATION
+
+
+
+@pytest.mark.asyncio
+async def test_routed_record_and_replay_agree_without_transport(
+    tmp_path: Path,
+) -> None:
+    from llm.models import LLMResult
+    from llm.routing import CognitiveModelTask, ModelRouter, ModelRoutingSpec
+
+    router = ModelRouter(
+        base_model="base-model",
+        spec=ModelRoutingSpec(
+            models=(
+                (CognitiveModelTask.PLANNING, "plan-model"),
+                (CognitiveModelTask.REFLECTION, "reflect-model"),
+            )
+        ),
+    )
+
+    class _Provider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def generate(self, request):  # type: ignore[no-untyped-def]
+            self.calls += 1
+            model = router.resolve(request.context.component).model_name
+            return LLMResult(
+                output=_Decision(kind="wait", confidence=0.5),
+                metadata=LLMResultMetadata(
+                    provider_name="routed_fake",
+                    model_name=model,
+                    finish_reason=FinishReason.STOP,
+                ),
+            )
+
+    store = FilesystemRecordingStore(tmp_path)
+    record = RecordingLLMProvider(
+        inner=_Provider(),
+        mode=RecordingMode.RECORD,
+        store=store,
+        cache_namespace="routed-run",
+        lookup_mode=LookupMode.BY_CACHE_KEY,
+        structured_output_mode=StructuredOutputMode.JSON_SCHEMA,
+        provider_name="routed_fake",
+        model_name="base-model",
+        monotonic=FakeClock(start=1.0).monotonic,
+        model_router=router,
+    )
+    planning = _request(llm_request_id="req-plan", component="prospective")
+    reflection = _request(llm_request_id="req-reflect", component="reflection")
+    first = await record.generate(planning)
+    second_model = await record.generate(reflection)
+    assert first.metadata.model_name == "plan-model"
+    assert second_model.metadata.model_name == "reflect-model"
+
+    class _NoTransport:
+        calls = 0
+
+        async def generate(self, request):  # type: ignore[no-untyped-def]
+            type(self).calls += 1
+            raise AssertionError("replay must not call transport")
+
+    replay = RecordingLLMProvider(
+        inner=_NoTransport(),
+        mode=RecordingMode.REPLAY,
+        store=FilesystemRecordingStore(tmp_path),
+        cache_namespace="routed-run",
+        lookup_mode=LookupMode.BY_CACHE_KEY,
+        structured_output_mode=StructuredOutputMode.JSON_SCHEMA,
+        provider_name="routed_fake",
+        model_name="base-model",
+        monotonic=FakeClock(start=1.0).monotonic,
+        model_router=router,
+        require_exact_replay=True,
+    )
+    replay_first = await replay.generate(planning)
+    replay_second = await replay.generate(reflection)
+    assert replay_first.output == first.output
+    assert replay_first.metadata.model_name == "plan-model"
+    assert replay_second.output == second_model.output
+    assert replay_second.metadata.model_name == "reflect-model"
+    assert _NoTransport.calls == 0

@@ -1016,6 +1016,8 @@ class CommandPlanner:
         institutional_memory: object | None = None,
         institutional_memory_mode: object | None = None,
         institutional_teaching_enabled: bool = False,
+        routed_provider: object | None = None,
+        institutional_selection_enabled: bool = False,
     ) -> ActionPlan:
         owner = loop_input.agent_id
         tick = loop_input.observation.tick
@@ -1555,20 +1557,43 @@ class CommandPlanner:
         )
         from agents.cognition.institutional_memory_actions import (
             fill_institutional_inscription,
+            institutional_memory_candidates,
             institutional_memory_communicate_utterance,
             select_institutional_memory_use,
+        )
+        from agents.cognition.institutional_selection import (
+            InstitutionalSelectionStatus,
+            select_institutional_memory_candidate,
         )
 
         if (
             getattr(institutional_memory_mode, "value", None) == "deterministic"
             and type(institutional_memory) is InstitutionalMemoryLedger
         ):
+            preferred_entry_id: str | None = None
+            if institutional_selection_enabled and routed_provider is not None:
+                candidates = institutional_memory_candidates(
+                    institutional_memory,
+                    owner_id=owner,
+                    command=command,
+                    teaching_enabled=institutional_teaching_enabled,
+                    tick=tick,
+                )
+                outcome = await select_institutional_memory_candidate(
+                    candidates,
+                    provider=routed_provider,
+                    owner_id=owner,
+                    tick=tick,
+                )
+                if outcome.status is InstitutionalSelectionStatus.SELECTED:
+                    preferred_entry_id = outcome.entry_id
             selected = select_institutional_memory_use(
                 institutional_memory,
                 owner_id=owner,
                 command=command,
                 teaching_enabled=institutional_teaching_enabled,
                 tick=tick,
+                preferred_entry_id=preferred_entry_id,
             )
             if selected is not None:
                 decorated = institutional_memory_communicate_utterance(

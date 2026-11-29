@@ -11,9 +11,10 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, Protocol, cast
+from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 
 from agents.cognition.fidelity import CognitiveFidelityDirective
 from agents.cognition.loop import CognitiveLoop, CognitiveLoopError
@@ -33,6 +34,11 @@ from agents.cognition.models import (
 )
 from agents.cognition.routine_policies import RoutineDirective
 from agents.models import Agent, AgentId, GoalOutcomeKind, GoalStatus
+from llm.routing import (
+    ModelSelectionPhase,
+    ModelSelectionReceipt,
+    capture_scope,
+)
 from memory.beliefs import BeliefRevisionRequest
 from memory.contracts import (
     BeliefReader,
@@ -53,6 +59,7 @@ from simulation.bootstrap import RegistrationTranslator
 from simulation.cognition_trace import (
     CognitionTraceRepository,
     NullCognitionTraceRepository,
+    cognition_trace_sampled,
     maybe_append_cognition_trace,
 )
 from simulation.evidence import GoalRevisionRecord, encode_goal_transition_receipt
@@ -199,6 +206,8 @@ class PreparedObservation:
     token: TickToken
     proposal: CognitiveLoopProposal
     prior_status: AgentRuntimeStatus
+    model_selections: tuple[ModelSelectionReceipt, ...] = ()
+    model_selections_truncated: bool = False
 
     def __post_init__(self) -> None:
         require_stable_id("PreparedObservation.invocation_id", self.invocation_id)
@@ -552,9 +561,11 @@ class AgentRuntime:
         "_reflection_cursor",
         "_relationship_reader",
         "_remembered_decisions",
+        "_replay_integrity_guard",
         "_representation",
         "_reputation",
         "_retired",
+        "_routed_trace_enabled",
         "_run_id",
         "_scarcity_beliefs",
         "_scientific_evidence",
@@ -595,6 +606,8 @@ class AgentRuntime:
         cognition_trace_repository: CognitionTraceRepository | None = None,
         cognition_trace_spec: CognitionTraceSpec | None = None,
         scientific_evidence: ScientificEvidenceRepository | None = None,
+        replay_integrity_guard: object | None = None,
+        routed_trace_enabled: bool = False,
     ) -> None:
         if type(agent) is not Agent:
             raise TypeError("agent must be Agent")
@@ -623,6 +636,14 @@ class AgentRuntime:
         self._agent = agent
         self._translator = translator
         self._loop = cognitive_loop
+        if replay_integrity_guard is not None and not hasattr(
+            replay_integrity_guard, "failed"
+        ):
+            raise TypeError("replay_integrity_guard must expose failed")
+        self._replay_integrity_guard = replay_integrity_guard
+        if type(routed_trace_enabled) is not bool:
+            raise TypeError("routed_trace_enabled must be bool")
+        self._routed_trace_enabled = routed_trace_enabled
         self._retired: object | None = None
         self._terminal_tick: int | None = None
         self._memory_reader = memory_reader
@@ -2936,15 +2957,45 @@ class AgentRuntime:
             routine_directive=routine_directive,
             reflection_allowed=reflection_allowed,
         )
+        capture_enabled = self._routed_trace_enabled and cognition_trace_sampled(
+            self._cognition_trace_spec, tick
+        )
+        capture_ctx = (
+            capture_scope(ModelSelectionPhase.PREPARE)
+            if capture_enabled
+            else nullcontext(None)
+        )
         try:
-            proposal = await self._loop.prepare(
-                loop_input,
-                invocation_id=invocation_id,
-                remembered_decisions=self._remembered_decisions or (),
-            )
-            state = getattr(self._loop, "counterfactual_state", None)
-            if callable(state):
-                self._counterfactual_state = state()
+            with capture_ctx as capture:
+                guard = self._replay_integrity_guard
+                if guard is not None:
+                    with cast(Any, guard):
+                        proposal = await self._loop.prepare(
+                            loop_input,
+                            invocation_id=invocation_id,
+                            remembered_decisions=self._remembered_decisions or (),
+                        )
+                    if guard.failed:
+                        _LOG.error(
+                            "runtime_replay_integrity_failed agent_id=%s tick=%s",
+                            agent_id.value,
+                            tick,
+                        )
+                        raise AgentRuntimeError(
+                            AgentRuntimeErrorCode.COGNITION_FAILED,
+                            agent_id=agent_id.value,
+                            invocation_id=invocation_id,
+                            tick=tick,
+                        )
+                else:
+                    proposal = await self._loop.prepare(
+                        loop_input,
+                        invocation_id=invocation_id,
+                        remembered_decisions=self._remembered_decisions or (),
+                    )
+                state = getattr(self._loop, "counterfactual_state", None)
+                if callable(state):
+                    self._counterfactual_state = state()
         except CognitiveLoopError as exc:
             _LOG.error(
                 "runtime_cognition_failed agent_id=%s tick=%s reason=%s "
@@ -2973,6 +3024,8 @@ class AgentRuntime:
                 tick=tick,
             ) from None
 
+        prepare_selections = () if capture is None else capture.snapshot()
+        prepare_truncated = False if capture is None else capture.truncated
         prepared = PreparedObservation(
             observation_key=obs_key,
             tick=tick,
@@ -2980,6 +3033,8 @@ class AgentRuntime:
             token=token,
             proposal=proposal,
             prior_status=self._status,
+            model_selections=prepare_selections,
+            model_selections_truncated=prepare_truncated,
         )
         _LOG.debug(
             "runtime_prepare_complete",
@@ -3017,21 +3072,63 @@ class AgentRuntime:
             if effective_command is None
             else effective_command
         )
+        capture_enabled = self._routed_trace_enabled and cognition_trace_sampled(
+            self._cognition_trace_spec, prepared.tick
+        )
+        capture_ctx = (
+            capture_scope(ModelSelectionPhase.COMPLETE)
+            if capture_enabled
+            else nullcontext(None)
+        )
         try:
-            loop_result = await self._loop.complete(
-                prepared.proposal,
-                effective_command=command,
-                reflection_cursor=self._reflection_cursor,
-                decision_journal=self._decision_journal,
-                command_override=effective_command is not None,
-            )
+            with capture_ctx as capture:
+                guard = self._replay_integrity_guard
+                if guard is not None:
+                    with cast(Any, guard):
+                        loop_result = await self._loop.complete(
+                            prepared.proposal,
+                            effective_command=command,
+                            reflection_cursor=self._reflection_cursor,
+                            decision_journal=self._decision_journal,
+                            command_override=effective_command is not None,
+                        )
+                    if guard.failed:
+                        _LOG.error(
+                            "runtime_replay_integrity_failed agent_id=%s tick=%s",
+                            self._agent.agent_id.value,
+                            prepared.tick,
+                        )
+                        raise AgentRuntimeError(
+                            AgentRuntimeErrorCode.COGNITION_FAILED,
+                            agent_id=self._agent.agent_id.value,
+                            invocation_id=prepared.invocation_id,
+                            tick=prepared.tick,
+                        )
+                else:
+                    loop_result = await self._loop.complete(
+                        prepared.proposal,
+                        effective_command=command,
+                        reflection_cursor=self._reflection_cursor,
+                        decision_journal=self._decision_journal,
+                        command_override=effective_command is not None,
+                    )
+            complete_selections = () if capture is None else capture.snapshot()
+            complete_truncated = False if capture is None else capture.truncated
         except CognitiveLoopError as exc:
+            complete_selections = () if capture is None else capture.snapshot()
+            complete_truncated = False if capture is None else capture.truncated
             await self._soft_append_cognition_trace(
                 tick=prepared.tick,
                 invocation_id=prepared.invocation_id,
                 loop_failure=exc.failure,
                 loop_input=prepared.proposal.loop_input,
                 command_kind=type(command).__name__.lower(),
+                model_selections=(
+                    tuple(prepared.model_selections) + complete_selections
+                ),
+                model_selections_truncated=(
+                    prepared.model_selections_truncated or complete_truncated
+                ),
             )
             _LOG.error(
                 "runtime_cognition_failed",
@@ -3109,6 +3206,12 @@ class AgentRuntime:
             loop_input=prepared.proposal.loop_input,
             command_kind=command_kind,
             final_confidence=loop_result.final_confidence,
+            model_selections=(
+                tuple(prepared.model_selections) + complete_selections
+            ),
+            model_selections_truncated=(
+                prepared.model_selections_truncated or complete_truncated
+            ),
         )
         scientific_candidate = getattr(loop_result, "scientific_model_ledger", None)
         if scientific_candidate is not None:
@@ -3199,6 +3302,8 @@ class AgentRuntime:
         loop_input: CognitiveLoopInput | None = None,
         command_kind: str | None = None,
         final_confidence: float | None = None,
+        model_selections: Sequence[ModelSelectionReceipt] = (),
+        model_selections_truncated: bool = False,
     ) -> None:
         """Best-effort cognition trace append; never affects bind outcomes."""
         if self._run_id is None:
@@ -3228,6 +3333,9 @@ class AgentRuntime:
             command_kind=command_kind,
             final_confidence=final_confidence,
             budget_audit=budget_audit,
+            model_selections=model_selections,
+            model_selections_truncated=model_selections_truncated,
+            routed=self._routed_trace_enabled,
         )
 
     def is_pending_finalized(self, pending: PendingRuntimeFinalization) -> bool:

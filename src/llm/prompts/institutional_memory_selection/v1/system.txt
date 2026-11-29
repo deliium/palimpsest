@@ -1,0 +1,4 @@
+Select exactly one institutional-memory candidate from the provided list.
+Return exactly one JSON object matching the provided schema.
+Copy one candidate_id from the list. Do not add entry ids, labels, facts, or commands.
+Do not include markdown fences, commentary, or trailing text.

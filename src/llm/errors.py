@@ -14,6 +14,7 @@ from typing import Final
 __all__ = [
     "LLMError",
     "LLMErrorCode",
+    "RoutedReplayIntegrityError",
     "default_retryable",
     "error_from_http_status",
     "error_from_httpx",
@@ -162,6 +163,19 @@ class LLMError(Exception):
 
     def __str__(self) -> str:
         return self.code.value
+
+
+class RoutedReplayIntegrityError(LLMError):
+    """Exact routed replay failed verification before any commit was attempted.
+
+    Emitted only by the recording decorator when a routed request is under
+    ``exact_reproducibility=required`` replay. Transport and budget code never
+    raise this subtype, so the invocation gate can abort the affected tick
+    without disabling objective replay.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(LLMErrorCode.CONFIGURATION, retryable=False)
 
 
 def retry_exhausted(last: LLMError) -> LLMError:

@@ -335,9 +335,10 @@ class PlaceholderFutureImagination:
         prospective_policy: object | None = None,
         llm_provider: object | None = None,
         budget_ledger: object | None = None,
+        critical_eligible: bool = False,
     ) -> PossibleFutures:
         _ = self_state, memory, goal_board, emotional_state, prospective_policy
-        _ = llm_provider, budget_ledger
+        _ = llm_provider, budget_ledger, critical_eligible
         futures: list[ImaginedFuture] = []
         if SituationClaimCode.TERMINAL_SELF in situation.claim_codes:
             futures.append(
@@ -402,9 +403,10 @@ class PresentStateImagination:
         prospective_policy: object | None = None,
         llm_provider: object | None = None,
         budget_ledger: object | None = None,
+        critical_eligible: bool = False,
     ) -> PossibleFutures:
         _ = self_state, memory, goal_board, emotional_state, prospective_policy
-        _ = llm_provider, budget_ledger
+        _ = llm_provider, budget_ledger, critical_eligible
         if SituationClaimCode.TERMINAL_SELF in situation.claim_codes:
             claim_codes: tuple[SituationClaimCode, ...] = (
                 SituationClaimCode.TERMINAL_SELF,

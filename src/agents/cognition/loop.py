@@ -94,6 +94,7 @@ from agents.cognition.routine_policies import (
     resolve_routine_candidate,
     screen_observation,
 )
+from llm.routing import CognitiveModelTask
 from world.actions import (
     AgentCommand,
     Experiment,
@@ -115,6 +116,33 @@ _NARRATIVE_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_]{0,63}
 
 _LOG: Final[logging.Logger] = logging.getLogger("agents.cognition.loop")
 COMPONENT_VERSION: Final[str] = "v1"
+
+
+def _critical_prospective_eligible(
+    observation: object,
+    *,
+    routed_tasks: frozenset[object],
+    routed_provider: object | None,
+) -> bool:
+    """Whether one ordinary prospective call may use the critical route."""
+    if (
+        routed_provider is None
+        or CognitiveModelTask.CRITICAL_DECISION not in routed_tasks
+    ):
+        return False
+    body = getattr(observation, "self_body", None)
+    health = getattr(body, "health", None)
+    if health is None or getattr(health, "value", 100.0) > 25.0:
+        return False
+    from world.observations import ObservationAudienceRole
+
+    return any(
+        getattr(occurrence, "kind", None) == "attack"
+        and getattr(occurrence, "audience_role", None)
+        is ObservationAudienceRole.TARGET
+        for occurrence in getattr(observation, "occurrences", ())
+    )
+
 
 _STAGE_ORDER: Final[tuple[ComponentKind, ...]] = (
     ComponentKind.PERCEPTION,
@@ -451,6 +479,8 @@ class CognitiveLoop:
         "_reputation_mode",
         "_reputation_policy",
         "_resource_exchange_profile_active",
+        "_routed_task_provider",
+        "_routed_tasks",
         "_scientific_hypotheses_mode",
         "_scientific_model_enabled",
         "_scientific_model_ledger",
@@ -509,6 +539,8 @@ class CognitiveLoop:
         world_model_mode: object | None = None,
         world_model_policy: object | None = None,
         world_model_provider: object | None = None,
+        routed_task_provider: object | None = None,
+        routed_tasks: frozenset[object] = frozenset(),
         theory_of_mind_mode: object | None = None,
         theory_of_mind_policy: object | None = None,
         epistemic_policy: object | None = None,
@@ -651,6 +683,10 @@ class CognitiveLoop:
         self._reflection_mode = reflection
         self._reflection_policy = cast("ReflectionPolicy | None", reflection_policy)
         self._reflection_selector = reflection_selector
+        if routed_tasks is None or not isinstance(routed_tasks, frozenset):
+            raise TypeError("routed_tasks must be a frozenset")
+        self._routed_task_provider = routed_task_provider
+        self._routed_tasks = routed_tasks
         from agents.cognition.configuration import CognitionIdentityMode
 
         identity = (
@@ -6711,6 +6747,20 @@ class CognitiveLoop:
             self._tick_budget_ledger = budget_ledger
             if provider is not None:
                 provider = BudgetGuardedProvider(inner=provider, ledger=budget_ledger)
+        routed_provider = self._routed_task_provider
+        if (
+            routed_provider is not None
+            and budget_ledger is not None
+        ):
+            routed_provider = BudgetGuardedProvider(
+                inner=routed_provider, ledger=budget_ledger
+            )
+        social_provider = (
+            routed_provider
+            if routed_provider is not None
+            and CognitiveModelTask.ROUTINE_SOCIAL in self._routed_tasks
+            else provider
+        )
 
         perception = await run_stage(
             kind=ComponentKind.PERCEPTION,
@@ -7011,8 +7061,8 @@ class CognitiveLoop:
             if measurement_candidate is None:
                 measurement_candidate = empty_measurement_ledger(loop_input.agent_id)
             measurement_candidate = ingest_measurement_observations(
-                measurement_candidate,
-                loop_input.observation,  # type: ignore[arg-type]
+                cast(MeasurementLedger, measurement_candidate),
+                loop_input.observation,
             )
             for communication in loop_input.observation.communications:
                 measurement_candidate = ingest_measurement_communication(
@@ -7191,7 +7241,7 @@ class CognitiveLoop:
             chosen_act = await select_teaching_act(
                 competence,
                 claim_policy,
-                provider=provider,
+                provider=social_provider,
                 tick=loop_input.observation.tick,
                 observation=loop_input.observation,
             )
@@ -7228,7 +7278,7 @@ class CognitiveLoop:
             mind = await select_theory_of_mind_hypotheses(
                 mind,
                 mind_policy,
-                provider=provider,
+                provider=social_provider,
                 tick=loop_input.observation.tick,
             )
         emergent_prices = self._prepare_emergent_prices(
@@ -7311,6 +7361,20 @@ class CognitiveLoop:
             effective_prospective = self._effective_prospective_policy(
                 budget_ledger, directive=directive
             )
+            critical_eligible = _critical_prospective_eligible(
+                loop_input.observation,
+                routed_tasks=self._routed_tasks,
+                routed_provider=routed_provider,
+            )
+            if critical_eligible:
+                prospective_provider = routed_provider
+            elif (
+                routed_provider is not None
+                and CognitiveModelTask.PLANNING in self._routed_tasks
+            ):
+                prospective_provider = routed_provider
+            else:
+                prospective_provider = provider
             futures = await run_stage(
                 kind=ComponentKind.FUTURES,
                 ordinal=6,
@@ -7325,8 +7389,9 @@ class CognitiveLoop:
                     causal_world_model=world_model,
                     theory_of_mind=mind,
                     prospective_policy=effective_prospective,
-                    llm_provider=provider,
+                    llm_provider=prospective_provider,
                     budget_ledger=budget_ledger,
+                    critical_eligible=critical_eligible,
                 ),
                 expected_type=PossibleFutures,
             )
@@ -7502,6 +7567,12 @@ class CognitiveLoop:
                             self._teaching_mode is not None
                             and getattr(self._teaching_mode, "value", None)
                             == "deterministic"
+                        ),
+                        routed_provider=routed_provider,
+                        institutional_selection_enabled=(
+                            routed_provider is not None
+                            and CognitiveModelTask.INSTITUTIONAL_REASONING
+                            in self._routed_tasks
                         ),
                         cultural_narratives=cultural_narratives,
                         cultural_narrative_mode=self._cultural_narrative_mode,
@@ -7790,8 +7861,8 @@ class CognitiveLoop:
             if measurement_candidate is None:
                 measurement_candidate = empty_measurement_ledger(proposal.agent_id)
             measurement_candidate = ingest_measurement_observations(
-                measurement_candidate,
-                loop_input.observation,  # type: ignore[arg-type]
+                cast(MeasurementLedger, measurement_candidate),
+                loop_input.observation,
             )
             for communication in loop_input.observation.communications:
                 measurement_candidate = ingest_measurement_communication(

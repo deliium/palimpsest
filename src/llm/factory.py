@@ -33,6 +33,7 @@ from llm.models import (
     StructuredOutputMode,
 )
 from llm.providers.openai_compatible import OpenAICompatibleProvider
+from llm.routing import ModelRouter
 
 __all__ = [
     "ConcurrencyLimitedLLMProvider",
@@ -135,11 +136,19 @@ class DeterministicFakeLLMProvider:
     possible. Never contacts a network endpoint and never logs payloads.
     """
 
-    __slots__ = ("_closed", "_provider_name")
+    __slots__ = ("_closed", "_model_router", "_provider_name")
 
-    def __init__(self, *, provider_name: str = "deterministic_fake") -> None:
+    def __init__(
+        self,
+        *,
+        provider_name: str = "deterministic_fake",
+        model_router: ModelRouter | None = None,
+    ) -> None:
+        if model_router is not None and type(model_router) is not ModelRouter:
+            raise TypeError("model_router must be ModelRouter or None")
         self._closed = False
         self._provider_name = provider_name
+        self._model_router = model_router
 
     def __repr__(self) -> str:
         return (
@@ -175,7 +184,13 @@ class DeterministicFakeLLMProvider:
             output=output,
             metadata=LLMResultMetadata(
                 provider_name=self._provider_name,
-                model_name="deterministic-fake-v1",
+                model_name=(
+                    "deterministic-fake-v1"
+                    if self._model_router is None
+                    else self._model_router.resolve(
+                        request.context.component
+                    ).model_name
+                ),
                 finish_reason=FinishReason.STOP,
             ),
         )
@@ -303,6 +318,7 @@ def create_llm_provider(
     *,
     sleep: AsyncSleep,
     monotonic: MonotonicClock,
+    model_router: ModelRouter | None = None,
 ) -> DisabledLLMProvider | OpenAICompatibleProvider:
     """Build a provider from ``config`` without network I/O or env access.
 
@@ -383,6 +399,7 @@ def create_llm_provider(
         max_request_bytes=config.max_request_bytes,
         max_response_bytes=config.max_response_bytes,
         max_header_bytes=config.max_header_bytes,
+        model_router=model_router,
     )
     _LOG.info(
         "provider_created adapter_kind=%s model=%s mode=%s enabled=%s "

@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol, TypedDict
+from typing import TYPE_CHECKING, Final, Protocol, TypedDict, cast
 
 if TYPE_CHECKING:
     from simulation.ideology_belief_evidence import (
@@ -84,12 +84,15 @@ from llm.factory import (
     ProviderFactoryConfig,
     create_llm_provider,
 )
+from llm.models import ProviderDefaults
 from llm.recording import (
     LookupMode,
     RecordingMode,
     create_filesystem_recording_store,
     wrap_recording_provider,
 )
+from llm.replay_guard import ReplayIntegrityGuard
+from llm.routing import CognitiveModelTask, ModelRouter
 from memory.belief_service import InMemorySemanticBeliefService
 from memory.contracts import MemoryReconstructor, MemoryService, SemanticBeliefService
 from memory.models import (
@@ -255,6 +258,7 @@ from simulation.runner_models import (
     CognitionCounters,
     CognitionFailurePolicy,
     DetachedObjectiveProjection,
+    ExactReproducibilityMode,
     ExperimentalObservationSink,
     FinalizedTickReceipt,
     GoalEvaluationEvidence,
@@ -730,7 +734,19 @@ class RunnerDependencyFactories:
         self,
         settings: RunnerProviderSettings,
         credentials: ProviderCredentials,
+        *,
+        model_router: ModelRouter | None = None,
+        integrity_guard: object | None = None,
     ) -> AsyncCloseable:
+        if model_router is not None and self._provider_factory is not None:
+            _LOG.error(
+                "runner_provider_creation_failed reason=routed_custom_provider "
+                "reason_code=untracked_custom_provider"
+            )
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.UNTRACKED_CUSTOM_PROVIDER,
+                stage="model_routing_custom_provider",
+            )
         if self._provider_factory is not None:
             provider = self._provider_factory(settings, credentials)
         else:
@@ -741,9 +757,14 @@ class RunnerDependencyFactories:
                 monotonic=self._monotonic,
                 recording_store=self._recording_store,
                 on_replay_consumed=self._recording_usage_callback(),
+                model_router=model_router,
+                integrity_guard=integrity_guard,
             )
         from llm.factory import wrap_llm_concurrency
+        from llm.routing import RoutedSelectionProvider
 
+        if model_router is not None:
+            provider = RoutedSelectionProvider(provider, model_router)
         return wrap_llm_concurrency(  # type: ignore[return-value]
             provider, max_concurrency=self._llm_max_concurrency
         )
@@ -1166,6 +1187,7 @@ def _cognition_config_for(
     durable_records_active: bool = False,
     regional_migration_mode: str | None = None,
     multi_polity_migration_enabled: bool = False,
+    routed_tasks: frozenset[CognitiveModelTask] = frozenset(),
 ) -> CognitionLoopConfig:
     emotional_flag = capability_flags.short_term_emotional_state
     emotional_mode = (
@@ -1208,7 +1230,12 @@ def _cognition_config_for(
         if mind_flag
         else CognitionTheoryOfMindMode.PASSTHROUGH
     )
-    mind_policy = default_theory_of_mind_policy(allow_provider=False)
+    mind_policy = default_theory_of_mind_policy(
+        allow_provider=(
+            mind_mode is CognitionTheoryOfMindMode.ENABLED
+            and CognitiveModelTask.ROUTINE_SOCIAL in routed_tasks
+        )
+    )
     _LOG.debug(
         "cognition_config_theory_of_mind_mode flag=%s mode=%s policy_version=%s",
         mind_flag,
@@ -1317,6 +1344,7 @@ def _cognition_config_for(
             explain_high_at=spec.explain_high_at,
             teaching_response_weight=spec.teaching_response_weight,
             belief_prior=spec.belief_prior,
+            allow_provider=(CognitiveModelTask.ROUTINE_SOCIAL in routed_tasks),
         )
         teaching_policy_version = teaching_policy.version
     _LOG.debug(
@@ -1972,6 +2000,41 @@ def _cognition_config_for(
     )
 
 
+def _model_router_for(config: SimulationRunnerConfig) -> ModelRouter | None:
+    """Build the immutable resolver shared by transport and recorder."""
+    if config.model_routing is None:
+        return None
+    base_model = config.provider.model
+    if base_model is None:
+        raise RunnerConstructionError(
+            RunnerConstructionErrorCode.INVALID_CONFIG,
+            stage="model_routing_base_model",
+        )
+    return ModelRouter(base_model=base_model, spec=config.model_routing)
+
+
+def _replay_guard_for(config: SimulationRunnerConfig) -> ReplayIntegrityGuard | None:
+    """Open the pre-commit integrity guard only for required routed replay."""
+    if config.model_routing is None:
+        return None
+    if config.provider.recording_policy is not RecordingPolicy.REPLAY:
+        return None
+    if (
+        config.provider.exact_reproducibility
+        is not ExactReproducibilityMode.REQUIRED
+    ):
+        return None
+    return ReplayIntegrityGuard()
+
+
+def _routed_tasks_for(
+    config: SimulationRunnerConfig,
+) -> frozenset[CognitiveModelTask]:
+    if config.model_routing is None:
+        return frozenset()
+    return frozenset(task for task, _ in config.model_routing.models)
+
+
 def _default_provider(
     settings: RunnerProviderSettings,
     credentials: ProviderCredentials,
@@ -1980,16 +2043,19 @@ def _default_provider(
     monotonic: MonotonicClock | None,
     recording_store: RecordingStoreSettings | None = None,
     on_replay_consumed: object | None = None,
+    model_router: ModelRouter | None = None,
+    integrity_guard: object | None = None,
 ) -> AsyncCloseable:
     if settings.recording_policy is RecordingPolicy.DETERMINISTIC_FAKE:
         _LOG.info(
             "provider_deterministic_fake adapter_kind=%s recording_policy=%s "
-            "store_configured=%s",
+            "store_configured=%s routed=%s",
             settings.adapter_kind.value,
             settings.recording_policy.value,
             False,
+            model_router is not None,
         )
-        return DeterministicFakeLLMProvider()
+        return DeterministicFakeLLMProvider(model_router=model_router)
 
     if settings.recording_policy in _RECORDING_STORE_POLICIES:
         if recording_store is None:
@@ -2012,6 +2078,7 @@ def _default_provider(
             credentials,
             sleep=sleep,
             monotonic=monotonic,
+            model_router=model_router,
         )
         store = create_filesystem_recording_store(recording_store.root_dir)
         mode = RecordingMode(settings.recording_policy.value)
@@ -2044,6 +2111,12 @@ def _default_provider(
             ),
             model_name=settings.model or "unspecified",
             monotonic=monotonic,
+            defaults=ProviderDefaults(temperature=settings.temperature),
+            model_router=model_router,
+            require_exact_replay=(
+                settings.exact_reproducibility is ExactReproducibilityMode.REQUIRED
+            ),
+            integrity_guard=integrity_guard,
             on_replay_consumed=on_replay_consumed,  # type: ignore[arg-type]
         )
 
@@ -2075,7 +2148,12 @@ def _default_provider(
         settings.recording_policy.value,
         False,
     )
-    return create_llm_provider(factory_config, sleep=sleep, monotonic=monotonic)
+    return create_llm_provider(
+        factory_config,
+        sleep=sleep,
+        monotonic=monotonic,
+        model_router=model_router,
+    )
 
 
 def _inner_provider_for_recording(
@@ -2084,6 +2162,7 @@ def _inner_provider_for_recording(
     *,
     sleep: AsyncSleep | None,
     monotonic: MonotonicClock,
+    model_router: ModelRouter | None = None,
 ) -> AsyncCloseable:
     """Build the inner provider for record/cache/replay wraps."""
     if settings.recording_policy is RecordingPolicy.REPLAY:
@@ -2115,8 +2194,9 @@ def _inner_provider_for_recording(
             ),
             sleep=sleep,
             monotonic=monotonic,
+            model_router=model_router,
         )
-    return DeterministicFakeLLMProvider()
+    return DeterministicFakeLLMProvider(model_router=model_router)
 
 
 def _consolidation_selector_for(
@@ -2503,6 +2583,7 @@ class SimulationRunner:
         "_population_accumulator",
         "_provider",
         "_published_boundaries",
+        "_replay_integrity_guard",
         "_retired_owner_count",
         "_retirement_unsupported_count",
         "_routine_enabled",
@@ -2537,6 +2618,7 @@ class SimulationRunner:
         criteria: Sequence[object] = (),
         boundary_observer: object | None = None,
         bootstrap_snapshot: WorldSnapshot | None = None,
+        replay_integrity_guard: object | None = None,
     ) -> None:
         self._config = config
         self._cognitive_lod_resolver = (
@@ -2570,6 +2652,7 @@ class SimulationRunner:
         self._retired_owner_count = 0
         self._retirement_unsupported_count = 0
         self._provider = provider
+        self._replay_integrity_guard = replay_integrity_guard
         self._diagnostics = diagnostics
         self._durable = durable
         self._pending_finalizations = pending_finalizations
@@ -3052,7 +3135,14 @@ class SimulationRunner:
 
             stage = "provider"
             credentials = deps.resolve_credentials(config.provider)
-            provider = deps.create_provider(config.provider, credentials)
+            model_router = _model_router_for(config)
+            replay_guard = _replay_guard_for(config)
+            provider = deps.create_provider(
+                config.provider,
+                credentials,
+                model_router=model_router,
+                integrity_guard=replay_guard,
+            )
             created_closables.append(provider)
             _LOG.debug(
                 "runner_provider_created adapter_kind=%s recording_policy=%s",
@@ -3474,6 +3564,7 @@ class SimulationRunner:
                     multi_polity_migration_enabled=(
                         config.v3_capability_flags.multi_polity_migration
                     ),
+                    routed_tasks=_routed_tasks_for(config),
                 )
                 memory_retriever = _memory_retriever_for(
                     agent_spec.cognition.memory_mode,
@@ -3501,6 +3592,8 @@ class SimulationRunner:
                 cognitive_loop = build_cognitive_loop(
                     loop_config,
                     memory=memory_retriever,
+                    routed_task_provider=provider,
+                    routed_tasks=_routed_tasks_for(config),
                     regional_migration_cognition_mode=(
                         "disabled"
                         if config.regions_migration is None
@@ -3549,6 +3642,8 @@ class SimulationRunner:
                     cognition_trace_repository=cognition_trace_repository,
                     cognition_trace_spec=config.cognition_trace,
                     scientific_evidence=deps.scientific_evidence,
+                    replay_integrity_guard=replay_guard,
+                    routed_trace_enabled=config.model_routing is not None,
                 )
                 bundle = _AgentBundle(
                     runtime=runtime,
@@ -3646,6 +3741,7 @@ class SimulationRunner:
                 criteria=resolved_criteria,
                 boundary_observer=deps.boundary_observer,
                 bootstrap_snapshot=bootstrap_snapshot,
+                replay_integrity_guard=replay_guard,
             )
         except RunnerConstructionError:
             await _cleanup_created(created_closables, stage=stage)
@@ -3738,8 +3834,12 @@ class SimulationRunner:
                 run_id.value,
                 checkpoint.boundary_tick.value,
             )
+        replay_guard = _replay_guard_for(config)
         provider = deps.create_provider(
-            config.provider, deps.resolve_credentials(config.provider)
+            config.provider,
+            deps.resolve_credentials(config.provider),
+            model_router=_model_router_for(config),
+            integrity_guard=replay_guard,
         )
         resolved_criteria: tuple[object, ...] = ()
         if config.generational_run is not None:
@@ -3839,6 +3939,7 @@ class SimulationRunner:
                         drives=drives,
                         initial_goals=initial_goals,
                         mark_mid_run_admit=mid_run,
+                        replay_integrity_guard=replay_guard,
                     )
                 )
             run_config = SimulationRunConfig(
@@ -3873,6 +3974,7 @@ class SimulationRunner:
                 criteria=resolved_criteria,
                 boundary_observer=deps.boundary_observer,
                 bootstrap_snapshot=checkpoint.bootstrap_snapshot,
+                replay_integrity_guard=replay_guard,
             )
             if cultural_sink is not None:
                 runner.set_cultural_boundary_sink(cultural_sink)  # type: ignore[arg-type]
@@ -4306,10 +4408,8 @@ class SimulationRunner:
                     )
                     if attempt is not None:
                         attempt.routine_eligible += 1
-                reflection_kwargs = (
-                    {}
-                    if hierarchical is None
-                    else {"reflection_allowed": reflection_admitted}
+                reflection_allowed = (
+                    True if hierarchical is None else reflection_admitted
                 )
                 if routine_directive is not None and directive is not None:
                     prepared = await runtime.prepare_observation(
@@ -4317,27 +4417,27 @@ class SimulationRunner:
                         token=batch.token,
                         fidelity_directive=directive,
                         routine_directive=routine_directive,
-                        **reflection_kwargs,
+                        reflection_allowed=reflection_allowed,
                     )
                 elif routine_directive is not None:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
                         routine_directive=routine_directive,
-                        **reflection_kwargs,
+                        reflection_allowed=reflection_allowed,
                     )
                 elif directive is not None:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
                         fidelity_directive=directive,
-                        **reflection_kwargs,
+                        reflection_allowed=reflection_allowed,
                     )
                 else:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
-                        **reflection_kwargs,
+                        reflection_allowed=reflection_allowed,
                     )
                 if type(prepared) is not PreparedObservation:
                     _LOG.debug(
@@ -6483,6 +6583,7 @@ class SimulationRunner:
             ResilienceBoundaryFacts,
             ResilienceEvidenceError,
             ResilienceInfrastructureRow,
+            ResilienceOwnerKeys,
             ResilienceStockRow,
             count_normalized_rows,
             quantity_tenths,
@@ -6610,7 +6711,7 @@ class SimulationRunner:
 
             from agents.models import AgentId
 
-            owner_rows = []
+            owner_rows: list[ResilienceOwnerKeys] = []
             for body_row in body_rows:
                 if not body_row.living:
                     continue
@@ -6622,8 +6723,11 @@ class SimulationRunner:
                 if runtime.status is AgentRuntimeStatus.TERMINAL:
                     continue
                 owner_rows.append(
-                    runtime.export_resilience_owner_keys(
-                        body_id=body_row.body_id, living=True
+                    cast(
+                        ResilienceOwnerKeys,
+                        runtime.export_resilience_owner_keys(
+                            body_id=body_row.body_id, living=True
+                        ),
                     )
                 )
             owners = tuple(owner_rows)
@@ -6862,9 +6966,9 @@ class SimulationRunner:
             built_repos: list[InstitutionNetworkRepositoryRow] = []
             for repository in getattr(objective, "repositories", ()) or ():
                 repo_id = getattr(repository, "entity_id", None)
-                repo_token = (
-                    repo_id.value if hasattr(repo_id, "value") else str(repo_id)
-                )
+                repo_token = getattr(repo_id, "value", None)
+                if repo_token is None:
+                    repo_token = str(repo_id)
                 kind = getattr(getattr(repository, "kind", None), "value", "repository")
                 for member in getattr(repository, "members", ()) or ():
                     member_id = getattr(member, "entity_id", member)
@@ -6979,6 +7083,7 @@ class SimulationRunner:
 
         from simulation.organization_lineage_evidence import (
             OrganizationLineageBoundary,
+            OrganizationLineageCoverageRow,
             OrganizationLineageEvidenceError,
             finalize_organization_lineage_boundary,
             project_organization_lineage_declarations,
@@ -7012,7 +7117,7 @@ class SimulationRunner:
 
         registrations = self._engine.ordered_registrations
         runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
-        coverage_rows: list[object] = []
+        coverage_rows: list[OrganizationLineageCoverageRow] = []
         concept_rows: list[object] = []
         native_edges: list[object] = []
         claim_rows: list[object] = []
@@ -7122,7 +7227,7 @@ class SimulationRunner:
             boundary_tick=boundary_tick,
             revision=self._engine.revision.value,
             coverage=tuple(
-                sorted(coverage_rows, key=lambda row: row.owner_agent_id)  # type: ignore[attr-defined]
+                sorted(coverage_rows, key=lambda row: row.owner_agent_id)
             ),
             concepts=tuple(
                 sorted(
@@ -10085,6 +10190,7 @@ class SimulationRunner:
                 multi_polity_migration_enabled=(
                     self._config.v3_capability_flags.multi_polity_migration
                 ),
+                routed_tasks=_routed_tasks_for(self._config),
             )
             memory_retriever = _memory_retriever_for(
                 agent_spec.cognition.memory_mode,
@@ -10112,6 +10218,8 @@ class SimulationRunner:
             cognitive_loop = build_cognitive_loop(
                 loop_config,
                 memory=memory_retriever,
+                routed_task_provider=self._provider,
+                routed_tasks=_routed_tasks_for(self._config),
                 regional_migration_cognition_mode=(
                     "disabled"
                     if self._config.regions_migration is None
@@ -10158,6 +10266,8 @@ class SimulationRunner:
                 cognition_trace_repository=cognition_trace_repository,
                 cognition_trace_spec=self._config.cognition_trace,
                 scientific_evidence=deps.scientific_evidence,
+                replay_integrity_guard=self._replay_integrity_guard,
+                routed_trace_enabled=self._config.model_routing is not None,
             )
             if self._started and runtime.status is AgentRuntimeStatus.CREATED:
                 runtime.start()
@@ -10446,6 +10556,7 @@ def _construct_agent_bundle(
     drives: object,
     initial_goals: tuple[Goal, ...],
     mark_mid_run_admit: bool = False,
+    replay_integrity_guard: object | None = None,
 ) -> _AgentBundle:
     """Build one owner bundle from immutable configuration and factories."""
     owner = agent_spec.agent_id
@@ -10483,6 +10594,7 @@ def _construct_agent_bundle(
         multi_polity_migration_enabled=(
             config.v3_capability_flags.multi_polity_migration
         ),
+        routed_tasks=_routed_tasks_for(config),
     )
     memory_retriever = _memory_retriever_for(
         agent_spec.cognition.memory_mode,
@@ -10508,6 +10620,8 @@ def _construct_agent_bundle(
     cognitive_loop = build_cognitive_loop(
         loop_config,
         memory=memory_retriever,
+        routed_task_provider=provider,
+        routed_tasks=_routed_tasks_for(config),
         regional_migration_cognition_mode=(
             "disabled"
             if config.regions_migration is None
@@ -10554,6 +10668,8 @@ def _construct_agent_bundle(
         cognition_trace_repository=cognition_trace_repository,
         cognition_trace_spec=config.cognition_trace,
         scientific_evidence=deps.scientific_evidence,
+        replay_integrity_guard=replay_integrity_guard,
+        routed_trace_enabled=config.model_routing is not None,
     )
     if mark_mid_run_admit:
         mark_admit = getattr(cognitive_loop, "mark_developmental_mid_run_admit", None)

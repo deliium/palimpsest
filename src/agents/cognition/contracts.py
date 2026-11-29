@@ -928,6 +928,7 @@ class FutureImagination(Protocol):
         prospective_policy: object | None = None,
         llm_provider: object | None = None,
         budget_ledger: object | None = None,
+        critical_eligible: bool = False,
     ) -> PossibleFutures: ...
 
 

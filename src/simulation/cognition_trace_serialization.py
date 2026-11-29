@@ -21,8 +21,15 @@ from agents.cognition.trace import (
     CognitionTraceStageSummary,
 )
 from agents.models import AgentId
+from llm.routing import (
+    CognitiveModelTask,
+    ModelSelectionOutcome,
+    ModelSelectionPhase,
+    ModelSelectionReceipt,
+)
 from simulation.cognition_trace import (
     COGNITION_TRACE_SCHEMA_VERSION,
+    COGNITION_TRACE_SCHEMA_VERSION_V2,
     CognitionTraceInvocation,
     CognitionTraceStageRecord,
     build_cognition_trace_invocation,
@@ -43,7 +50,7 @@ __all__ = [
 ]
 
 ACCEPTED_COGNITION_TRACE_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
-    {COGNITION_TRACE_SCHEMA_VERSION}
+    {COGNITION_TRACE_SCHEMA_VERSION, COGNITION_TRACE_SCHEMA_VERSION_V2}
 )
 
 _INVOCATION_KEYS: Final[frozenset[str]] = frozenset(
@@ -57,6 +64,20 @@ _INVOCATION_KEYS: Final[frozenset[str]] = frozenset(
         "command_kind",
         "final_confidence",
         "content_hash",
+    }
+)
+_INVOCATION_KEYS_V2: Final[frozenset[str]] = _INVOCATION_KEYS | frozenset(
+    {"model_selections", "model_selections_truncated"}
+)
+_SELECTION_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "ordinal",
+        "phase",
+        "component",
+        "task",
+        "model_name",
+        "explicit_override",
+        "outcome",
     }
 )
 
@@ -117,7 +138,14 @@ def decode_cognition_trace_invocation(payload: bytes) -> CognitionTraceInvocatio
         raise CognitionTraceSerializationError("invalid_json", "$") from exc
     if not isinstance(data, dict):
         raise CognitionTraceSerializationError("invalid_object", "$")
-    _require_keys(data, _INVOCATION_KEYS, path="$")
+    schema_version = data.get("schema_version")
+    _require_keys(
+        data,
+        _INVOCATION_KEYS_V2
+        if schema_version == COGNITION_TRACE_SCHEMA_VERSION_V2
+        else _INVOCATION_KEYS,
+        path="$",
+    )
     schema_version = data["schema_version"]
     if not isinstance(schema_version, str):
         raise CognitionTraceSerializationError("invalid_string", "$.schema_version")
@@ -142,6 +170,23 @@ def decode_cognition_trace_invocation(payload: bytes) -> CognitionTraceInvocatio
                 "invalid_object", f"$.stages[{index}]"
             )
         summaries.append(_decode_stage_summary(item, path=f"$.stages[{index}]"))
+    selections: list[ModelSelectionReceipt] = []
+    truncated = False
+    if schema_version == COGNITION_TRACE_SCHEMA_VERSION_V2:
+        rows = data["model_selections"]
+        if not isinstance(rows, list):
+            raise CognitionTraceSerializationError(
+                "invalid_array", "$.model_selections"
+            )
+        for index, item in enumerate(rows):
+            selections.append(
+                _decode_model_selection(item, path=f"$.model_selections[{index}]")
+            )
+        truncated = data["model_selections_truncated"]
+        if not isinstance(truncated, bool):
+            raise CognitionTraceSerializationError(
+                "invalid_bool", "$.model_selections_truncated"
+            )
     try:
         run_id = RunId(_require_str(data, "run_id", path="$"))
         agent_id = AgentId(_require_str(data, "agent_id", path="$"))
@@ -170,6 +215,9 @@ def decode_cognition_trace_invocation(payload: bytes) -> CognitionTraceInvocatio
                 None if final_confidence is None else float(final_confidence)
             ),
             content_hash=stored_hash,
+            model_selections=tuple(selections),
+            model_selections_truncated=truncated,
+            schema_version=schema_version,
         )
     except CognitionTraceSerializationError:
         raise
@@ -190,7 +238,7 @@ def decode_cognition_trace_invocation(payload: bytes) -> CognitionTraceInvocatio
 
 
 def _encode_document(invocation: CognitionTraceInvocation) -> dict[str, Any]:
-    return {
+    document: dict[str, Any] = {
         "agent_id": invocation.agent_id.value,
         "command_kind": invocation.command_kind,
         "content_hash": invocation.content_hash,
@@ -201,6 +249,57 @@ def _encode_document(invocation: CognitionTraceInvocation) -> dict[str, Any]:
         "stages": [_encode_stage(stage) for stage in invocation.stages],
         "tick": invocation.tick,
     }
+    if invocation.schema_version == COGNITION_TRACE_SCHEMA_VERSION_V2:
+        document["model_selections"] = [
+            _encode_model_selection(row) for row in invocation.model_selections
+        ]
+        document["model_selections_truncated"] = (
+            invocation.model_selections_truncated
+        )
+    return document
+
+
+def _encode_model_selection(row: ModelSelectionReceipt) -> dict[str, Any]:
+    return {
+        "ordinal": row.ordinal,
+        "phase": row.phase.value,
+        "component": row.component,
+        "task": None if row.task is None else row.task.value,
+        "model_name": row.model_name,
+        "explicit_override": row.explicit_override,
+        "outcome": row.outcome.value,
+    }
+
+
+def _decode_model_selection(
+    data: object, *, path: str
+) -> ModelSelectionReceipt:
+    if not isinstance(data, dict):
+        raise CognitionTraceSerializationError("invalid_object", path)
+    _require_keys(data, _SELECTION_KEYS, path=path)
+    try:
+        phase = ModelSelectionPhase(_require_str(data, "phase", path=path))
+        outcome = ModelSelectionOutcome(_require_str(data, "outcome", path=path))
+        task_raw = data["task"]
+        if task_raw is None:
+            task = None
+        elif isinstance(task_raw, str):
+            task = CognitiveModelTask(task_raw)
+        else:
+            raise CognitionTraceSerializationError("invalid_string", f"{path}.task")
+        return ModelSelectionReceipt(
+            ordinal=_require_nonneg_int(data, "ordinal", path=path),
+            phase=phase,
+            component=_require_str(data, "component", path=path),
+            task=task,
+            model_name=_require_str(data, "model_name", path=path),
+            explicit_override=data["explicit_override"],
+            outcome=outcome,
+        )
+    except CognitionTraceSerializationError:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise CognitionTraceSerializationError("invalid_model", path) from exc
 
 
 def _encode_stage(stage: CognitionTraceStageRecord) -> dict[str, Any]:

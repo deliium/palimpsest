@@ -175,6 +175,63 @@ Default `cache_namespace = run_id`. Research forks and matrix cells do **not** a
 
 Metadata-only: mode, hit/miss, reason codes, digest prefixes, latency, counts. Never prompts, messages, schemas, validated dumps, absolute home paths, or `exc_info` on validation failures.
 
+## Cognitive-task model routing (V4-53)
+
+`runner-config-v68` is an opt-in wire-only outer envelope with mandatory
+`model_routing` and optional `cognitive_lod`, `event_driven_cognition`,
+`routine_policy`, and `hierarchical_scheduler` siblings. It wraps an accepted
+domain base untouched; the base still selects the physical replay and pending
+codecs. Default writes remain `runner-config-v4` / `runner-result-v2`.
+
+`llm.routing.ModelRoutingSpec` maps one to five closed tasks to opaque model
+IDs: `routine_social`, `planning`, `reflection`,
+`institutional_reasoning`, and `critical_decision`. Absent routing is inert.
+A partial profile applies only where the relevant native producer would
+already call the provider. Model IDs are never interpreted as provider, size,
+cost, or capability names.
+
+| Task | Component | Producer |
+| --- | --- | --- |
+| routine social | `theory_of_mind`, `teaching` | existing ToM/teaching selection |
+| planning | `prospective` | provider-assisted prospective ranking |
+| reflection | `reflection` | native reflection selector |
+| institutional reasoning | `institutional_memory_selection` | bounded institutional-memory selector |
+| critical decision | `critical_prospective` | severe fresh-target prospective ranking |
+
+The critical route replaces one already-eligible prospective call only when the
+owner has at least two unpruned transitions, body health at or below 25, and a
+newly visible prior-tick `attack` occurrence targeting the owner. It never adds
+a second call or a cooldown.
+
+Recording derives the current cache key from the same effective model and
+provider defaults as transport. Correlation lookups verify the stored request
+key before accepting a record; a mismatched correlation entry may fall through
+to the requested key, while a corrupt object under that key fails closed. In
+required exact replay, `llm.ReplayIntegrityGuard` marks a recorder failure and
+the runtime aborts the affected tick before any pending or objective commit.
+
+Sampled cognition traces use `cognition-trace-v2` with bounded
+`model_selections` rows (ordinal, phase, component, task, configured model,
+explicit-override flag, structured/error outcome) and
+`model_selections_truncated`. v1 bytes, keys, and hashes are unchanged.
+Selections are audit data only; rates, timings, and prices belong in
+`model-routing-report-v1`.
+
+```
+palimpsest-matrix model-routing --spec spec.json --output report.json
+```
+
+The JSON spec is `model-routing-experiment-v1` with exact keys
+`schema_version`, `runner_config`, `comparison_id`, `treatment_models`,
+`seeds`, and `prices`. The baseline maps every task to the configured base
+model; the treatment uses the supplied map. Record mode builds the configured
+OpenAI-compatible adapter from injected credentials and reserves the comparison
+ID exclusively; replay verifies one recorded hit per expected call without
+credentials or transport. Reports separate structural success, selector
+acceptance, fallback, verified replay coverage, rubric hits, optional
+successful-response cost and live latency (with p50/p95). Fake and replay never
+create new cost or latency measurements.
+
 ## Logging policy
 
 Logger: `llm.openai_compatible` / `llm.recording` (stdlib). Prompt loader may emit DEBUG reason codes only.

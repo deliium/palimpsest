@@ -16,6 +16,7 @@ from llm.recording.store import (
     LookupMode,
     RecordingStore,
 )
+from llm.routing import ModelRouter
 
 _LOG: Final[logging.Logger] = logging.getLogger("llm.recording")
 _DIGEST_PREFIX: Final[int] = 12
@@ -45,6 +46,9 @@ def wrap_recording_provider(
     model_name: str,
     monotonic: MonotonicClock,
     defaults: ProviderDefaults | None = None,
+    model_router: ModelRouter | None = None,
+    require_exact_replay: bool = False,
+    integrity_guard: object | None = None,
     on_replay_consumed: Callable[[ReplayConsumption], None] | None = None,
 ) -> RecordingLLMProvider:
     """Wrap ``inner`` with a recording decorator using explicit composition args."""
@@ -72,5 +76,8 @@ def wrap_recording_provider(
         model_name=model_name,
         monotonic=monotonic,
         defaults=defaults,
+        model_router=model_router,
+        require_exact_replay=require_exact_replay,
+        integrity_guard=integrity_guard,
         on_replay_consumed=on_replay_consumed,
     )

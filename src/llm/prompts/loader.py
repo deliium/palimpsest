@@ -55,6 +55,7 @@ _REGISTERED_PROMPTS: Final[frozenset[tuple[str, str]]] = frozenset(
         ("competence", "v1"),
         ("counterfactual", "v1"),
         ("experiment_hypothesis", "v1"),
+        ("institutional_memory_selection", "v1"),
         ("offline_consolidation", "v1"),
         ("production", "v1"),
         ("prospective", "v1"),

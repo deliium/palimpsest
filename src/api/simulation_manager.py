@@ -49,6 +49,7 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V65,
     RUNNER_SCHEMA_VERSION_V66,
     RUNNER_SCHEMA_VERSION_V67,
+    RUNNER_SCHEMA_VERSION_V68,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
 )
 from simulation.runner_serialization import decode_runner_config
@@ -65,6 +66,7 @@ _STATEFUL_WIRE_VERSIONS = frozenset(
         RUNNER_SCHEMA_VERSION_V65,
         RUNNER_SCHEMA_VERSION_V66,
         RUNNER_SCHEMA_VERSION_V67,
+        RUNNER_SCHEMA_VERSION_V68,
     }
 )
 

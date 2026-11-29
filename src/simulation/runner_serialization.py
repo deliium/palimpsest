@@ -28,6 +28,11 @@ from agents.cognition.fidelity import CognitiveFidelityLevel
 from agents.models import AgentId, DriveKind, Goal
 from llm.factory import ProviderAdapterKind
 from llm.models import StructuredOutputMode
+from llm.routing import (
+    MODEL_ROUTING_POLICY_VERSION,
+    CognitiveModelTask,
+    ModelRoutingSpec,
+)
 from simulation.cognitive_lod import (
     MAX_COGNITIVE_LOD_OVERRIDES,
     MAX_COGNITIVE_LOD_SCHEDULE_SEGMENTS,
@@ -173,6 +178,7 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V65,
     RUNNER_SCHEMA_VERSION_V66,
     RUNNER_SCHEMA_VERSION_V67,
+    RUNNER_SCHEMA_VERSION_V68,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
@@ -10020,6 +10026,47 @@ def _decode_hierarchical_scheduler(data: object) -> HierarchicalSchedulerSpec:
         raise RunnerSerializationError("invalid_model", path) from exc
 
 
+def _encode_model_routing(spec: ModelRoutingSpec) -> dict[str, object]:
+    return {
+        "policy_version": spec.policy_version,
+        "models": {
+            task.value: model for task, model in spec.models
+        },
+    }
+
+
+def _decode_model_routing(data: object) -> ModelRoutingSpec:
+    path = "$.model_routing"
+    if not isinstance(data, dict):
+        raise RunnerSerializationError("invalid_object", path)
+    _require_keys(data, {"policy_version", "models"}, path=path)
+    policy_version = _str_field(data, "policy_version", path=path)
+    if policy_version != MODEL_ROUTING_POLICY_VERSION:
+        raise RunnerSerializationError("invalid_model", f"{path}.policy_version")
+    raw_models = data["models"]
+    if not isinstance(raw_models, dict) or not raw_models:
+        raise RunnerSerializationError("invalid_object", f"{path}.models")
+    entries: list[tuple[CognitiveModelTask, str]] = []
+    for raw_task, raw_model in raw_models.items():
+        if not isinstance(raw_task, str):
+            raise RunnerSerializationError("invalid_string", f"{path}.models")
+        try:
+            task = CognitiveModelTask(raw_task)
+        except ValueError as exc:
+            raise RunnerSerializationError(
+                "invalid_model", f"{path}.models.{raw_task}"
+            ) from exc
+        if not isinstance(raw_model, str):
+            raise RunnerSerializationError(
+                "invalid_string", f"{path}.models.{raw_task}"
+            )
+        entries.append((task, raw_model))
+    try:
+        return ModelRoutingSpec(models=tuple(entries))
+    except (TypeError, ValueError) as exc:
+        raise RunnerSerializationError("invalid_model", f"{path}.models") from exc
+
+
 def _decode_event_driven(data: object) -> EventDrivenCognitionSpec:
     path = "$.event_driven_cognition"
     if not isinstance(data, dict):
@@ -10056,6 +10103,7 @@ def encode_runner_config(config: SimulationRunnerConfig) -> bytes:
         and config.event_driven_cognition is None
         and config.routine_policy is None
         and config.hierarchical_scheduler is None
+        and config.model_routing is None
     ):
         return _canonical_dumps(base_document)
     envelope: dict[str, object] = {
@@ -10079,6 +10127,8 @@ def encode_runner_config(config: SimulationRunnerConfig) -> bytes:
         envelope["hierarchical_scheduler"] = _encode_hierarchical_scheduler(
             config.hierarchical_scheduler
         )
+    if config.model_routing is not None:
+        envelope["model_routing"] = _encode_model_routing(config.model_routing)
     return _canonical_dumps(envelope)
 
 
@@ -10255,9 +10305,20 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
         RUNNER_SCHEMA_VERSION_V65,
         RUNNER_SCHEMA_VERSION_V66,
         RUNNER_SCHEMA_VERSION_V67,
+        RUNNER_SCHEMA_VERSION_V68,
     }:
         keys = {"schema_version", "base_config"}
-        if schema_version == RUNNER_SCHEMA_VERSION_V67:
+        if schema_version == RUNNER_SCHEMA_VERSION_V68:
+            keys.add("model_routing")
+            for optional in (
+                "cognitive_lod",
+                "event_driven_cognition",
+                "routine_policy",
+                "hierarchical_scheduler",
+            ):
+                if optional in data:
+                    keys.add(optional)
+        elif schema_version == RUNNER_SCHEMA_VERSION_V67:
             keys.update(
                 {
                     "event_driven_cognition",
@@ -10294,6 +10355,7 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
             RUNNER_SCHEMA_VERSION_V65,
             RUNNER_SCHEMA_VERSION_V66,
             RUNNER_SCHEMA_VERSION_V67,
+            RUNNER_SCHEMA_VERSION_V68,
         }:
             raise RunnerSerializationError(
                 "nested_wire_envelope", "$.base_config.schema_version"
@@ -10322,6 +10384,11 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
             if "hierarchical_scheduler" in data
             else None
         )
+        model_routing = (
+            _decode_model_routing(data["model_routing"])
+            if "model_routing" in data
+            else None
+        )
         try:
             base_payload = _canonical_dumps(base_data)
         except (ValueError, RecursionError) as exc:
@@ -10340,8 +10407,14 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
                 event_driven_cognition=scheduler,
                 routine_policy=routine,
                 hierarchical_scheduler=hierarchical,
+                model_routing=model_routing,
             )
         except ValueError as exc:
+            if model_routing is not None:
+                raise RunnerSerializationError(
+                    "invalid_model_routing",
+                    "$.model_routing",
+                ) from exc
             if hierarchical is not None:
                 raise RunnerSerializationError(
                     "invalid_hierarchical_scheduler",
@@ -13361,10 +13434,12 @@ def scheduler_schedule_fingerprint(config: SimulationRunnerConfig) -> str:
 
 
 def provider_fingerprint(config: SimulationRunnerConfig) -> str:
-    document = {
+    document: dict[str, object] = {
         "provider": _encode_provider(config.provider),
         "settings_version": PROVIDER_SETTINGS_VERSION,
     }
+    if config.model_routing is not None:
+        document["model_routing"] = _encode_model_routing(config.model_routing)
     return _sha256_hex(_canonical_dumps(document))
 
 

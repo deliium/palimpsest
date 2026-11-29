@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Final
@@ -1761,6 +1762,84 @@ def _add_generational_matrix_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cultural-end-boundary", type=int, default=None)
 
 
+def _cmd_model_routing(args: argparse.Namespace) -> int:
+    from experiments.model_routing_experiment import (
+        load_model_routing_experiment,
+        publish_report,
+        run_model_routing_experiment,
+    )
+    from research_runner.model_routing_composition import (
+        build_model_routing_provider_factory,
+        reserve_comparison,
+        run_experiment_sync,
+    )
+    from simulation.runner import ProviderCredentials
+    from simulation.runner_models import RecordingPolicy
+    from simulation.runner_serialization import decode_runner_config
+
+    path = Path(args.spec)
+    payload = path.read_bytes()
+    try:
+        spec = load_model_routing_experiment(payload)
+        config = decode_runner_config(spec.runner_config_payload)
+        recording_root = (
+            None if args.recording_root is None else Path(args.recording_root)
+        )
+        credentials = None
+        if config.provider.recording_policy is RecordingPolicy.RECORD:
+            from infrastructure.settings import load_settings
+
+            settings = load_settings(env_file=False)
+            credentials = ProviderCredentials(
+                api_key=(
+                    None
+                    if settings.llm_api_key is None
+                    else settings.llm_api_key.get_secret_value()
+                ),
+                base_url=(
+                    None
+                    if settings.llm_base_url is None
+                    else settings.llm_base_url.get_secret_value()
+                ),
+            )
+        factory = build_model_routing_provider_factory(
+            config,
+            recording_root=recording_root,
+            comparison_id=spec.comparison_id,
+            credentials=credentials,
+        )
+        if config.provider.recording_policy is RecordingPolicy.RECORD:
+            if recording_root is None:
+                raise ValueError("recording_root_required")
+            reserve_comparison(recording_root, spec.comparison_id)
+        report = run_experiment_sync(
+            run_model_routing_experiment(
+                spec,
+                base_model=config.provider.model or "unspecified",
+                provider_factory=factory,
+                clock=time.monotonic,
+            )
+        )
+        publish_report(Path(args.output), report)
+    except (OSError, ValueError) as exc:
+        _LOG.error(
+            "model_routing_experiment_failed",
+            extra={"experiment": {"reason_code": type(exc).__name__}},
+        )
+        return 2
+    _LOG.info(
+        "model_routing_experiment_complete",
+        extra={
+            "experiment": {
+                "comparison_id": spec.comparison_id,
+                "complete": report.complete,
+                "row_count": len(report.rows),
+            }
+        },
+    )
+    return 0 if report.complete else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="palimpsest-matrix",
@@ -1972,6 +2051,14 @@ def build_parser() -> argparse.ArgumentParser:
     verify_p.add_argument("--full", action="store_true")
     verify_p.add_argument("--sample", type=int, default=3)
     verify_p.set_defaults(func=_cmd_history_verify)
+    routing_p = sub.add_parser(
+        "model-routing",
+        help="Run a paired one-model versus task-routed selector benchmark",
+    )
+    routing_p.add_argument("--spec", required=True)
+    routing_p.add_argument("--output", required=True)
+    routing_p.add_argument("--recording-root", default=None)
+    routing_p.set_defaults(func=_cmd_model_routing)
     add_path_dependence_parser(sub)
     add_civilization_benchmark_parser(sub)
 

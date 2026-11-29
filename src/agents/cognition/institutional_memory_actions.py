@@ -37,10 +37,12 @@ from world.artifacts import ArtifactContent
 from world.communications import CommunicationRelation
 
 __all__ = [
+    "InstitutionalMemoryCandidate",
     "InstitutionalMemoryConsultation",
     "complete_institutional_memory_use",
     "consult_institutional_memory",
     "fill_institutional_inscription",
+    "institutional_memory_candidates",
     "institutional_memory_communicate_utterance",
     "select_institutional_memory_use",
 ]
@@ -74,6 +76,99 @@ def _active_entries(
         for entry in ledger.entries
         if entry.active and not entry.ignored and entry.channel_id is not None
     )
+
+
+@dataclass(frozen=True, slots=True)
+class InstitutionalMemoryCandidate:
+    """One bounded local selection candidate with per-call ordinal identity."""
+
+    candidate_id: str
+    entry_id: str
+    channel_id: str
+    binding_kind: str
+    selection_kind: InstitutionalMemorySelectionKind
+    acquisition_age_ticks: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidate_id, str) or not self.candidate_id:
+            raise ValueError("candidate_id must be a non-blank string")
+        if not isinstance(self.entry_id, str) or not self.entry_id:
+            raise ValueError("entry_id must be a non-blank string")
+        if not isinstance(self.channel_id, str) or not self.channel_id:
+            raise ValueError("channel_id must be a non-blank string")
+        if not isinstance(self.binding_kind, str) or not self.binding_kind:
+            raise ValueError("binding_kind must be a non-blank string")
+        if not isinstance(self.selection_kind, InstitutionalMemorySelectionKind):
+            raise TypeError("selection_kind must be InstitutionalMemorySelectionKind")
+        if (
+            isinstance(self.acquisition_age_ticks, bool)
+            or not isinstance(self.acquisition_age_ticks, int)
+            or self.acquisition_age_ticks < 0
+        ):
+            raise ValueError("acquisition_age_ticks must be a non-negative int")
+
+
+_MAX_SELECTION_CANDIDATES = 8
+
+
+def _selection_kind_for(
+    command: object, *, teaching_enabled: bool
+) -> InstitutionalMemorySelectionKind | None:
+    if _is_communication(command):
+        return (
+            InstitutionalMemorySelectionKind.TEACH
+            if teaching_enabled
+            else InstitutionalMemorySelectionKind.TRANSMIT
+        )
+    if type(command) is Inscribe and not command.content.marks:
+        return InstitutionalMemorySelectionKind.RECORD
+    return None
+
+
+def institutional_memory_candidates(
+    ledger: InstitutionalMemoryLedger,
+    *,
+    owner_id: AgentId,
+    command: object,
+    teaching_enabled: bool,
+    tick: int,
+) -> tuple[InstitutionalMemoryCandidate, ...]:
+    """Return at most eight ordered local candidates for an eligible command."""
+    if type(ledger) is not InstitutionalMemoryLedger:
+        raise TypeError("ledger must be InstitutionalMemoryLedger")
+    if ledger.owner_id != owner_id:
+        raise ValueError("ledger owner_id mismatch")
+    if type(teaching_enabled) is not bool:
+        raise ValueError("teaching_enabled: invalid_type")
+    if isinstance(tick, bool) or not isinstance(tick, int) or tick < 0:
+        raise ValueError("tick: invalid_type")
+    selection_kind = _selection_kind_for(command, teaching_enabled=teaching_enabled)
+    if selection_kind is None:
+        return ()
+    channels = {channel.channel_id: channel for channel in ledger.channels}
+    ordered = sorted(
+        _active_entries(ledger),
+        key=lambda entry: (entry.acquisition_tick, entry.entry_id),
+        reverse=True,
+    )
+    candidates: list[InstitutionalMemoryCandidate] = []
+    for entry in ordered:
+        channel = channels.get(entry.channel_id or "")
+        if channel is None or entry.channel_id is None:
+            continue
+        candidates.append(
+            InstitutionalMemoryCandidate(
+                candidate_id=str(len(candidates)),
+                entry_id=entry.entry_id,
+                channel_id=entry.channel_id,
+                binding_kind=channel.binding_kind.value,
+                selection_kind=selection_kind,
+                acquisition_age_ticks=max(0, tick - entry.acquisition_tick),
+            )
+        )
+        if len(candidates) >= _MAX_SELECTION_CANDIDATES:
+            break
+    return tuple(candidates)
 
 
 def _newest(
@@ -151,42 +246,41 @@ def select_institutional_memory_use(
     command: object,
     teaching_enabled: bool,
     tick: int,
+    preferred_entry_id: str | None = None,
 ) -> InstitutionalMemorySelection | None:
     """Choose at most one voluntary local use for an already selected command."""
-    if type(ledger) is not InstitutionalMemoryLedger:
-        raise TypeError("ledger must be InstitutionalMemoryLedger")
-    if ledger.owner_id != owner_id:
-        raise ValueError("ledger owner_id mismatch")
-    if type(teaching_enabled) is not bool:
-        raise ValueError("teaching_enabled: invalid_type")
-    if _is_communication(command):
-        entry = _newest(ledger)
-        if entry is None:
-            return None
-        kind = (
-            InstitutionalMemorySelectionKind.TEACH
-            if teaching_enabled
-            else InstitutionalMemorySelectionKind.TRANSMIT
+    if preferred_entry_id is not None and (
+        not isinstance(preferred_entry_id, str) or not preferred_entry_id
+    ):
+        raise ValueError("preferred_entry_id: invalid_type")
+    candidates = institutional_memory_candidates(
+        ledger,
+        owner_id=owner_id,
+        command=command,
+        teaching_enabled=teaching_enabled,
+        tick=tick,
+    )
+    if not candidates:
+        return None
+    chosen = None
+    if preferred_entry_id is not None:
+        chosen = next(
+            (
+                candidate
+                for candidate in candidates
+                if candidate.entry_id == preferred_entry_id
+            ),
+            None,
         )
-        return InstitutionalMemorySelection(
-            owner_id=owner_id,
-            entry_id=entry.entry_id,
-            channel_id=entry.channel_id,
-            tick=tick,
-            kind=kind,
-        )
-    if type(command) is Inscribe and not command.content.marks:
-        entry = _newest(ledger)
-        if entry is None:
-            return None
-        return InstitutionalMemorySelection(
-            owner_id=owner_id,
-            entry_id=entry.entry_id,
-            channel_id=entry.channel_id,
-            tick=tick,
-            kind=InstitutionalMemorySelectionKind.RECORD,
-        )
-    return None
+    if chosen is None:
+        chosen = candidates[0]
+    return InstitutionalMemorySelection(
+        owner_id=owner_id,
+        entry_id=chosen.entry_id,
+        channel_id=chosen.channel_id,
+        tick=tick,
+        kind=chosen.selection_kind,
+    )
 
 
 def _entry_frame(

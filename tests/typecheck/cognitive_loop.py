@@ -190,6 +190,7 @@ class ScriptedFutureImagination:
         prospective_policy: object | None = None,
         llm_provider: object | None = None,
         budget_ledger: object | None = None,
+        critical_eligible: bool = False,
     ) -> PossibleFutures:
         _ = (
             situation,
@@ -201,6 +202,7 @@ class ScriptedFutureImagination:
             prospective_policy,
             llm_provider,
             budget_ledger,
+            critical_eligible,
         )
         return PossibleFutures(
             owner_id=loop_input.agent_id,

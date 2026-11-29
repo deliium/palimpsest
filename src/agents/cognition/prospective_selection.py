@@ -77,6 +77,7 @@ async def rank_prospective_transitions(
     provider: object | None,
     tick: int,
     output_tokens: int,
+    critical: bool = False,
 ) -> ProspectiveSelectionResult:
     """Rank existing transition ids. Failures keep the deterministic order."""
     if type(rollout) is not ProspectiveRollout:
@@ -107,6 +108,7 @@ async def rank_prospective_transitions(
             tick=tick,
             candidates=candidates,
             output_tokens=output_tokens,
+            critical=critical,
         )
         accepted = _accepted_selection(candidates, selected)
     except Exception as exc:
@@ -148,8 +150,10 @@ async def _generate(
     tick: int,
     candidates: tuple[str, ...],
     output_tokens: int,
+    critical: bool = False,
 ) -> tuple[str, ...]:
     _ = policy
+    component = "critical_prospective" if critical else "prospective"
     rendered = render_prompt(
         _PROMPT,
         _PROMPT_VERSION,
@@ -176,7 +180,7 @@ async def _generate(
                 agent_id=rollout.owner_id.value,
                 tick=tick,
                 llm_request_id=f"prospective-{tick}-{rollout.owner_id.value}",
-                component="prospective",
+                component=component,
             ),
             prompt=rendered.reference,
             options=LLMRequestOptions(max_output_tokens=output_tokens),
