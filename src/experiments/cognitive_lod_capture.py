@@ -157,14 +157,23 @@ class _CognitiveLodCollector:
         ranges: list[tuple[int, int]] = []
         previous_rows: dict[str, str] | None = None
         previous_tick: int | None = None
+        gap_boundaries = 0
         for frame in self._frames:
-            if previous_tick is None or frame.observation_tick != previous_tick + 1:
+            adjacent = (
+                previous_tick is not None
+                and frame.observation_tick == previous_tick + 1
+            )
+            if previous_tick is None or not adjacent:
+                if previous_tick is not None:
+                    gap_boundaries += 1
                 ranges.append((frame.observation_tick, frame.observation_tick + 1))
             else:
                 ranges[-1] = (ranges[-1][0], frame.observation_tick + 1)
             previous_tick = frame.observation_tick
             current_rows = {row.agent_id.value: row.level.value for row in frame.owners}
-            if previous_rows is not None:
+            # Observed transitions require the same owner in adjacent captured
+            # ticks; a captured evidence gap is never bridged.
+            if adjacent and previous_rows is not None:
                 for owner, level in current_rows.items():
                     before = previous_rows.get(owner)
                     if before is not None and before != level:
@@ -176,6 +185,12 @@ class _CognitiveLodCollector:
                 if row.expanded_pass_due:
                     due_counts[level] = due_counts.get(level, 0) + 1
             previous_rows = current_rows
+        if gap_boundaries:
+            _LOG.debug(
+                "cognitive_lod_captured_gap_boundaries run_id=%s count=%s",
+                result.run_id.value,
+                gap_boundaries,
+            )
         covered = tuple(ranges) == ((0, coverage.committed_through_boundary),)
         complete = (
             bool(self._frames)

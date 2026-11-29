@@ -7,13 +7,17 @@ from dataclasses import replace
 import pytest
 
 from agents.cognition.fidelity import CognitiveFidelityLevel
+from simulation.branch_service import rematerialize_snapshot
+from simulation.clock import Tick
 from simulation.cognitive_lod import (
     CognitiveLodSpec,
     CognitiveLodTransition,
 )
+from simulation.engine import WorldEngine
 from simulation.models import RunId
-from simulation.runner import SimulationRunner
-from simulation.runner_models import RunnerStopPolicy
+from simulation.persistence import SnapshotId
+from simulation.runner import RunnerDependencyFactories, SimulationRunner
+from simulation.runner_models import RunnerAttemptStatus, RunnerStopPolicy
 from simulation.runner_serialization import (
     build_runner_result_document,
     decode_runner_config,
@@ -115,6 +119,95 @@ async def test_wrapped_config_round_trips_through_runner_codec() -> None:
         await runner.run_tick()
     finally:
         await runner.aclose()
+
+
+@pytest.mark.asyncio
+async def test_held_ticks_keep_stored_theory_of_mind_and_audit_extent() -> None:
+    base = _config()
+    config = replace(
+        base,
+        stop_policy=RunnerStopPolicy(max_ticks=4),
+        capability_flags=replace(
+            base.capability_flags, advanced_social_inference=True
+        ),
+        cognitive_lod=_mixed_spec(),
+    )
+    runner = await SimulationRunner.from_config(
+        config, run_id=RunId("run-lod-tom")
+    )
+    try:
+        runtime = runner._runtimes[0]
+        await runner.run_tick()  # tick 0 HIGH
+        stored = runtime._theory_of_mind
+        audits = len(runtime._mind_audits)
+        assert stored is not None
+        assert audits == 1
+
+        await runner.run_tick()  # tick 1 LOW: ToM held
+        assert runtime._theory_of_mind is stored
+        assert len(runtime._mind_audits) == audits
+
+        await runner.run_tick()  # tick 2 MEDIUM due: ToM updated, epistemic held
+        assert runtime._theory_of_mind is not stored
+        assert len(runtime._mind_audits) == audits + 1
+        assert runtime._theory_of_mind.attributions == ()
+
+        await runner.run_tick()  # tick 3 HIGH: epistemic refresh resumes
+        assert len(runtime._mind_audits) == audits + 2
+        assert runtime._theory_of_mind.attributions
+    finally:
+        await runner.aclose()
+
+
+@pytest.mark.asyncio
+async def test_same_config_fork_continues_at_absolute_tick_level() -> None:
+    config = replace(
+        _config(),
+        stop_policy=RunnerStopPolicy(max_ticks=4),
+        cognitive_lod=_mixed_spec(),
+    )
+    parent = await SimulationRunner.from_config(
+        config,
+        run_id=RunId("run-lod-fork-parent"),
+        factories=RunnerDependencyFactories(),
+    )
+    try:
+        await parent.initialize_finalized_boundary()
+        await parent.run_tick()  # tick 0 HIGH
+        await parent.run_tick()  # tick 1 LOW
+        checkpoint = await parent.capture_fork_checkpoint()
+    finally:
+        await parent.aclose()
+
+    child_run = RunId("run-lod-fork-child")
+    engine = WorldEngine.restore_from_snapshot(
+        rematerialize_snapshot(
+            checkpoint.snapshot,
+            child_run_id=child_run,
+            snapshot_id=SnapshotId(f"child-{child_run.value}"),
+            predecessor_commit_hash=None,
+            next_tick=Tick(2),
+        )
+    )
+    child = await SimulationRunner.from_fork_checkpoint(
+        config,
+        run_id=child_run,
+        checkpoint=checkpoint,
+        restored_engine=engine,
+        factories=RunnerDependencyFactories(),
+    )
+    try:
+        assert child._cognitive_lod_resolver is not None
+        directive = child._cognitive_lod_resolver.directive_for(
+            child._runtimes[0].agent_id, 2
+        )
+        assert directive.level is CognitiveFidelityLevel.MEDIUM
+        assert directive.expanded_pass_due is True
+        receipt = await child.run_tick()
+        assert receipt.status is RunnerAttemptStatus.FINALIZED
+        assert child.engine.tick.value == 3
+    finally:
+        await child.aclose()
 
 
 @pytest.mark.asyncio

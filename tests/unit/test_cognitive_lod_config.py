@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,31 @@ from agents.cognition.fidelity import (
     fidelity_cadence,
 )
 from agents.models import AgentId
+from api.observer_replay_context import (
+    ObserverReplayContextError,
+    PersistenceObserverReplayContextSource,
+)
+from experiments.matrix_factors import matrix_reference_fixture_base
+from experiments.matrix_models import (
+    EXPERIMENT_MATRIX_SCHEMA_VERSION,
+    ExperimentMatrixSpec,
+    GroupRole,
+    MatrixEmbeddedBase,
+    MatrixExecutionPolicy,
+    MatrixFactor,
+    MatrixFactorId,
+    MatrixFactorLevel,
+)
+from experiments.matrix_serialization import (
+    decode_matrix_spec,
+    encode_matrix_spec,
+)
+from experiments.models import ExperimentSeedMatrix
+from experiments.path_dependence_scenario import historical_contingency_scenario
+from experiments.path_dependence_serialization import (
+    decode_path_dependence_spec,
+    encode_path_dependence_spec,
+)
 from simulation.branch_service import write_child_run_control_record
 from simulation.cognitive_lod import (
     MAX_COGNITIVE_LOD_OVERRIDES,
@@ -405,3 +431,68 @@ def test_child_run_control_uses_wire_version_and_posted_bytes() -> None:
     assert decode_runner_config(record.config_payload).cognitive_lod == (
         wrapped.cognitive_lod
     )
+
+
+def test_matrix_codec_preserves_lod_on_an_embedded_base() -> None:
+    base = _wrapped(matrix_reference_fixture_base(max_ticks=4))
+    spec = ExperimentMatrixSpec(
+        matrix_id="matrix-lod",
+        schema_version=EXPERIMENT_MATRIX_SCHEMA_VERSION,
+        base=MatrixEmbeddedBase(runner_config=base),
+        factors=(
+            MatrixFactor(
+                factor_id=MatrixFactorId.MEMORY_TYPE,
+                levels=(
+                    MatrixFactorLevel(
+                        level_id="reference",
+                        label_code="ref",
+                        group_role=GroupRole.CONTROL,
+                    ),
+                ),
+            ),
+        ),
+        seed_matrix=ExperimentSeedMatrix(seeds=(11,)),
+        execution=MatrixExecutionPolicy(max_concurrency=1),
+    )
+    decoded = decode_matrix_spec(encode_matrix_spec(spec))
+    assert type(decoded.base) is MatrixEmbeddedBase
+    assert decoded.base.runner_config.cognitive_lod == base.cognitive_lod
+    assert decoded.base.runner_config.wire_schema_version == RUNNER_SCHEMA_VERSION_V64
+
+
+def test_path_dependence_codec_preserves_lod_on_its_base() -> None:
+    spec = historical_contingency_scenario(profile="smoke")
+    wrapped = replace(spec, base=_wrapped(spec.base))
+    decoded = decode_path_dependence_spec(encode_path_dependence_spec(wrapped))
+    assert decoded.base.cognitive_lod == wrapped.base.cognitive_lod
+    assert decoded.base.wire_schema_version == RUNNER_SCHEMA_VERSION_V64
+
+
+@pytest.mark.asyncio
+async def test_observer_replay_context_matches_wire_schema_version() -> None:
+    wrapped = _wrapped(_v55_config())
+    payload = encode_runner_config(wrapped)
+    fingerprint = runner_config_fingerprint(wrapped)
+
+    class _RunControl:
+        def __init__(self, schema_version: str) -> None:
+            self._record = SimpleNamespace(
+                config_payload=payload,
+                config_fingerprint=fingerprint,
+                config_schema_version=schema_version,
+            )
+
+        async def get(self, run_id: object) -> object:
+            return self._record
+
+    source = PersistenceObserverReplayContextSource(  # type: ignore[arg-type]
+        _RunControl(RUNNER_SCHEMA_VERSION_V64)
+    )
+    context = await source.read_context("child-lod")
+    assert context is not None
+
+    mismatched = PersistenceObserverReplayContextSource(  # type: ignore[arg-type]
+        _RunControl(wrapped.schema_version)
+    )
+    with pytest.raises(ObserverReplayContextError):
+        await mismatched.read_context("child-lod")

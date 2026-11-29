@@ -65,20 +65,6 @@ Detailed architecture guidelines live in `.ai-factory/ARCHITECTURE.md`.
 - **Reproducibility:** Explicit simulation seeds; no global RNG or wall-clock domain defaults; LLM retries use injected sleep/monotonic clocks; exact external LLM reconstructive recall needs recorded outputs or stubs
 - **Testing:** Unit/architecture by default; integration and Compose are opt-in markers; LLM tests are network-free with deterministic fakes
 
-Cognitive level of detail (V4-49) adds opt-in immutable fidelity schedules on
-the wire-only `runner-config-v64` envelope around an exact accepted base
-config. Closed `high`/`medium`/`low` levels cap recall sources (including
-destination lanes), force deterministic reconstruction below HIGH, suppress
-provider-assisted selectors, reduce prospective branches/depth/horizon, hold
-ToM and epistemic state, skip or downgrade reflection, and disable
-retrospective counterfactuals without changing owner identity, stores, ordinary
-observation, admission, or finalization. Optional detached
-`cognitive-lod-report-v1` evidence records applied levels only for completely
-finalized ticks with explicit ranges and coverage limits. No command, event,
-replay/codec pair, result schema, observer semantic, metric family, API route,
-or migration is added; pins remain 45 commands, 73 observer semantic types, 275
-metric families, Alembic `0017`, `/v1`, and `observer-protocol-v1`.
-
 Generational historical narratives (V3-28) extend the owner-scoped narrative ledger under the gated `cultural-narratives.v2` policy. Witness, retelling, opaque record, transition, source-loss, and descriptive-theme provenance stay owner-scoped; no truth field exists. `runner-config-v48` is emitted only when the optional `generational_narratives` run-level spec is present and requires exact cultural provenance, population lifecycle, `generational_population`, and a deterministic narrative mode. Detached analysis adds three families (112 → 115): `generational_narrative_continuity@1`, `narrative_source_loss@1`, and `narrative_historical_alignment@1`. Experiment BE (`generational_narratives@1`) is off-gate. Commands stay 43, observer semantic types 73, replay `EVENT_SCHEMA_REPLAY_V22`, codec `v20`, Alembic `0017`.
 
 Institution emergence (V3-29) adds an opt-in per-agent `institution_concept_mode` (`runner-config-v49`) and an owner-scoped `InstitutionConceptLedger` with six closed pattern channels (`role_recognition`, `procedure_recurrence`, `social_expectation`, `legitimacy_belief`, `succession_observed`, `generational_continuity`) under locked policy `institution-concepts.v1`. Concepts are private beliefs; no institution type, state, government, religion, court, police, corporation, or political party exists anywhere, and no objective office registry exists. Detached analysis adds `institution_emergence@1` and `institutional_persistence@1` (families 115 → 117), classifying temporary coordination versus persistent institution-like structure from role, procedure, expectation, legitimacy, succession, and cross-generational continuity evidence. Experiment BF (`institutionalization@1`) is off-gate. No new command, event, observer semantic type, write-pair, codec marker, or migration; replay stays `EVENT_SCHEMA_REPLAY_V22`, codec `v20`, commands 43, semantic types 73, Alembic `0017`, and `institutional_economy` remains unowned.
@@ -1136,3 +1122,27 @@ remain 275 metric families, 45 commands, 73 observer semantic types, 17 V4
 contexts / 12 owned flags, runner v4/v55/v56 with latest opt-in v63, result
 v2/v3, replay-v27/codec v25 (or the selected channel pair), Alembic `0017`,
 `/v1` and `observer-protocol-v1`. See `docs/civilization-analytics.md`.
+
+V4-48 (population scale, 2026-11-28) adds benchmark-only scale measurement for
+dense founder populations: in-memory and durable V3 workloads, a V4-47 research
+lane, detached pgvector and fake/replay diagnostics, a sealed baseline manifest
+and envelope generator, and a same-seed cross-backend parity lane. The measured
+envelope leaves the 128-founder core attempts `tested_incomplete` (a tick-1
+cognition failure at the candidate limit) and makes no capacity or timing
+claim; no command, event, observer semantic, metric family, runner/result
+schema, capability ownership, SQL migration or API version is added. See
+`docs/v4-population-scale.md`.
+
+V4-49 (cognitive level of detail, 2026-11-29) adds opt-in immutable fidelity
+schedules on the wire-only `runner-config-v64` envelope around an exact accepted
+base config. Closed `high`/`medium`/`low` levels cap recall sources (including
+destination lanes), force deterministic reconstruction below HIGH, suppress
+provider-assisted selectors, reduce prospective branches/depth/horizon, hold
+ToM and epistemic state, skip or downgrade reflection, and disable retrospective
+counterfactuals without changing owner identity, stores, ordinary observation,
+admission, or finalization. Optional detached `cognitive-lod-report-v1` evidence
+records applied levels only for completely finalized ticks with explicit ranges
+and coverage limits. No command, event, replay/codec pair, result schema,
+observer semantic, metric family, API route, or migration is added; pins remain
+45 commands, 73 observer semantic types, 275 metric families, Alembic `0017`,
+`/v1`, and `observer-protocol-v1`. See `docs/cognitive-lod.md`.

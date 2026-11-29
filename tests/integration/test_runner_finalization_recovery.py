@@ -153,12 +153,15 @@ async def test_v64_sql_pending_recovery_keeps_next_tick_level(
         assert len(commits) == 1
         assert commits[0].tick.value == 0
         runtime = runner._runtimes[0]
-        invocation_count = runtime._internal_state.invocation_count
+        assert runtime._internal_state.invocation_count == 0
         runner.set_crash_hook(None)
         receipt = await runner.recover_pending_finalizations()
         assert receipt.status is RunnerAttemptStatus.FINALIZED
         assert runner.engine.tick.value == 1
-        assert runtime._internal_state.invocation_count == invocation_count
+        # Recovery applies the already-computed tick-0 invocation exactly once.
+        # It must not re-run cognition or apply a second invocation.
+        deferred_invocations = runtime._internal_state.invocation_count
+        assert deferred_invocations == 1
         assert (
             runner._cognitive_lod_resolver.directive_for(runtime.agent_id, 1).level
             is CognitiveFidelityLevel.LOW
@@ -166,7 +169,7 @@ async def test_v64_sql_pending_recovery_keeps_next_tick_level(
         continued = await runner.run_tick()
         assert continued.status is RunnerAttemptStatus.FINALIZED
         assert runner.engine.tick.value == 2
-        assert runtime._internal_state.invocation_count == invocation_count + 1
+        assert runtime._internal_state.invocation_count == deferred_invocations + 1
         commits = await factories.journal.list_tick_commits(
             run_id, from_tick=Tick(0), to_tick=Tick(2)
         )

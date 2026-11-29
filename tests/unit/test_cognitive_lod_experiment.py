@@ -9,10 +9,18 @@ import pytest
 from agents.cognition.fidelity import CognitiveFidelityLevel
 from experiments.catalog import experiment_j_prospective
 from experiments.cognitive_lod_capture import run_with_cognitive_lod_capture
+from llm.errors import LLMError, LLMErrorCode
 from simulation.cognitive_lod import CognitiveLodSpec, CognitiveLodTransition
 from simulation.models import RunId
-from simulation.runner import SimulationRunner
-from simulation.runner_models import RunnerStopPolicy
+from simulation.runner import RunnerDependencyFactories, SimulationRunner
+from simulation.runner_models import (
+    ExactReproducibilityMode,
+    MemoryMode,
+    ProviderAdapterKind,
+    RecordingPolicy,
+    RunnerProviderSettings,
+    RunnerStopPolicy,
+)
 from simulation.runner_serialization import build_runner_result_document
 from tests.unit.test_simulation_runner_e2e import _config
 
@@ -117,6 +125,72 @@ async def test_lower_arms_reduce_imagined_work_at_matched_denominators() -> None
     assert dict(mixed.report.level_owner_ticks)["high"] > 0
     assert dict(mixed.report.level_owner_ticks)["low"] > 0
     assert dict(mixed.report.level_owner_ticks)["medium"] > 0
+    # One owner's due ticks under the mixed schedule: HIGH 0-1, LOW 2-5,
+    # MEDIUM 6-9, HIGH 10-11 -> 2 + 1 + 2 + 2 expanded passes.
+    assert len(mixed.result.prospective_audits) == 7
+    assert dict(mixed.report.level_due_owner_ticks)["low"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("level", "expects_provider"),
+    (
+        (CognitiveFidelityLevel.HIGH, True),
+        (CognitiveFidelityLevel.MEDIUM, False),
+        (CognitiveFidelityLevel.LOW, False),
+    ),
+)
+async def test_provider_use_follows_the_fidelity_level(
+    level: CognitiveFidelityLevel, expects_provider: bool
+) -> None:
+    class _CountingProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def generate(self, request: object) -> object:
+            self.calls += 1
+            raise LLMError(LLMErrorCode.TIMEOUT, attempts=1)
+
+        async def close(self) -> None:
+            return None
+
+    provider = _CountingProvider()
+    base = _config()
+    config = replace(
+        base,
+        stop_policy=RunnerStopPolicy(max_ticks=3),
+        agents=(
+            replace(
+                base.agents[0],
+                cognition=replace(
+                    base.agents[0].cognition,
+                    memory_mode=MemoryMode.RECONSTRUCTIVE,
+                ),
+            ),
+        ),
+        provider=RunnerProviderSettings(
+            adapter_kind=ProviderAdapterKind.OPENAI_COMPATIBLE,
+            model="counting",
+            recording_policy=RecordingPolicy.LIVE,
+            exact_reproducibility=ExactReproducibilityMode.NOT_REQUIRED,
+        ),
+        cognitive_lod=CognitiveLodSpec(
+            default_schedule=(CognitiveLodTransition(0, level),)
+        ),
+    )
+    runner = await SimulationRunner.from_config(
+        config,
+        run_id=RunId(f"run-lod-provider-{level.value}"),
+        factories=RunnerDependencyFactories(
+            provider_factory=lambda _settings, _credentials: provider
+        ),
+    )
+    result = await runner.run()
+    assert result.ticks_committed == 3
+    if expects_provider:
+        assert provider.calls > 0
+    else:
+        assert provider.calls == 0
 
 
 @pytest.mark.asyncio
