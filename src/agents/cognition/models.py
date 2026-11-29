@@ -41,6 +41,7 @@ from agents.cognition.identity import (
     derive_identity_stability,
     parse_identity_predicate,
 )
+from agents.cognition.routine_policies import RoutineAttempt, RoutineDirective
 from agents.models import (
     AgentId,
     DriveKind,
@@ -1271,6 +1272,7 @@ class CognitiveLoopInput:
     internal_state: InternalAgentState
     snapshot: SubjectiveSnapshot | None = None
     fidelity_directive: CognitiveFidelityDirective | None = None
+    routine_directive: RoutineDirective | None = None
 
     def __post_init__(self) -> None:
         if type(self.agent_id) is not AgentId:
@@ -1298,6 +1300,14 @@ class CognitiveLoopInput:
                 )
             if self.snapshot.owner_id != self.agent_id:
                 raise ValueError("SubjectiveSnapshot.owner_id must match agent_id")
+        if self.routine_directive is not None:
+            if type(self.routine_directive) is not RoutineDirective:
+                raise TypeError(
+                    "CognitiveLoopInput.routine_directive must be "
+                    "RoutineDirective or None"
+                )
+            if self.routine_directive.state.owner_id != self.agent_id:
+                raise ValueError("RoutineDirective.state.owner_id must match agent_id")
 
     def __repr__(self) -> str:
         snap_rev = None if self.snapshot is None else self.snapshot.revision
@@ -4081,6 +4091,8 @@ class CognitiveLoopProposal:
     commons_governance_ledger: object | None = None
     scientific_model_ledger: object | None = None
     competing_theory_ledger: object | None = None
+    routine_policy: bool = False
+    routine_attempt: RoutineAttempt | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -4465,6 +4477,8 @@ class CognitiveLoopResult:
     competing_theory_ledger: object | None = None
     organized_conflict_audits: tuple[object, ...] | None = None
     local_pressure_hypotheses: tuple[object, ...] | None = None
+    routine_policy: bool = False
+    routine_attempt: RoutineAttempt | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -4480,9 +4494,7 @@ class CognitiveLoopResult:
             )
 
             if not isinstance(self.local_pressure_hypotheses, tuple):
-                raise TypeError(
-                    "local_pressure_hypotheses must be a tuple or None"
-                )
+                raise TypeError("local_pressure_hypotheses must be a tuple or None")
             for row in self.local_pressure_hypotheses:
                 if type(row) is not LocalPressureHypothesis:
                     raise TypeError(

@@ -62,6 +62,7 @@ from agents.cognition.contracts import (
     SituationModeler,
 )
 from agents.cognition.models import (
+    ActionDirection,
     ActionPlan,
     CognitionFailureReason,
     CognitiveLoopInput,
@@ -84,6 +85,14 @@ from agents.cognition.models import (
     SelectedIntention,
     SelfModel,
     SituationModel,
+)
+from agents.cognition.routine_policies import (
+    RoutineCandidate,
+    RoutineDecisionReason,
+    RoutineIntent,
+    attempt_for_command,
+    resolve_routine_candidate,
+    screen_observation,
 )
 from world.actions import (
     AgentCommand,
@@ -830,8 +839,7 @@ class CognitiveLoop:
         )
         if type(migration_displacement) is not CognitionMigrationDisplacementMode:
             raise TypeError(
-                "migration_displacement_mode must be "
-                "CognitionMigrationDisplacementMode"
+                "migration_displacement_mode must be CognitionMigrationDisplacementMode"
             )
         if migration_displacement is CognitionMigrationDisplacementMode.DISABLED:
             migration_displacement_policy = None
@@ -1107,9 +1115,7 @@ class CognitiveLoop:
             else market_institution_mode
         )
         if type(market_mode) is not CognitionMarketMode:
-            raise TypeError(
-                "market_institution_mode must be CognitionMarketMode"
-            )
+            raise TypeError("market_institution_mode must be CognitionMarketMode")
         if market_mode is CognitionMarketMode.DISABLED:
             market_policy = None
         else:
@@ -1162,9 +1168,7 @@ class CognitiveLoop:
             else credit_relationship_mode
         )
         if type(credit_mode) is not CognitionCreditMode:
-            raise TypeError(
-                "credit_relationship_mode must be CognitionCreditMode"
-            )
+            raise TypeError("credit_relationship_mode must be CognitionCreditMode")
         if credit_mode is CognitionCreditMode.DISABLED:
             credit_policy = None
         elif credit_relationship_policy is None:
@@ -1237,13 +1241,9 @@ class CognitiveLoop:
             if scientific_hypotheses_mode is None
             else scientific_hypotheses_mode
         )
-        if (
-            type(scientific_mode)
-            is not CognitionScientificHypothesesMode
-        ):
+        if type(scientific_mode) is not CognitionScientificHypothesesMode:
             raise TypeError(
-                "scientific_hypotheses_mode must be "
-                "CognitionScientificHypothesesMode"
+                "scientific_hypotheses_mode must be CognitionScientificHypothesesMode"
             )
         self._scientific_hypotheses_mode = scientific_mode
         self._scientific_model_ledger: object | None = None
@@ -1284,9 +1284,7 @@ class CognitiveLoop:
             )
         if type(overexploitation_inference_enabled) is not bool:
             raise TypeError("overexploitation_inference_enabled must be bool")
-        self._overexploitation_inference_enabled = (
-            overexploitation_inference_enabled
-        )
+        self._overexploitation_inference_enabled = overexploitation_inference_enabled
         from agents.cognition.configuration import CognitionDisputeMode
         from agents.cognition.legal_disputes import (
             DisputePolicy,
@@ -2936,24 +2934,17 @@ class CognitiveLoop:
             apply_market_institution_update,
         )
 
-        if (
-            self._market_institution_mode
-            is not CognitionMarketMode.DETERMINISTIC
-        ):
+        if self._market_institution_mode is not CognitionMarketMode.DETERMINISTIC:
             self._prepared_market_institutions = None
             return None
         snapshot = loop_input.snapshot
         carried = (
-            None
-            if snapshot is None
-            else getattr(snapshot, "market_institutions", None)
+            None if snapshot is None else getattr(snapshot, "market_institutions", None)
         )
         ledger = carried if type(carried) is MarketInstitutionLedger else None
         policy = self._market_institution_policy
         if type(policy) is not MarketInstitutionPolicy:
-            raise TypeError(
-                "market_institution_policy must be MarketInstitutionPolicy"
-            )
+            raise TypeError("market_institution_policy must be MarketInstitutionPolicy")
         updated = apply_market_institution_update(
             owner_id=loop_input.agent_id,
             tick=loop_input.observation.tick,
@@ -3023,9 +3014,7 @@ class CognitiveLoop:
         observer = getattr(observation, "observer_id", None)
         observer_value = getattr(observer, "value", None)
         owner_value = (
-            observer_value
-            if type(observer_value) is str
-            else loop_input.agent_id.value
+            observer_value if type(observer_value) is str else loop_input.agent_id.value
         )
         body = getattr(observation, "self_body", None)
         location = getattr(body, "location_id", None)
@@ -3213,9 +3202,7 @@ class CognitiveLoop:
         observer = getattr(observation, "observer_id", None)
         observer_value = getattr(observer, "value", None)
         owner_value = (
-            observer_value
-            if type(observer_value) is str
-            else loop_input.agent_id.value
+            observer_value if type(observer_value) is str else loop_input.agent_id.value
         )
         commitments = (
             structured_commitments
@@ -3223,9 +3210,7 @@ class CognitiveLoop:
             else None
         )
         prices = (
-            emergent_prices
-            if type(emergent_prices) is EmergentPriceLedger
-            else None
+            emergent_prices if type(emergent_prices) is EmergentPriceLedger else None
         )
         signals: list[CreditCounterpartySignal] = []
         relationships = () if snapshot is None else tuple(snapshot.relationships)
@@ -3245,9 +3230,7 @@ class CognitiveLoop:
                 CreditCounterpartySignal(
                     counterparty_id=EntityId(other),
                     trust_milli=max(0, min(1_000, round(trust * 1_000))),
-                    confidence_milli=max(
-                        0, min(1_000, round(confidence * 1_000))
-                    ),
+                    confidence_milli=max(0, min(1_000, round(confidence * 1_000))),
                 )
             )
         claims = self._received_credit_claims(observation, owner_value)
@@ -3305,9 +3288,7 @@ class CognitiveLoop:
             if speaker_value == owner_value and listener_value == owner_value:
                 continue
             counterparty_value = (
-                speaker_value
-                if speaker_value != owner_value
-                else listener_value
+                speaker_value if speaker_value != owner_value else listener_value
             )
             if type(counterparty_value) is not str:
                 continue
@@ -3330,9 +3311,7 @@ class CognitiveLoop:
                 collateral_item_kind = None
                 if frame.collateral_item_token is not None:
                     try:
-                        collateral_item_kind = ItemKind(
-                            frame.collateral_item_token
-                        )
+                        collateral_item_kind = ItemKind(frame.collateral_item_token)
                     except ValueError:
                         dropped += 1
                         continue
@@ -3344,9 +3323,7 @@ class CognitiveLoop:
                         repayment_quantity=frame.repayment_quantity,
                         due_tick=frame.due_tick,
                         condition=CreditCondition(frame.condition),
-                        collateral_kind=CreditCollateralKind(
-                            frame.collateral_kind
-                        ),
+                        collateral_kind=CreditCollateralKind(frame.collateral_kind),
                         collateral_item_kind=collateral_item_kind,
                         collateral_quantity=frame.collateral_quantity,
                     )
@@ -3392,9 +3369,7 @@ class CognitiveLoop:
 
         if type(prior) is not CreditRelationshipLedger:
             return ()
-        counterparties = {
-            row.counterparty_id.value for row in prior.rows
-        }
+        counterparties = {row.counterparty_id.value for row in prior.rows}
         if not counterparties:
             return ()
         repayments: list[CreditRepaymentObservation] = []
@@ -3694,17 +3669,13 @@ class CognitiveLoop:
             )
             records.append(
                 AccountingRecordObservation(
-                    record_token=accounting_record_token(
-                        artifact.entity_id.value
-                    ),
+                    record_token=accounting_record_token(artifact.entity_id.value),
                     record_genre=genre_value,
                     integrity=integrity_by_value.get(
                         getattr(integrity, "value", ""),
                         AccountingRecordIntegrity.UNKNOWN,
                     ),
-                    content_revision=getattr(
-                        artifact, "content_revision", 0
-                    ),
+                    content_revision=getattr(artifact, "content_revision", 0),
                     relations=relations,
                     tick=tick,
                     ordinal=ordinal,
@@ -3732,9 +3703,7 @@ class CognitiveLoop:
         observer = getattr(observation, "observer_id", None)
         observer_value = getattr(observer, "value", None)
         owner_value = (
-            observer_value
-            if type(observer_value) is str
-            else loop_input.agent_id.value
+            observer_value if type(observer_value) is str else loop_input.agent_id.value
         )
         claims = self._received_accounting_claims(observation, owner_value)
         updated = apply_accounting_ledger_update(
@@ -4987,16 +4956,12 @@ class CognitiveLoop:
             is CognitionInstitutionConceptMode.DETERMINISTIC
         )
 
-    def bind_commons_governance(
-        self, stock_ids: object | None
-    ) -> None:
+    def bind_commons_governance(self, stock_ids: object | None) -> None:
         """Bind or clear this owner's commons stock selector."""
         if stock_ids is None:
             self._commons_governance_stock_ids = None
             self._commons_governance_ledger = None
-            _LOG.debug(
-                "commons_governance_loop_bound reason_code=disabled count=0"
-            )
+            _LOG.debug("commons_governance_loop_bound reason_code=disabled count=0")
             return
         from world.identifiers import EntityId
 
@@ -6466,11 +6431,7 @@ class CognitiveLoop:
         policy = self._prospective_policy
         if policy is None or type(policy) is not ProspectivePolicy:
             return policy
-        fidelity = (
-            directive
-            if type(directive) is CognitiveFidelityDirective
-            else None
-        )
+        fidelity = directive if type(directive) is CognitiveFidelityDirective else None
         if (
             fidelity is not None
             and not fidelity.uses_provider
@@ -6614,9 +6575,7 @@ class CognitiveLoop:
             policy=policy,
         )
         cues = observed + recalled
-        max_new_subjects = (
-            None if directive is None else directive.max_new_tom_subjects
-        )
+        max_new_subjects = None if directive is None else directive.max_new_tom_subjects
         if budget_ledger is not None or max_new_subjects is not None:
             from agents.cognition.budget import TickBudgetLedger
 
@@ -7050,11 +7009,10 @@ class CognitiveLoop:
             if type(measurement_candidate) is not MeasurementLedger:
                 measurement_candidate = self._measurement_ledger
             if measurement_candidate is None:
-                measurement_candidate = empty_measurement_ledger(
-                    loop_input.agent_id
-                )
+                measurement_candidate = empty_measurement_ledger(loop_input.agent_id)
             measurement_candidate = ingest_measurement_observations(
-                measurement_candidate, loop_input.observation  # type: ignore[arg-type]
+                measurement_candidate,
+                loop_input.observation,  # type: ignore[arg-type]
             )
             for communication in loop_input.observation.communications:
                 measurement_candidate = ingest_measurement_communication(
@@ -7283,201 +7241,274 @@ class CognitiveLoop:
             structured_commitments,
             emergent_prices,
         )
-        effective_prospective = self._effective_prospective_policy(
-            budget_ledger, directive=directive
+        from agents.models import GoalId
+
+        routine_directive = loop_input.routine_directive
+        routine_focus_id = (
+            goal_board.foci_ids[0] if len(goal_board.foci_ids) == 1 else None
         )
-        futures = await run_stage(
-            kind=ComponentKind.FUTURES,
-            ordinal=6,
-            input_artifact=emotional_evaluation,
-            awaitable=self._futures.imagine(
-                loop_input,
-                situation,
-                self_state,
-                memory,
-                goal_board,
-                emotional_evaluation,
-                causal_world_model=world_model,
-                theory_of_mind=mind,
-                prospective_policy=effective_prospective,
-                llm_provider=provider,
-                budget_ledger=budget_ledger,
-            ),
-            expected_type=PossibleFutures,
-        )
-        motivation = await run_stage(
-            kind=ComponentKind.MOTIVATION,
-            ordinal=7,
-            input_artifact=futures,
-            awaitable=self._motivation.evaluate(
-                loop_input,
-                situation,
-                self_state,
-                futures,
-                goal_board,
-                emotional_evaluation,
-                causal_world_model=world_model,
-                theory_of_mind=mind,
-            ),
-            expected_type=MotivationEvaluation,
-        )
-        norm_penalties = self._social_norm_penalties(loop_input, social_norms, futures)
-        if norm_penalties is not None:
-            social_norms = norm_penalties[0]
-            norm_penalty_map = norm_penalties[1]
+        routine_selected: RoutineCandidate | None = None
+        if routine_directive is not None:
+            candidate = resolve_routine_candidate(
+                routine_directive.state,
+                loop_input.observation,
+                goals=goal_board.goals,
+                focus_id=routine_focus_id,
+                recipe_beliefs=recipe_beliefs,
+            )
+            if candidate.reason is RoutineDecisionReason.SELECTED:
+                escalation = screen_observation(
+                    routine_directive.state,
+                    loop_input.observation,
+                    goals=goal_board.goals,
+                    focus_id=routine_focus_id,
+                    previous_focus_id=(
+                        None
+                        if routine_directive.previous_focus_id is None
+                        else GoalId(routine_directive.previous_focus_id)
+                    ),
+                    foci_ids=goal_board.foci_ids,
+                    reflection_due=routine_directive.reflection_due,
+                    previous_result_signal=routine_directive.previous_result_signal,
+                    key=candidate.key,
+                )
+                _LOG.debug(
+                    "routine_shortcut_screened tick=%s reason_count=%s reasons=%s",
+                    loop_input.observation.tick,
+                    len(escalation.reasons),
+                    ",".join(reason.value for reason in escalation.reasons),
+                )
+                if not escalation.vetoes:
+                    routine_selected = candidate
+
+        routine_shortcut = routine_selected is not None
+        if routine_shortcut:
+            assert routine_selected is not None
+            shortcut_command = routine_selected.command
+            shortcut_intent = routine_selected.intent
+            assert shortcut_command is not None and shortcut_intent is not None
+            shortcut_direction = (
+                None
+                if shortcut_intent.direction is None
+                else ActionDirection(shortcut_intent.direction)
+            )
+            futures = PossibleFutures(loop_input.agent_id, (), 0.0)
+            motivation = MotivationEvaluation(loop_input.agent_id, (), 0.0)
+            intention = SelectedIntention(
+                owner_id=loop_input.agent_id,
+                intention=IntentionCode(shortcut_intent.label),
+                source_motive=None,
+                confidence=0.0,
+                direction=shortcut_direction,
+            )
+            plan = ActionPlan(loop_input.agent_id, shortcut_command, 0.0)
+            _LOG.debug(
+                "routine_shortcut_selected tick=%s command_kind=%s",
+                loop_input.observation.tick,
+                shortcut_command.kind,
+            )
         else:
-            norm_penalty_map = None
-        convention_penalty_map = self._social_convention_penalties(
-            loop_input, social_conventions, futures
-        )
-        artifact_penalty_map = self._artifact_inscribe_penalties(loop_input, futures)
-        naming_penalty_map = self._naming_communicate_penalties(
-            loop_input, semantic_naming, futures
-        )
-        narrative_penalty_map = self._narrative_communicate_penalties(
-            loop_input, cultural_narratives, futures
-        )
-        intention = await run_stage(
-            kind=ComponentKind.INTENTION,
-            ordinal=8,
-            input_artifact=motivation,
-            awaitable=cast(
-                Callable[..., Awaitable[SelectedIntention]], self._intention.select
-            )(
-                loop_input,
-                motivation,
-                futures,
-                goal_board,
-                emotional_evaluation,
-                self_state,
-                causal_world_model=world_model,
-                theory_of_mind=mind,
-                **_planner_options(
-                    self._intention.select,
-                    counterfactual_bias=self._counterfactual_bias(loop_input, futures),
-                    competence_policy=self._competence_policy,
-                    competence_model=competence,
-                    teaching_policy=self._teaching_policy,
-                    territorial_claims=territorial_claims,
-                    territorial_claim_mode=self._territorial_claim_mode,
-                    social_norms=social_norms,
-                    social_norm_mode=self._social_norm_mode,
-                    norm_penalties=norm_penalty_map,
-                    social_conventions=social_conventions,
-                    social_convention_mode=self._social_convention_mode,
-                    convention_penalties=convention_penalty_map,
-                    artifact_interpretations=artifact_interpretations,
-                    artifact_interpretation_mode=self._artifact_interpretation_mode,
-                    artifact_penalties=artifact_penalty_map,
-                    semantic_naming=semantic_naming,
-                    semantic_naming_mode=self._semantic_naming_mode,
-                    naming_penalties=naming_penalty_map,
-                    cultural_narratives=cultural_narratives,
-                    cultural_narrative_mode=self._cultural_narrative_mode,
-                    narrative_penalties=narrative_penalty_map,
-                    caregiving_cognition_mode=self._caregiving_cognition_mode,
-                    care_action_policy=self._care_action_policy,
-                    mentorship_spec=self._mentorship_spec,
-                    cultural_features_spec=self._cultural_features_spec,
-                    regional_migration_cognition_mode=(
-                        self._regional_migration_cognition_mode
-                    ),
-                    regional_migration_hop_limit=self._regional_migration_hop_limit,
-                    regional_memory=memory,
-                    migration_displacement_bias=(
-                        dict(self._prepared_migration_displacement_biases)
-                        if migration_displacement is not None
-                        and self._prepared_migration_displacement_biases
-                        else None
-                    ),
-                    office_concepts=office_concepts,
-                    office_succession_mode=self._office_succession_mode,
-                    collective_decisions=collective_decisions,
-                    collective_decision_mode=self._collective_decision_mode,
-                    mediation=mediation,
-                    mediation_authority=mediation_authority,
-                    mediation_mode=self._mediation_mode,
-                    decision_audit=decision_audit,
-                ),
-            ),
-            expected_type=SelectedIntention,
-        )
-        plan = await run_stage(
-            kind=ComponentKind.PLANNING,
-            ordinal=9,
-            input_artifact=intention,
-            awaitable=self._planner.plan(
-                loop_input,
-                intention,
-                futures,
-                memory,
-                goal_board,
-                emotional_evaluation,
-                **_planner_options(
-                    self._planner.plan,
+            effective_prospective = self._effective_prospective_policy(
+                budget_ledger, directive=directive
+            )
+            futures = await run_stage(
+                kind=ComponentKind.FUTURES,
+                ordinal=6,
+                input_artifact=emotional_evaluation,
+                awaitable=self._futures.imagine(
+                    loop_input,
+                    situation,
+                    self_state,
+                    memory,
+                    goal_board,
+                    emotional_evaluation,
                     causal_world_model=world_model,
                     theory_of_mind=mind,
-                    self_model=self_state,
-                    strategy_mode=self._communication_strategy_mode,
-                    strategy_policy=self._communication_strategy_policy,
-                    reputation=reputation,
-                    reputation_mode=self._reputation_mode,
-                    reputation_policy=self._reputation_policy,
-                    competence_model=competence,
-                    teaching_mode=self._teaching_mode,
-                    teaching_policy=self._teaching_policy,
-                    teaching_selection=teaching_selection,
-                    recipe_beliefs=recipe_beliefs,
-                    selected_recipe_id=production_recipe_id,
-                    supply_chains_active=self._supply_chains_active,
-                    territorial_claims=territorial_claims,
-                    territorial_claim_mode=self._territorial_claim_mode,
-                    organized_conflict=self._prepared_organized_conflict,
-                    organized_conflict_mode=self._organized_conflict_mode,
-                    organized_conflict_policy=self._organized_conflict_policy,
-                    social_norms=social_norms,
-                    social_norm_mode=self._social_norm_mode,
-                    social_conventions=social_conventions,
-                    social_convention_mode=self._social_convention_mode,
-                    artifact_interpretations=artifact_interpretations,
-                    artifact_interpretation_mode=self._artifact_interpretation_mode,
-                    durable_records_active=self._durable_records_active,
-                    knowledge_repositories_active=self._knowledge_repositories_active,
-                    possession_succession_active=self._possession_succession_active,
-                    structured_commitments_active=self._structured_commitments_active,
-                    commitment_horizon_ticks=self._commitment_horizon_ticks,
-                    subjective_valuation_active=self._subjective_valuation_active,
-                    subjective_valuation_max_bundle=self._subjective_valuation_max_bundle,
-                    resource_exchange_profile_active=self._resource_exchange_profile_active,
-                    collective_projects_active=self._collective_projects_active,
-                    public_goods_active=self._public_goods_active,
-                    semantic_naming=semantic_naming,
-                    semantic_naming_mode=self._semantic_naming_mode,
-                    symbolic_language=symbolic_language,
-                    symbolic_language_mode=self._symbolic_language_mode,
-                    translation=translation,
-                    translation_mode=self._translation_mode,
-                    institution_concepts=institution_concepts,
-                    institution_concept_mode=self._institution_concept_mode,
-                    office_concepts=office_concepts,
-                    office_succession_mode=self._office_succession_mode,
-                    collective_decisions=collective_decisions,
-                    collective_decision_mode=self._collective_decision_mode,
-                    mediation=mediation,
-                    mediation_mode=self._mediation_mode,
-                    institutional_memory=institutional_memory,
-                    institutional_memory_mode=self._institutional_memory_mode,
-                    institutional_teaching_enabled=(
-                        self._teaching_mode is not None
-                        and getattr(self._teaching_mode, "value", None)
-                        == "deterministic"
-                    ),
-                    cultural_narratives=cultural_narratives,
-                    cultural_narrative_mode=self._cultural_narrative_mode,
+                    prospective_policy=effective_prospective,
+                    llm_provider=provider,
+                    budget_ledger=budget_ledger,
                 ),
-            ),
-            expected_type=ActionPlan,
-        )
+                expected_type=PossibleFutures,
+            )
+            motivation = await run_stage(
+                kind=ComponentKind.MOTIVATION,
+                ordinal=7,
+                input_artifact=futures,
+                awaitable=self._motivation.evaluate(
+                    loop_input,
+                    situation,
+                    self_state,
+                    futures,
+                    goal_board,
+                    emotional_evaluation,
+                    causal_world_model=world_model,
+                    theory_of_mind=mind,
+                ),
+                expected_type=MotivationEvaluation,
+            )
+            norm_penalties = self._social_norm_penalties(
+                loop_input, social_norms, futures
+            )
+            if norm_penalties is not None:
+                social_norms = norm_penalties[0]
+                norm_penalty_map = norm_penalties[1]
+            else:
+                norm_penalty_map = None
+            convention_penalty_map = self._social_convention_penalties(
+                loop_input, social_conventions, futures
+            )
+            artifact_penalty_map = self._artifact_inscribe_penalties(
+                loop_input, futures
+            )
+            naming_penalty_map = self._naming_communicate_penalties(
+                loop_input, semantic_naming, futures
+            )
+            narrative_penalty_map = self._narrative_communicate_penalties(
+                loop_input, cultural_narratives, futures
+            )
+            intention = await run_stage(
+                kind=ComponentKind.INTENTION,
+                ordinal=8,
+                input_artifact=motivation,
+                awaitable=cast(
+                    Callable[..., Awaitable[SelectedIntention]], self._intention.select
+                )(
+                    loop_input,
+                    motivation,
+                    futures,
+                    goal_board,
+                    emotional_evaluation,
+                    self_state,
+                    causal_world_model=world_model,
+                    theory_of_mind=mind,
+                    **_planner_options(
+                        self._intention.select,
+                        counterfactual_bias=self._counterfactual_bias(
+                            loop_input, futures
+                        ),
+                        competence_policy=self._competence_policy,
+                        competence_model=competence,
+                        teaching_policy=self._teaching_policy,
+                        territorial_claims=territorial_claims,
+                        territorial_claim_mode=self._territorial_claim_mode,
+                        social_norms=social_norms,
+                        social_norm_mode=self._social_norm_mode,
+                        norm_penalties=norm_penalty_map,
+                        social_conventions=social_conventions,
+                        social_convention_mode=self._social_convention_mode,
+                        convention_penalties=convention_penalty_map,
+                        artifact_interpretations=artifact_interpretations,
+                        artifact_interpretation_mode=self._artifact_interpretation_mode,
+                        artifact_penalties=artifact_penalty_map,
+                        semantic_naming=semantic_naming,
+                        semantic_naming_mode=self._semantic_naming_mode,
+                        naming_penalties=naming_penalty_map,
+                        cultural_narratives=cultural_narratives,
+                        cultural_narrative_mode=self._cultural_narrative_mode,
+                        narrative_penalties=narrative_penalty_map,
+                        caregiving_cognition_mode=self._caregiving_cognition_mode,
+                        care_action_policy=self._care_action_policy,
+                        mentorship_spec=self._mentorship_spec,
+                        cultural_features_spec=self._cultural_features_spec,
+                        regional_migration_cognition_mode=(
+                            self._regional_migration_cognition_mode
+                        ),
+                        regional_migration_hop_limit=self._regional_migration_hop_limit,
+                        regional_memory=memory,
+                        migration_displacement_bias=(
+                            dict(self._prepared_migration_displacement_biases)
+                            if migration_displacement is not None
+                            and self._prepared_migration_displacement_biases
+                            else None
+                        ),
+                        office_concepts=office_concepts,
+                        office_succession_mode=self._office_succession_mode,
+                        collective_decisions=collective_decisions,
+                        collective_decision_mode=self._collective_decision_mode,
+                        mediation=mediation,
+                        mediation_authority=mediation_authority,
+                        mediation_mode=self._mediation_mode,
+                        decision_audit=decision_audit,
+                    ),
+                ),
+                expected_type=SelectedIntention,
+            )
+            plan = await run_stage(
+                kind=ComponentKind.PLANNING,
+                ordinal=9,
+                input_artifact=intention,
+                awaitable=self._planner.plan(
+                    loop_input,
+                    intention,
+                    futures,
+                    memory,
+                    goal_board,
+                    emotional_evaluation,
+                    **_planner_options(
+                        self._planner.plan,
+                        causal_world_model=world_model,
+                        theory_of_mind=mind,
+                        self_model=self_state,
+                        strategy_mode=self._communication_strategy_mode,
+                        strategy_policy=self._communication_strategy_policy,
+                        reputation=reputation,
+                        reputation_mode=self._reputation_mode,
+                        reputation_policy=self._reputation_policy,
+                        competence_model=competence,
+                        teaching_mode=self._teaching_mode,
+                        teaching_policy=self._teaching_policy,
+                        teaching_selection=teaching_selection,
+                        recipe_beliefs=recipe_beliefs,
+                        selected_recipe_id=production_recipe_id,
+                        supply_chains_active=self._supply_chains_active,
+                        territorial_claims=territorial_claims,
+                        territorial_claim_mode=self._territorial_claim_mode,
+                        organized_conflict=self._prepared_organized_conflict,
+                        organized_conflict_mode=self._organized_conflict_mode,
+                        organized_conflict_policy=self._organized_conflict_policy,
+                        social_norms=social_norms,
+                        social_norm_mode=self._social_norm_mode,
+                        social_conventions=social_conventions,
+                        social_convention_mode=self._social_convention_mode,
+                        artifact_interpretations=artifact_interpretations,
+                        artifact_interpretation_mode=self._artifact_interpretation_mode,
+                        durable_records_active=self._durable_records_active,
+                        knowledge_repositories_active=self._knowledge_repositories_active,
+                        possession_succession_active=self._possession_succession_active,
+                        structured_commitments_active=self._structured_commitments_active,
+                        commitment_horizon_ticks=self._commitment_horizon_ticks,
+                        subjective_valuation_active=self._subjective_valuation_active,
+                        subjective_valuation_max_bundle=self._subjective_valuation_max_bundle,
+                        resource_exchange_profile_active=self._resource_exchange_profile_active,
+                        collective_projects_active=self._collective_projects_active,
+                        public_goods_active=self._public_goods_active,
+                        semantic_naming=semantic_naming,
+                        semantic_naming_mode=self._semantic_naming_mode,
+                        symbolic_language=symbolic_language,
+                        symbolic_language_mode=self._symbolic_language_mode,
+                        translation=translation,
+                        translation_mode=self._translation_mode,
+                        institution_concepts=institution_concepts,
+                        institution_concept_mode=self._institution_concept_mode,
+                        office_concepts=office_concepts,
+                        office_succession_mode=self._office_succession_mode,
+                        collective_decisions=collective_decisions,
+                        collective_decision_mode=self._collective_decision_mode,
+                        mediation=mediation,
+                        mediation_mode=self._mediation_mode,
+                        institutional_memory=institutional_memory,
+                        institutional_memory_mode=self._institutional_memory_mode,
+                        institutional_teaching_enabled=(
+                            self._teaching_mode is not None
+                            and getattr(self._teaching_mode, "value", None)
+                            == "deterministic"
+                        ),
+                        cultural_narratives=cultural_narratives,
+                        cultural_narrative_mode=self._cultural_narrative_mode,
+                    ),
+                ),
+                expected_type=ActionPlan,
+            )
         try:
             command = require_agent_command(plan.command)
         except TypeError:
@@ -7519,6 +7550,19 @@ class CognitiveLoop:
                 mode=self._translation_mode,
                 policy=self._translation_policy,
             )
+        routine_attempt = None
+        if routine_directive is not None and command == plan.command:
+            routine_attempt = attempt_for_command(
+                routine_directive.state,
+                loop_input.observation,
+                command,
+                focus_id=routine_focus_id,
+                intent=RoutineIntent(
+                    intention.intention.value,
+                    None if intention.direction is None else intention.direction.value,
+                ),
+                routine=routine_shortcut,
+            )
         proposal = CognitiveLoopProposal(
             invocation_id=invocation_id,
             agent_id=loop_input.agent_id,
@@ -7536,6 +7580,8 @@ class CognitiveLoop:
             proposed_command=command,
             boundary_records=tuple(records),
             final_confidence=plan.confidence,
+            routine_policy=routine_shortcut,
+            routine_attempt=routine_attempt,
             causal_world_model=world_model,
             theory_of_mind=mind,
             reputation=reputation,
@@ -7722,9 +7768,7 @@ class CognitiveLoop:
             if type(replication_candidate) is not ReplicationLedger:
                 replication_candidate = self._replication_ledger
             if replication_candidate is None:
-                replication_candidate = empty_replication_ledger(
-                    proposal.agent_id
-                )
+                replication_candidate = empty_replication_ledger(proposal.agent_id)
         measurement_candidate = None
         if self._measurement_enabled:
             from agents.cognition.measurement import (
@@ -7744,11 +7788,10 @@ class CognitiveLoop:
             if type(measurement_candidate) is not MeasurementLedger:
                 measurement_candidate = self._measurement_ledger
             if measurement_candidate is None:
-                measurement_candidate = empty_measurement_ledger(
-                    proposal.agent_id
-                )
+                measurement_candidate = empty_measurement_ledger(proposal.agent_id)
             measurement_candidate = ingest_measurement_observations(
-                measurement_candidate, loop_input.observation  # type: ignore[arg-type]
+                measurement_candidate,
+                loop_input.observation,  # type: ignore[arg-type]
             )
             for communication in loop_input.observation.communications:
                 measurement_candidate = ingest_measurement_communication(
@@ -8182,10 +8225,7 @@ class CognitiveLoop:
             is CognitionScientificHypothesesMode.DETERMINISTIC
             and type(command) is Wait
         ):
-            if (
-                replication_candidate is not None
-                and experiment_candidate is not None
-            ):
+            if replication_candidate is not None and experiment_candidate is not None:
                 from agents.cognition.replication_actions import (
                     compile_replication_test,
                 )
@@ -8212,9 +8252,7 @@ class CognitiveLoop:
                         }
                     )
                 if compiled_replication.command is not None:
-                    command = cast(
-                        AgentCommand, compiled_replication.command
-                    )
+                    command = cast(AgentCommand, compiled_replication.command)
             if type(command) is Wait and experiment_candidate is not None:
                 from agents.cognition.experimentation import (
                     compile_scientific_test,
@@ -8328,29 +8366,21 @@ class CognitiveLoop:
                         AgentCommand,
                         attach_scientific_hypothesis_claim(command, selected),
                     )
-        if (
-            replication_candidate is not None
-            and type(command) in (Talk, Tell)
-        ):
+        if replication_candidate is not None and type(command) in (Talk, Tell):
             from agents.cognition.replication_communication import (
                 attach_replication_message,
                 select_replication_speech,
             )
 
-            replication_candidate, replication_document = (
-                select_replication_speech(
-                    replication_candidate, loop_input.observation, command
-                )
+            replication_candidate, replication_document = select_replication_speech(
+                replication_candidate, loop_input.observation, command
             )
             if replication_document is not None:
                 command = cast(
                     AgentCommand,
                     attach_replication_message(command, replication_document),
                 )
-        if (
-            measurement_candidate is not None
-            and type(command) in (Talk, Tell)
-        ):
+        if measurement_candidate is not None and type(command) in (Talk, Tell):
             from agents.cognition.measurement_communication import (
                 attach_measurement_report,
                 select_measurement_report,
@@ -8373,9 +8403,7 @@ class CognitiveLoop:
 
             announcement_ledger = self._competing_theory_ledger
             if announcement_ledger is None and snapshot is not None:
-                announcement_ledger = getattr(
-                    snapshot, "competing_theory_ledger", None
-                )
+                announcement_ledger = getattr(snapshot, "competing_theory_ledger", None)
             if announcement_ledger is not None:
                 recipient_id = getattr(command, "recipient_id", None)
                 selected_theory = select_theory_speech(
@@ -8389,9 +8417,7 @@ class CognitiveLoop:
                 )
                 if selected_theory is not None:
                     theory_message, theory_stance = selected_theory
-                    attached_command = attach_theory_message(
-                        command, theory_message
-                    )
+                    attached_command = attach_theory_message(command, theory_message)
                     if attached_command is not command:
                         command = cast(AgentCommand, attached_command)
                         competing_theory_candidate = record_theory_outbound(
@@ -8614,6 +8640,8 @@ class CognitiveLoop:
             scientific_model_ledger=scientific_model_candidate,
             competing_theory_ledger=competing_theory_candidate,
             local_pressure_hypotheses=local_pressure_hypotheses,
+            routine_policy=proposal.routine_policy,
+            routine_attempt=proposal.routine_attempt,
         )
         _LOG.debug(
             "cognitive_loop_complete",

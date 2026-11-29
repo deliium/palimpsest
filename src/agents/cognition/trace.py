@@ -610,8 +610,23 @@ def project_cognition_trace_stages(
     by_kind = _index_records_by_kind(records)
     meta = {} if llm_meta_by_stage is None else dict(llm_meta_by_stage)
     stages: list[CognitionTraceStageSummary] = []
+    routine_shortcut = loop_result is not None and loop_result.routine_policy
+    routine_bypassed = {
+        CognitionTraceStageKind.IMAGINED_FUTURES,
+        CognitionTraceStageKind.SELECTED_INTENTION,
+        CognitionTraceStageKind.PLANNED_ACTION,
+    }
 
     for ordinal, stage_kind in enumerate(SCIENTIFIC_TRACE_STAGE_SEQUENCE):
+        if routine_shortcut and stage_kind in routine_bypassed:
+            stages.append(
+                unavailable_stage_summary(
+                    stage_kind,
+                    ordinal=ordinal,
+                    reason_code="routine_policy",
+                )
+            )
+            continue
         if stage_kind is CognitionTraceStageKind.OBSERVATION:
             stages.append(
                 _project_observation(

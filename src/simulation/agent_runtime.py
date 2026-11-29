@@ -31,6 +31,7 @@ from agents.cognition.models import (
     MemoryUpdateIntent,
     MemoryUpdateKind,
 )
+from agents.cognition.routine_policies import RoutineDirective
 from agents.models import Agent, AgentId, GoalOutcomeKind, GoalStatus
 from memory.beliefs import BeliefRevisionRequest
 from memory.contracts import (
@@ -290,25 +291,17 @@ class PendingRuntimeFinalization:
         if len(delivery_id) > 128:
             # Long matrix/cell run ids must not exceed the delivery contract.
             delivery_id = f"delivery:{delivery_hash[:96]}"
-        replication_candidate = getattr(
-            self.loop_result, "replication_ledger", None
-        )
+        replication_candidate = getattr(self.loop_result, "replication_ledger", None)
         experiment_candidate = getattr(self.loop_result, "experiment_ledger", None)
-        measurement_candidate = getattr(
-            self.loop_result, "measurement_ledger", None
-        )
+        measurement_candidate = getattr(self.loop_result, "measurement_ledger", None)
         scientific_model_candidate = getattr(
             self.loop_result, "scientific_model_ledger", None
         )
         competing_theory_candidate = getattr(
             self.loop_result, "competing_theory_ledger", None
         )
-        medical_candidate = getattr(
-            self.loop_result, "medical_belief_ledger", None
-        )
-        commons_candidate = getattr(
-            self.loop_result, "commons_governance_ledger", None
-        )
+        medical_candidate = getattr(self.loop_result, "medical_belief_ledger", None)
+        commons_candidate = getattr(self.loop_result, "commons_governance_ledger", None)
         if commons_candidate is not None:
             from simulation.run_control import (
                 FINALIZATION_COMMAND_CODEC_VERSION_V7,
@@ -1444,9 +1437,7 @@ class AgentRuntime:
                 self._market_institutions = None
             return
         if type(ledger) is not MarketInstitutionLedger:
-            raise TypeError(
-                "market_institutions must be MarketInstitutionLedger"
-            )
+            raise TypeError("market_institutions must be MarketInstitutionLedger")
         if ledger.owner_id != owner:
             raise AgentRuntimeError(
                 AgentRuntimeErrorCode.OWNERSHIP,
@@ -1491,9 +1482,7 @@ class AgentRuntime:
             tick,
         )
 
-    def _commit_credit_relationships(
-        self, ledger: object | None, tick: int
-    ) -> None:
+    def _commit_credit_relationships(self, ledger: object | None, tick: int) -> None:
         from agents.cognition.configuration import CognitionCreditMode
         from agents.cognition.credit_relationships import (
             CreditRelationshipLedger,
@@ -1515,9 +1504,7 @@ class AgentRuntime:
                 self._credit_relationships = None
             return
         if type(ledger) is not CreditRelationshipLedger:
-            raise TypeError(
-                "credit_relationships must be CreditRelationshipLedger"
-            )
+            raise TypeError("credit_relationships must be CreditRelationshipLedger")
         if ledger.owner_id != owner:
             raise AgentRuntimeError(
                 AgentRuntimeErrorCode.OWNERSHIP,
@@ -1530,9 +1517,7 @@ class AgentRuntime:
             tick,
         )
 
-    def _commit_accounting_ledger(
-        self, ledger: object | None, tick: int
-    ) -> None:
+    def _commit_accounting_ledger(self, ledger: object | None, tick: int) -> None:
         from agents.cognition.accounting_ledgers import AccountingLedger
         from agents.cognition.configuration import CognitionAccountingLedgerMode
 
@@ -1546,8 +1531,7 @@ class AgentRuntime:
             if mode is not CognitionAccountingLedgerMode.DETERMINISTIC:
                 if self._accounting_ledger is not None:
                     _LOG.warning(
-                        "accounting_ledger_checkpoint_cleared "
-                        "reason_code=mode_disabled"
+                        "accounting_ledger_checkpoint_cleared reason_code=mode_disabled"
                     )
                 self._accounting_ledger = None
             return
@@ -1814,9 +1798,7 @@ class AgentRuntime:
             tick,
         )
 
-    def _commit_migration_displacement(
-        self, ledger: object | None, tick: int
-    ) -> None:
+    def _commit_migration_displacement(self, ledger: object | None, tick: int) -> None:
         from agents.cognition.configuration import CognitionMigrationDisplacementMode
         from agents.cognition.migration_displacement import (
             MigrationDisplacementLedger,
@@ -2698,6 +2680,7 @@ class AgentRuntime:
         *,
         token: TickToken,
         fidelity_directive: CognitiveFidelityDirective | None = None,
+        routine_directive: RoutineDirective | None = None,
     ) -> PreparedObservation | AgentStepResult:
         """Deliberate only. Does not mutate subjective or internal state."""
         if type(observation) is not Observation:
@@ -2711,6 +2694,15 @@ class AgentRuntime:
             raise TypeError(
                 "fidelity_directive must be CognitiveFidelityDirective or None"
             )
+        if routine_directive is not None and (
+            type(routine_directive) is not RoutineDirective
+        ):
+            raise TypeError("routine_directive must be RoutineDirective or None")
+        if (
+            routine_directive is not None
+            and routine_directive.state.owner_id != self._agent.agent_id
+        ):
+            raise ValueError("routine_directive owner mismatch")
 
         agent_id = self._agent.agent_id
         tick = observation.tick
@@ -2933,6 +2925,7 @@ class AgentRuntime:
             internal_state=self._internal_state,
             snapshot=snapshot,
             fidelity_directive=fidelity_directive,
+            routine_directive=routine_directive,
         )
         try:
             proposal = await self._loop.prepare(
@@ -3108,9 +3101,7 @@ class AgentRuntime:
             command_kind=command_kind,
             final_confidence=loop_result.final_confidence,
         )
-        scientific_candidate = getattr(
-            loop_result, "scientific_model_ledger", None
-        )
+        scientific_candidate = getattr(loop_result, "scientific_model_ledger", None)
         if scientific_candidate is not None:
             from agents.cognition.scientific_model_binding import (
                 bind_scientific_model_execution,
@@ -3123,15 +3114,11 @@ class AgentRuntime:
                 observation=prepared.proposal.loop_input.observation,
             )
             if adjusted is not scientific_candidate:
-                loop_result = replace(
-                    loop_result, scientific_model_ledger=adjusted
-                )
+                loop_result = replace(loop_result, scientific_model_ledger=adjusted)
         has_commons = (
             getattr(loop_result, "commons_governance_ledger", None) is not None
         )
-        has_medical = (
-            getattr(loop_result, "medical_belief_ledger", None) is not None
-        )
+        has_medical = getattr(loop_result, "medical_belief_ledger", None) is not None
         if has_commons:
             candidate_digest = _v7_candidate_digest(loop_result)
         else:
@@ -3443,12 +3430,8 @@ class AgentRuntime:
         self._commit_counterfactual_audit(pending.tick)
         self._apply_reflection_journal(pending.tick)
         self._record_reflection_application(pending)
-        experiment_candidate = getattr(
-            pending.loop_result, "experiment_ledger", None
-        )
-        replication_candidate = getattr(
-            pending.loop_result, "replication_ledger", None
-        )
+        experiment_candidate = getattr(pending.loop_result, "experiment_ledger", None)
+        replication_candidate = getattr(pending.loop_result, "replication_ledger", None)
         if replication_candidate is not None:
             from dataclasses import replace as _dc_replace
 
@@ -3504,16 +3487,12 @@ class AgentRuntime:
                 content = getattr(
                     getattr(effective, "utterance", None), "content", None
                 )
-                document = decode_replication_message(
-                    getattr(content, "relations", ())
-                )
+                document = decode_replication_message(getattr(content, "relations", ()))
                 if document is not None:
                     replication_candidate, _reason = mark_replication_attempt(
                         replication_candidate,
                         document,
-                        recipient_entity_id=_cast2(
-                            Talk, effective
-                        ).recipient_id.value,
+                        recipient_entity_id=_cast2(Talk, effective).recipient_id.value,
                         tick=pending.tick,
                     )
         if experiment_candidate is not None:
@@ -3524,9 +3503,7 @@ class AgentRuntime:
             self._loop.restore_replication_ledger(
                 replication_candidate, self._agent.agent_id
             )
-        measurement_candidate = getattr(
-            pending.loop_result, "measurement_ledger", None
-        )
+        measurement_candidate = getattr(pending.loop_result, "measurement_ledger", None)
         if measurement_candidate is not None:
             self._loop.restore_measurement_ledger(
                 measurement_candidate, self._agent.agent_id
@@ -3545,9 +3522,7 @@ class AgentRuntime:
             self._loop.restore_competing_theory_ledger(
                 competing_theory_candidate, self._agent.agent_id
             )
-        medical_candidate = getattr(
-            pending.loop_result, "medical_belief_ledger", None
-        )
+        medical_candidate = getattr(pending.loop_result, "medical_belief_ledger", None)
         if medical_candidate is not None:
             self._loop.restore_medical_belief_ledger(
                 medical_candidate, self._agent.agent_id
@@ -4259,16 +4234,10 @@ class AgentRuntime:
         self._organization_operations = getattr(
             checkpoint, "organization_operations", None
         )
-        self._market_institutions = getattr(
-            checkpoint, "market_institutions", None
-        )
+        self._market_institutions = getattr(checkpoint, "market_institutions", None)
         self._emergent_prices = getattr(checkpoint, "emergent_prices", None)
-        self._credit_relationships = getattr(
-            checkpoint, "credit_relationships", None
-        )
-        self._accounting_ledger = getattr(
-            checkpoint, "accounting_ledger", None
-        )
+        self._credit_relationships = getattr(checkpoint, "credit_relationships", None)
+        self._accounting_ledger = getattr(checkpoint, "accounting_ledger", None)
         if (
             self._accounting_ledger is not None
             and getattr(self._accounting_ledger, "owner_id", None)
@@ -4289,8 +4258,7 @@ class AgentRuntime:
             )
         if (
             self._emergent_prices is not None
-            and getattr(self._emergent_prices, "owner_id", None)
-            != self._agent.agent_id
+            and getattr(self._emergent_prices, "owner_id", None) != self._agent.agent_id
         ):
             raise AgentRuntimeError(
                 AgentRuntimeErrorCode.OWNERSHIP,
@@ -4348,23 +4316,17 @@ class AgentRuntime:
             self._loop.restore_measurement_ledger(
                 measurement_ledger, self._agent.agent_id
             )
-        scientific_model_ledger = getattr(
-            checkpoint, "scientific_model_ledger", None
-        )
+        scientific_model_ledger = getattr(checkpoint, "scientific_model_ledger", None)
         if scientific_model_ledger is not None:
             self._loop.restore_scientific_model_ledger(
                 scientific_model_ledger, self._agent.agent_id
             )
-        competing_theory_ledger = getattr(
-            checkpoint, "competing_theory_ledger", None
-        )
+        competing_theory_ledger = getattr(checkpoint, "competing_theory_ledger", None)
         if competing_theory_ledger is not None:
             self._loop.restore_competing_theory_ledger(
                 competing_theory_ledger, self._agent.agent_id
             )
-        medical_belief_ledger = getattr(
-            checkpoint, "medical_belief_ledger", None
-        )
+        medical_belief_ledger = getattr(checkpoint, "medical_belief_ledger", None)
         if medical_belief_ledger is not None:
             self._loop.restore_medical_belief_ledger(
                 medical_belief_ledger, self._agent.agent_id
@@ -4549,15 +4511,9 @@ class AgentRuntime:
             experiment_ledger=self._loop.experiment_ledger_if_present(),
             replication_ledger=self._loop.replication_ledger_if_present(),
             measurement_ledger=self._loop.measurement_ledger_if_present(),
-            scientific_model_ledger=(
-                self._loop.scientific_model_ledger_if_present()
-            ),
-            competing_theory_ledger=(
-                self._loop.competing_theory_ledger_if_present()
-            ),
-            medical_belief_ledger=(
-                self._loop.medical_belief_ledger_if_present()
-            ),
+            scientific_model_ledger=(self._loop.scientific_model_ledger_if_present()),
+            competing_theory_ledger=(self._loop.competing_theory_ledger_if_present()),
+            medical_belief_ledger=(self._loop.medical_belief_ledger_if_present()),
             commons_governance_ledger=(
                 self._loop.commons_governance_ledger_if_present()
             ),
@@ -5562,9 +5518,7 @@ class AgentRuntime:
             decay_enabled=enabled("_institutional_decay_mode"),
         )
 
-    def export_resilience_owner_keys(
-        self, *, body_id: str, living: bool
-    ) -> object:
+    def export_resilience_owner_keys(self, *, body_id: str, living: bool) -> object:
         """Project allowlisted institution/knowledge keys for resilience capture.
 
         Proven dead owners must not call this exporter. Lane states are ``off``,
@@ -5601,11 +5555,14 @@ class AgentRuntime:
                 return dict(self._retired.civilization_enabled).get(
                     "_institution_concept_mode", False
                 )
-            return getattr(
-                getattr(self._loop, "_institution_concept_mode", None),
-                "value",
-                None,
-            ) == "deterministic"
+            return (
+                getattr(
+                    getattr(self._loop, "_institution_concept_mode", None),
+                    "value",
+                    None,
+                )
+                == "deterministic"
+            )
 
         knowledge_export = self._cultural_channel_export(
             CULTURAL_EVIDENCE_CHANNEL_PRACTICAL_KNOWLEDGE
@@ -5634,11 +5591,7 @@ class AgentRuntime:
                     raise ValueError("practical_knowledge_owner_mismatch")
                 active_keys = tuple(
                     sorted(
-                        {
-                            entry.content_key
-                            for entry in ledger.entries
-                            if entry.active
-                        }
+                        {entry.content_key for entry in ledger.entries if entry.active}
                     )
                 )
         else:
@@ -6099,9 +6052,7 @@ def _candidate_digest(value: object, *, v6: bool, v7: bool = False) -> str:
         digest = (
             replication_state_digest(cast(ReplicationLedger, replication))
             + ":"
-            + scientific_experiment_state_digest(
-                cast(ExperimentLedger, experiment)
-            )
+            + scientific_experiment_state_digest(cast(ExperimentLedger, experiment))
         )
         if measurement is not None:
             from agents.cognition.measurement import MeasurementLedger
@@ -6116,9 +6067,7 @@ def _candidate_digest(value: object, *, v6: bool, v7: bool = False) -> str:
         from agents.cognition.measurement import MeasurementLedger
         from simulation.measurement_checkpoint import measurement_state_digest
 
-        digest += ":" + measurement_state_digest(
-            cast(MeasurementLedger, measurement)
-        )
+        digest += ":" + measurement_state_digest(cast(MeasurementLedger, measurement))
     scientific_model = getattr(value, "scientific_model_ledger", None)
     if scientific_model is not None:
         from agents.cognition.scientific_models import ScientificModelLedger

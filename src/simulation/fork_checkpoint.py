@@ -15,6 +15,7 @@ from typing import Final
 
 from agents.cognition.counterfactual import CounterfactualState
 from agents.cognition.fork_state import CognitiveLoopForkState
+from agents.cognition.routine_policies import RoutineContext, RoutineOwnerState
 from agents.models import AgentId
 from memory import BeliefId, BeliefRevision, SemanticBelief
 from memory.models import Belief, MemoryTrace
@@ -191,14 +192,10 @@ class AgentRuntimeForkState:
         seen_goals: set[str] = set()
         for goal_entry in self.goal_revision_counters:
             if not isinstance(goal_entry, tuple) or len(goal_entry) != 2:
-                raise ForkCheckpointError(
-                "fork_state_invalid", "invalid goal counter"
-            )
+                raise ForkCheckpointError("fork_state_invalid", "invalid goal counter")
             goal_id, count = goal_entry
             if type(goal_id) is not str or goal_id in seen_goals:
-                raise ForkCheckpointError(
-                "fork_state_invalid", "invalid goal counter"
-            )
+                raise ForkCheckpointError("fork_state_invalid", "invalid goal counter")
             seen_goals.add(goal_id)
             revisions.append(
                 (goal_id, require_exact_nonneg_int("goal revision count", count))
@@ -265,9 +262,7 @@ class RunnerForkCheckpoint:
             raise ForkCheckpointError(
                 "fork_state_invalid", "snapshot revision mismatch"
             )
-        registrations = _ordered(
-            "registrations", self.registrations, AgentRegistration
-        )
+        registrations = _ordered("registrations", self.registrations, AgentRegistration)
         if len({item.agent_id for item in registrations}) != len(registrations):
             raise ForkCheckpointError("fork_roster_mismatch", "duplicate registrations")
         owners = _ordered("owner_states", self.owner_states, SubjectiveOwnerForkState)
@@ -287,9 +282,7 @@ class RunnerForkCheckpoint:
             if state.scope.run_id.value != self.run_id.value:
                 raise ForkCheckpointError("fork_state_invalid", "owner run mismatch")
         if type(self.runner_control) is not RunnerRuntimeCheckpoint:
-            raise ForkCheckpointError(
-                "fork_state_invalid", "invalid runner control"
-            )
+            raise ForkCheckpointError("fork_state_invalid", "invalid runner control")
         if self.runner_control.run_id != self.run_id:
             raise ForkCheckpointError(
                 "fork_state_invalid", "runner control run mismatch"
@@ -299,9 +292,7 @@ class RunnerForkCheckpoint:
                 "fork_boundary_not_finalized", "runner tick mismatch"
             )
         if self.runner_control.engine_revision != self.boundary_revision.value:
-            raise ForkCheckpointError(
-                "fork_state_invalid", "runner revision mismatch"
-            )
+            raise ForkCheckpointError("fork_state_invalid", "runner revision mismatch")
         object.__setattr__(self, "registrations", registrations)
         object.__setattr__(self, "owner_states", owners)
         object.__setattr__(self, "runtime_states", runtimes)
@@ -336,17 +327,18 @@ class ResearchResourceHolding:
             int,
             float,
         ):
-            raise ForkCheckpointError(
-                "research_snapshot_invalid", "invalid item count"
-            )
+            raise ForkCheckpointError("research_snapshot_invalid", "invalid item count")
         value = float(self.item_count)
-        if value < 0.0 or value != value or value in (
-            float("inf"),
-            float("-inf"),
-        ):
-            raise ForkCheckpointError(
-                "research_snapshot_invalid", "invalid item count"
+        if (
+            value < 0.0
+            or value != value
+            or value
+            in (
+                float("inf"),
+                float("-inf"),
             )
+        ):
+            raise ForkCheckpointError("research_snapshot_invalid", "invalid item count")
         object.__setattr__(self, "item_count", value)
 
 
@@ -436,9 +428,7 @@ class FinalizedResearchOwnerSnapshot:
                     "research_snapshot_invalid", "invalid memory access operation"
                 )
             operations.append(entry)
-        object.__setattr__(
-            self, "memory_access_operations", tuple(operations)
-        )
+        object.__setattr__(self, "memory_access_operations", tuple(operations))
         object.__setattr__(
             self,
             "belief_histories",
@@ -499,9 +489,7 @@ class FinalizedResearchBoundary:
                 "research_snapshot_invalid", "unsupported research boundary"
             )
         if type(self.run_id) is not RunId:
-            raise ForkCheckpointError(
-                "research_snapshot_invalid", "invalid run_id"
-            )
+            raise ForkCheckpointError("research_snapshot_invalid", "invalid run_id")
         if type(self.boundary_tick) is not Tick:
             raise ForkCheckpointError(
                 "research_snapshot_invalid", "invalid boundary tick"
@@ -514,9 +502,7 @@ class FinalizedResearchBoundary:
             raise ForkCheckpointError(
                 "research_snapshot_invalid", "invalid config fingerprint"
             )
-        owners = _ordered(
-            "owners", self.owners, FinalizedResearchOwnerSnapshot
-        )
+        owners = _ordered("owners", self.owners, FinalizedResearchOwnerSnapshot)
         if len({owner.owner_id for owner in owners}) != len(owners):
             raise ForkCheckpointError(
                 "research_snapshot_invalid", "duplicate research owner"
@@ -543,9 +529,7 @@ class FinalizedResearchBoundary:
         for owner in self.owners:
             if owner.owner_id == agent_id:
                 return owner
-        raise ForkCheckpointError(
-            "research_snapshot_invalid", "unknown research owner"
-        )
+        raise ForkCheckpointError("research_snapshot_invalid", "unknown research owner")
 
 
 def _typed_histories(
@@ -569,9 +553,11 @@ def _typed_histories(
             raise ForkCheckpointError(
                 "research_snapshot_invalid", f"{name} invalid key"
             )
-        if isinstance(revisions, (str, bytes)) or not isinstance(
-            revisions, Sequence
-        ) or not revisions:
+        if (
+            isinstance(revisions, (str, bytes))
+            or not isinstance(revisions, Sequence)
+            or not revisions
+        ):
             raise ForkCheckpointError(
                 "research_snapshot_invalid", f"{name} invalid revisions"
             )
@@ -593,6 +579,97 @@ def _audit_payload(state: AgentRuntimeForkState) -> list[object]:
         }
         for name, values in state.audits
     ]
+
+
+def _routine_context_payload(context: RoutineContext | None) -> object:
+    if context is None:
+        return None
+    return {
+        "location_id": context.location_id,
+        "weather": context.weather,
+        "season": context.season,
+        "temperature": context.temperature,
+        "hazards": None if context.hazards is None else list(context.hazards),
+        "resources": [list(row) for row in context.resources],
+        "exits": [list(row) for row in context.exits],
+        "structures": [list(row) for row in context.structures],
+        "bodies": list(context.bodies),
+        "item_kinds": list(context.item_kinds),
+        "goal_states": [list(row) for row in context.goal_states],
+        "goal_relations": [list(row) for row in context.goal_relations],
+        "overflow": context.overflow,
+    }
+
+
+def _routine_state_payload(state: RoutineOwnerState) -> dict[str, object]:
+    entries = []
+    for entry in state.entries:
+        key = entry.key
+        entries.append(
+            {
+                "key": [key.kind.value, key.origin_id.value, key.selector],
+                "evidence": [
+                    {
+                        "tick": evidence.tick,
+                        "context": _routine_context_payload(evidence.context),
+                        "focus_id": evidence.focus_id,
+                        "intent": {
+                            "label": evidence.intent.label,
+                            "direction": evidence.intent.direction,
+                        },
+                    }
+                    for evidence in entry.evidence
+                ],
+            }
+        )
+    attempt = state.attempt
+    attempt_payload = None
+    if attempt is not None:
+        attempt_payload = {
+            "actor_id": attempt.actor_id.value,
+            "tick": attempt.tick,
+            "key": [
+                attempt.key.kind.value,
+                attempt.key.origin_id.value,
+                attempt.key.selector,
+            ],
+            "command_kind": attempt.command.kind,
+            "context": _routine_context_payload(attempt.context),
+            "focus_id": attempt.focus_id,
+            "intent": {
+                "label": attempt.intent.label,
+                "direction": attempt.intent.direction,
+            },
+            "routine": attempt.routine,
+            "prior_fatigue": attempt.prior_fatigue,
+            "prior_integrity": attempt.prior_integrity,
+            "prior_inventory": [item.value for item in attempt.prior_inventory],
+            "applied": attempt.applied,
+        }
+    return {
+        "owner_id": state.owner_id.value,
+        "entries": entries,
+        "previous_tick": state.previous_tick,
+        "previous_context": _routine_context_payload(state.previous_context),
+        "attempt": attempt_payload,
+        "consecutive_routine_invocations": state.consecutive_routine_invocations,
+        "previous_health": state.previous_health,
+        "previous_unwell": state.previous_unwell,
+    }
+
+
+def _routine_checkpoint_payload(checkpoint: object) -> object:
+    state = getattr(checkpoint, "routine_policy_state", None)
+    if state is None:
+        return None
+    return {
+        "boundary_tick": state.boundary_tick,
+        "policy_id": state.policy_id,
+        "rows": [
+            [owner.value, _routine_state_payload(owner_state)]
+            for owner, owner_state in state.rows
+        ],
+    }
 
 
 def fork_state_digest(checkpoint: RunnerForkCheckpoint) -> str:
@@ -745,12 +822,10 @@ def fork_state_digest(checkpoint: RunnerForkCheckpoint) -> str:
                     runtime_state.cultural_fresh_channels
                 ),
                 "legacy_memory_ids": sorted(
-                    trace.memory_id.value
-                    for trace in runtime_state.legacy_memories
+                    trace.memory_id.value for trace in runtime_state.legacy_memories
                 ),
                 "legacy_belief_ids": sorted(
-                    belief.belief_id.value
-                    for belief in runtime_state.legacy_beliefs
+                    belief.belief_id.value for belief in runtime_state.legacy_beliefs
                 ),
                 "audits": _audit_payload(runtime_state),
                 **(
@@ -790,6 +865,9 @@ def fork_state_digest(checkpoint: RunnerForkCheckpoint) -> str:
         "owners": owners,
         "runtimes": runtimes,
     }
+    routine_payload = _routine_checkpoint_payload(checkpoint.runner_control)
+    if routine_payload is not None:
+        document["routine_policy"] = routine_payload
     encoded = json.dumps(
         document,
         ensure_ascii=False,

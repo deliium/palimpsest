@@ -12,7 +12,7 @@ import hashlib
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypedDict
@@ -60,6 +60,20 @@ from agents.cognition.prospective import default_prospective_policy
 from agents.cognition.reconstruction import LLMMemoryReconstructor
 from agents.cognition.reflection import default_reflection_policy
 from agents.cognition.reputation import default_reputation_policy
+from agents.cognition.routine_policies import (
+    RoutineAttempt,
+    RoutineContext,
+    RoutineDirective,
+    RoutineOutcomeKind,
+    RoutineOwnerState,
+    RoutineWakeCue,
+    build_routine_context,
+    classify_attempt_outcome,
+    empty_routine_state,
+    has_relevant_routine,
+    record_attempt_outcome,
+    screen_observation,
+)
 from agents.cognition.theory_of_mind import default_theory_of_mind_policy
 from agents.cognition.world_model import default_world_model_policy
 from agents.models import Agent, AgentId, Goal, GoalStatus
@@ -212,6 +226,7 @@ from simulation.run_control import (
     GenerationalBoundaryStage,
     GenerationalControlState,
     ResumeMode,
+    RoutinePolicyCheckpoint,
     RunnerCrashInjected,
     RunnerCrashPoint,
     RunnerResumePlan,
@@ -220,6 +235,12 @@ from simulation.run_control import (
 )
 from simulation.runner_models import (
     _V2_CAPABILITY_FLAG_NAMES,
+    RUNNER_SCHEMA_VERSION_V4,
+    RUNNER_SCHEMA_VERSION_V5,
+    RUNNER_SCHEMA_VERSION_V6,
+    RUNNER_SCHEMA_VERSION_V7,
+    RUNNER_SCHEMA_VERSION_V13,
+    RUNNER_SCHEMA_VERSION_V22,
     AgentCognitionSpec,
     AgentRunnerSpec,
     CognitionCounters,
@@ -271,6 +292,7 @@ from social.contracts import RelationshipService
 from social.service import InMemoryRelationshipService
 from world.actions import AgentCommand, require_agent_command
 from world.identifiers import EntityId, WorldRevision
+from world.observations import Observation
 
 _LOG: Final[logging.Logger] = logging.getLogger("simulation.runner")
 _DEFAULT_SCORING_POLICY_ID: Final[str] = "runner-default"
@@ -1054,8 +1076,7 @@ def _measurement_loop_kwargs(config: object) -> _ChannelLoopOptions:
 def _medical_beliefs_loop_kwargs(config: object) -> _ChannelLoopOptions:
     """Enable owner medical beliefs only when the exact v59 spec is present."""
     return {
-        "medical_beliefs_enabled": getattr(config, "medical_beliefs", None)
-        is not None
+        "medical_beliefs_enabled": getattr(config, "medical_beliefs", None) is not None
     }
 
 
@@ -1561,9 +1582,7 @@ def _cognition_config_for(
         if markets_enabled
         else CognitionMarketMode.DISABLED
     )
-    market_policy = (
-        default_market_institution_policy() if markets_enabled else None
-    )
+    market_policy = default_market_institution_policy() if markets_enabled else None
     _LOG.debug(
         "cognition_config_market_institution mode=%s policy_version=%s",
         market_mode.value,
@@ -1599,9 +1618,7 @@ def _cognition_config_for(
         if credit_enabled
         else CognitionCreditMode.DISABLED
     )
-    credit_policy = (
-        default_credit_relationship_policy() if credit_enabled else None
-    )
+    credit_policy = default_credit_relationship_policy() if credit_enabled else None
     if credit_mode is CognitionCreditMode.DETERMINISTIC:
         _LOG.info(
             "credit_relationship_mode mode=%s policy_version=%s",
@@ -2147,6 +2164,64 @@ def _reconstructor_for(
     return DeterministicMemoryReconstructor()
 
 
+_ROUTINE_AUDITED_BASE_VERSIONS: Final[frozenset[str]] = frozenset(
+    {
+        RUNNER_SCHEMA_VERSION_V4,
+        RUNNER_SCHEMA_VERSION_V5,
+        RUNNER_SCHEMA_VERSION_V6,
+        RUNNER_SCHEMA_VERSION_V7,
+        RUNNER_SCHEMA_VERSION_V13,
+        RUNNER_SCHEMA_VERSION_V22,
+    }
+)
+_ROUTINE_NORMALIZED_COGNITION_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "agent_id",
+        "memory_mode",
+        "imagination_mode",
+        "drive_overrides",
+        "consolidation_mode",
+        "reflection_mode",
+        "prospective_mode",
+        "production_knowledge_mode",
+        "production_catalog",
+        "cognitive_budget_mode",
+        "cognitive_budget_limits",
+    }
+)
+
+
+def routine_policy_eligible(config: SimulationRunnerConfig) -> bool:
+    """Whether this audited config may execute routine shortcuts.
+
+    Unreviewed non-default per-agent strategies keep the rich path so their
+    stage work is never silently skipped. The envelope stays valid on other
+    bases; only the shortcut is withheld.
+    """
+    if type(config) is not SimulationRunnerConfig:
+        raise TypeError("config must be SimulationRunnerConfig")
+    if config.routine_policy is None:
+        return False
+    if config.schema_version not in _ROUTINE_AUDITED_BASE_VERSIONS:
+        return False
+    if (
+        config.capability_flags.any_enabled()
+        or config.v3_capability_flags.any_enabled()
+        or config.v4_capability_flags.any_enabled()
+    ):
+        return False
+    for agent in config.agents:
+        baseline = AgentCognitionSpec(agent_id=agent.agent_id)
+        for field_info in fields(AgentCognitionSpec):
+            if field_info.name in _ROUTINE_NORMALIZED_COGNITION_FIELDS:
+                continue
+            if getattr(agent.cognition, field_info.name) != getattr(
+                baseline, field_info.name
+            ):
+                return False
+    return True
+
+
 def _counterpart_resolver(
     translator: RegistrationTranslator,
 ) -> Callable[[EntityId], AgentId | None]:
@@ -2329,6 +2404,18 @@ class _EventDrivenAttempt:
     owner_finalized: bool = False
     collector_acknowledged: bool = False
     boundary_complete: bool = False
+    routine_states: dict[AgentId, RoutineOwnerState] = field(default_factory=dict)
+    routine_screened: dict[AgentId, RoutineContext] = field(default_factory=dict)
+    routine_health: dict[AgentId, tuple[float, bool]] = field(default_factory=dict)
+    routine_attempts: dict[AgentId, tuple[int, RoutineAttempt]] = field(
+        default_factory=dict
+    )
+    routine_flags: dict[AgentId, bool] = field(default_factory=dict)
+    routine_vetoes: dict[AgentId, bool] = field(default_factory=dict)
+    routine_reasons: Counter[str] = field(default_factory=Counter)
+    routine_shortcuts: int = 0
+    routine_eligible: int = 0
+    routine_completion: bool = False
 
     def recovery_required(self) -> RunnerAttemptReceipt:
         return RunnerAttemptReceipt(
@@ -2400,6 +2487,8 @@ class SimulationRunner:
         "_published_boundaries",
         "_retired_owner_count",
         "_retirement_unsupported_count",
+        "_routine_enabled",
+        "_routine_states",
         "_run_config",
         "_run_id",
         "_runtimes",
@@ -2449,6 +2538,8 @@ class SimulationRunner:
         self._event_driven_attempt: _EventDrivenAttempt | None = None
         self._event_driven_wake_states: dict[AgentId, OwnerWakeState] = {}
         self._event_driven_newly_bound: tuple[AgentId, ...] = ()
+        self._routine_enabled = routine_policy_eligible(config)
+        self._routine_states: dict[AgentId, RoutineOwnerState] = {}
         self._runtimes = tuple(runtimes)
         self._agents = tuple(agents)
         self._active_ordinals = self._build_active_ordinals()
@@ -2491,9 +2582,9 @@ class SimulationRunner:
         self._cultural_capture_failure_code: str | None = None
         self._cultural_capture_last_boundary: int | None = None
         self._cultural_missing_prefix_through: int | None = None
-        self._commons_governance_boundary_sink: (
-            CommonsGovernanceBoundarySink | None
-        ) = None
+        self._commons_governance_boundary_sink: CommonsGovernanceBoundarySink | None = (
+            None
+        )
         self._commons_governance_capture_failed = False
         self._commons_governance_capture_failure_boundary: int | None = None
         self._commons_governance_capture_failure_code: str | None = None
@@ -3114,9 +3205,7 @@ class SimulationRunner:
                     config.v4_capability_flags.infrastructure_networks
                 ),
                 travel_network_active=travel_network_active,
-                supply_chains_active=(
-                    config.v4_capability_flags.supply_chains
-                ),
+                supply_chains_active=(config.v4_capability_flags.supply_chains),
                 skill_policy=skill_kwargs.get("skill_policy"),
                 skill_entity_ids=skill_ids or None,
                 teaching_policy=teaching_kwargs.get("teaching_policy"),
@@ -3137,9 +3226,7 @@ class SimulationRunner:
                 ),
                 overexploitation_active=config.overexploitation is not None,
                 disasters=(
-                    config.disasters
-                    if config.v4_capability_flags.disasters
-                    else None
+                    config.disasters if config.v4_capability_flags.disasters else None
                 ),
             )
             _LOG.debug(
@@ -3337,21 +3424,15 @@ class SimulationRunner:
                     organized_conflict_enabled=(
                         config.v4_capability_flags.organized_conflict
                     ),
-                    supply_chains_active=(
-                        config.v4_capability_flags.supply_chains
-                    ),
-                    markets_enabled=(
-                        config.v4_capability_flags.markets_credit
-                    ),
+                    supply_chains_active=(config.v4_capability_flags.supply_chains),
+                    markets_enabled=(config.v4_capability_flags.markets_credit),
                     structured_commitments_active=(
                         config.structured_commitments is not None
                     ),
                     subjective_valuation_active=(
                         config.subjective_valuation is not None
                     ),
-                    durable_records_active=(
-                        config.durable_records is not None
-                    ),
+                    durable_records_active=(config.durable_records is not None),
                     regional_migration_mode=(
                         None
                         if config.regions_migration is None
@@ -3782,6 +3863,9 @@ class SimulationRunner:
                 }
                 runner._event_driven_wake_states = dict(scheduler.rows)
                 runner._event_driven_newly_bound = scheduler.newly_bound
+            routine_state = control.routine_policy_state
+            if routine_state is not None:
+                runner._routine_states = dict(routine_state.rows)
             if control.generational_control_state is not None:
                 gcs = control.generational_control_state
                 runner._generational_progress = gcs.progress
@@ -3845,6 +3929,11 @@ class SimulationRunner:
             raise RunnerConstructionError(
                 RunnerConstructionErrorCode.INVALID_CONFIG,
                 stage="event_driven_arbiter_unsupported",
+            )
+        if arbiter is not None and self._config.routine_policy is not None:
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.INVALID_CONFIG,
+                stage="routine_arbiter_unsupported",
             )
         """Attach a trusted pre-admission intervention arbiter (experiments only)."""
         self._intervention_arbiter = arbiter
@@ -4005,7 +4094,8 @@ class SimulationRunner:
                 observation = self._engine.observation_for(runtime.agent_id)
                 civilization.stage_observation(runtime.agent_id.value, observation)
 
-        if scheduler is not None:
+        routine_enabled = self._routine_enabled
+        if scheduler is not None or routine_enabled:
             attempt = _EventDrivenAttempt(
                 tick_value,
                 batch.revision.value,
@@ -4013,49 +4103,124 @@ class SimulationRunner:
                 pendings,
                 commands,
                 cognitive_lod_rows,
+                routine_states=self._routine_states.copy(),
             )
             self._event_driven_attempt = attempt
         try:
             for ordinal in tuple(self._active_ordinals):
                 runtime = self._runtimes[ordinal]
-                observation = self._engine.observation_for(runtime.agent_id)
+                owner = runtime.agent_id
+                observation = self._engine.observation_for(owner)
                 if stage_grounding and civilization is not None:
-                    civilization.stage_observation(runtime.agent_id.value, observation)
+                    civilization.stage_observation(owner.value, observation)
                 directive = None
                 if self._cognitive_lod_resolver is not None:
                     directive = self._cognitive_lod_resolver.directive_for(
-                        runtime.agent_id, tick_value
+                        owner, tick_value
                     )
+                if attempt is not None and runtime.observes_terminal(observation):
+                    attempt.wake_states.pop(owner, None)
+                    attempt.routine_states.pop(owner, None)
+                    attempt.routine_screened.pop(owner, None)
+                    attempt.routine_health.pop(owner, None)
+                    attempt.terminal_owners.append(owner)
+                    continue
+                routine_state: RoutineOwnerState | None = None
+                routine_queued_veto = False
+                routine_relevant = False
+                routine_cues: tuple[RoutineWakeCue, ...] = ()
+                due_interval = runtime.scheduled_reflection_interval_if_due(
+                    tick_value, directive
+                )
+                reflection_due = due_interval is not None
+                if routine_enabled and attempt is not None:
+                    routine_state = attempt.routine_states.get(owner)
+                    if routine_state is None:
+                        routine_state = empty_routine_state(owner)
+                    routine_state, routine_queued_veto = self._fold_routine_attempt(
+                        attempt, owner, routine_state, observation
+                    )
+                    attempt.routine_states[owner] = routine_state
+                    context = build_routine_context(
+                        observation, tuple(runtime.agent.goals)
+                    )
+                    if context is not None:
+                        attempt.routine_screened[owner] = context
+                    body = observation.self_body
+                    if body is not None:
+                        attempt.routine_health[owner] = (
+                            body.health.value,
+                            body.symptom_cue == "unwell",
+                        )
+                    routine_relevant = (
+                        routine_state.attempt is not None
+                        or routine_queued_veto
+                        or has_relevant_routine(routine_state, observation)
+                    )
+                reasons: tuple[WakeReason, ...] = ()
                 if scheduler is not None and attempt is not None:
-                    if runtime.observes_terminal(observation):
-                        attempt.wake_states.pop(runtime.agent_id, None)
-                        attempt.terminal_owners.append(runtime.agent_id)
-                        continue
                     reasons, state = plan_owner_wake(
                         scheduler,
                         observation,
                         tuple(
                             (goal.goal_id, goal.status) for goal in runtime.agent.goals
                         ),
-                        runtime.scheduled_reflection_interval_if_due(
-                            tick_value, directive
-                        ),
-                        attempt.wake_states.get(runtime.agent_id),
+                        due_interval,
+                        attempt.wake_states.get(owner),
                     )
-                    attempt.wake_states[runtime.agent_id] = state
+                    attempt.wake_states[owner] = state
                     attempt.wake_counts.update(reasons)
-                    if not reasons:
-                        attempt.idle_count += 1
-                        continue
-                if directive is None:
-                    prepared = await runtime.prepare_observation(
-                        observation, token=batch.token
+                if (
+                    routine_enabled
+                    and routine_relevant
+                    and routine_state is not None
+                    and attempt is not None
+                ):
+                    escalation = screen_observation(
+                        routine_state,
+                        observation,
+                        goals=tuple(runtime.agent.goals),
+                        reflection_due=reflection_due,
+                        previous_result_signal=routine_queued_veto,
                     )
-                else:
+                    routine_cues = escalation.wake_cues
+                    for reason in escalation.reasons:
+                        attempt.routine_reasons[reason.value] += 1
+                if scheduler is not None and not reasons and not routine_cues:
+                    if attempt is not None:
+                        attempt.idle_count += 1
+                    continue
+                routine_directive = None
+                if routine_enabled and routine_state is not None:
+                    routine_directive = RoutineDirective(
+                        routine_state,
+                        reflection_due=reflection_due,
+                        previous_result_signal=routine_queued_veto,
+                    )
+                    if attempt is not None:
+                        attempt.routine_eligible += 1
+                if routine_directive is not None and directive is not None:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
                         fidelity_directive=directive,
+                        routine_directive=routine_directive,
+                    )
+                elif routine_directive is not None:
+                    prepared = await runtime.prepare_observation(
+                        observation,
+                        token=batch.token,
+                        routine_directive=routine_directive,
+                    )
+                elif directive is not None:
+                    prepared = await runtime.prepare_observation(
+                        observation,
+                        token=batch.token,
+                        fidelity_directive=directive,
+                    )
+                else:
+                    prepared = await runtime.prepare_observation(
+                        observation, token=batch.token
                     )
                 if type(prepared) is not PreparedObservation:
                     _LOG.debug(
@@ -4080,6 +4245,31 @@ class SimulationRunner:
                 pending = await runtime.bind_effective_command(
                     prepared, effective_command=effective
                 )
+                proposal = prepared.proposal
+                if (
+                    routine_enabled
+                    and attempt is not None
+                    and proposal.routine_attempt is not None
+                ):
+                    if pending.submission.command == proposal.proposed_command:
+                        attempt.routine_attempts[owner] = (
+                            len(submissions),
+                            proposal.routine_attempt,
+                        )
+                    elif proposal.routine_policy:
+                        staged = attempt.routine_states.get(owner)
+                        if staged is None:
+                            staged = empty_routine_state(owner)
+                        attempt.routine_states[owner] = record_attempt_outcome(
+                            staged,
+                            proposal.routine_attempt,
+                            RoutineOutcomeKind.REJECTED,
+                        )
+                        attempt.routine_vetoes[owner] = True
+                if routine_enabled and attempt is not None:
+                    attempt.routine_flags[owner] = proposal.routine_policy
+                    if proposal.routine_policy:
+                        attempt.routine_shortcuts += 1
                 if directive is not None and self._cognitive_lod_sink is not None:
                     cognitive_lod_rows.append(
                         CognitiveLodOwnerRow(
@@ -4247,8 +4437,10 @@ class SimulationRunner:
                     len(submissions),
                 )
                 return RunnerAttemptReceipt(
-                    tick=tick_value, status=RunnerAttemptStatus.ABORTED,
-                    submission_count=len(submissions), finalized_count=0,
+                    tick=tick_value,
+                    status=RunnerAttemptStatus.ABORTED,
+                    submission_count=len(submissions),
+                    finalized_count=0,
                     stop_reason=RunnerStopReasonCode.AUTHORITY_FAILURE,
                 )
             if civilization is not None:
@@ -4541,6 +4733,79 @@ class SimulationRunner:
             pass
         attempt.durable_commit_task = None
 
+    def _fold_routine_attempt(
+        self,
+        attempt: _EventDrivenAttempt,
+        owner: AgentId,
+        state: RoutineOwnerState,
+        observation: Observation,
+    ) -> tuple[RoutineOwnerState, bool]:
+        queued = attempt.routine_vetoes.pop(owner, False)
+        previous = state.attempt
+        if previous is None:
+            return state, queued
+        outcome = classify_attempt_outcome(previous, observation)
+        if previous.applied is not True:
+            outcome = (
+                RoutineOutcomeKind.REJECTED
+                if previous.applied is False
+                else RoutineOutcomeKind.UNKNOWN
+            )
+        if outcome is RoutineOutcomeKind.UNKNOWN and not previous.routine:
+            return replace(state, attempt=None), queued
+        updated = record_attempt_outcome(state, previous, outcome)
+        if outcome is RoutineOutcomeKind.UNKNOWN and previous.routine:
+            queued = True
+        return updated, queued
+
+    def _complete_routine_attempts(
+        self, attempt: _EventDrivenAttempt, result: TickResult
+    ) -> None:
+        rows = {row.ordinal: row for row in result.resolutions}
+        for owner, (ordinal, staged) in attempt.routine_attempts.items():
+            row = rows.get(ordinal)
+            applied = (
+                row is not None
+                and row.tick.value == attempt.tick
+                and row.agent_id == owner
+                and row.command == staged.command
+                and row.status is ActionResolutionStatus.APPLIED
+            )
+            state = attempt.routine_states.get(owner)
+            if state is None:
+                state = empty_routine_state(owner)
+            attempt.routine_states[owner] = replace(
+                state, attempt=replace(staged, applied=applied)
+            )
+        for owner, state in list(attempt.routine_states.items()):
+            flag = attempt.routine_flags.get(owner)
+            if flag is True:
+                state = replace(
+                    state,
+                    consecutive_routine_invocations=(
+                        state.consecutive_routine_invocations + 1
+                    ),
+                )
+            elif flag is False:
+                state = replace(state, consecutive_routine_invocations=0)
+            context = attempt.routine_screened.get(owner)
+            if context is not None:
+                state = replace(
+                    state,
+                    previous_tick=attempt.tick,
+                    previous_context=context,
+                )
+            health = attempt.routine_health.get(owner)
+            if health is not None:
+                state = replace(
+                    state,
+                    previous_health=health[0],
+                    previous_unwell=health[1],
+                )
+            attempt.routine_states[owner] = state
+        attempt.routine_attempts.clear()
+        attempt.routine_completion = True
+
     async def _complete_event_driven_attempt(
         self, attempt: _EventDrivenAttempt, result: TickResult
     ) -> RunnerAttemptReceipt:
@@ -4548,6 +4813,8 @@ class SimulationRunner:
             attempt.blocked = True
             return attempt.recovery_required()
         tick = attempt.tick
+        if self._routine_enabled and not attempt.routine_completion:
+            self._complete_routine_attempts(attempt, result)
         if not attempt.population_synced:
             for owner in attempt.terminal_owners:
                 self._runtimes_by_agent(owner).finalize_observed_death(
@@ -4600,6 +4867,13 @@ class SimulationRunner:
             raise
         self._event_driven_wake_states = attempt.wake_states
         self._event_driven_newly_bound = attempt.newly_bound
+        if self._routine_enabled:
+            roster = {runtime.agent_id for runtime in self._runtimes}
+            self._routine_states = {
+                owner: state
+                for owner, state in attempt.routine_states.items()
+                if owner in roster
+            }
         self._event_driven_attempt = None
         _LOG.debug(
             "event_driven_tick_finalized tick=%s observed_live_count=%s "
@@ -4610,6 +4884,19 @@ class SimulationRunner:
             attempt.idle_count,
             {reason.value: attempt.wake_counts[reason] for reason in WakeReason},
         )
+        if self._routine_enabled:
+            _LOG.debug(
+                "routine_policies_tick_finalized tick=%s eligible_invocations=%s "
+                "shortcut_count=%s rich_fallback_count=%s reason_counts=%s",
+                tick,
+                attempt.routine_eligible,
+                attempt.routine_shortcuts,
+                attempt.routine_eligible - attempt.routine_shortcuts,
+                {
+                    reason: attempt.routine_reasons[reason]
+                    for reason in sorted(attempt.routine_reasons)
+                },
+            )
         return receipt
 
     async def recover_pending_finalizations(self) -> RunnerAttemptReceipt:
@@ -4619,7 +4906,7 @@ class SimulationRunner:
         Committed objective history is never rolled back or duplicated.
         """
         self._ensure_started()
-        if self._config.event_driven_cognition is not None:
+        if self._config.event_driven_cognition is not None or self._routine_enabled:
             attempt = self._event_driven_attempt
             if attempt is None:
                 return RunnerAttemptReceipt(
@@ -5053,9 +5340,7 @@ class SimulationRunner:
         if sink is None:
             return
         if len(rows) > MAX_COGNITIVE_LOD_REPORT_OWNER_ROWS:
-            self._fail_cognitive_lod_capture(
-                "capture_quota_exceeded", observation_tick
-            )
+            self._fail_cognitive_lod_capture("capture_quota_exceeded", observation_tick)
             return
         try:
             ordered = tuple(sorted(rows, key=lambda row: row.agent_id.value))
@@ -5069,9 +5354,7 @@ class SimulationRunner:
                 return
             sink.publish(frame)
         except CognitiveLodCaptureQuotaExceeded:
-            self._fail_cognitive_lod_capture(
-                "capture_quota_exceeded", observation_tick
-            )
+            self._fail_cognitive_lod_capture("capture_quota_exceeded", observation_tick)
         except (TypeError, ValueError):
             self._fail_cognitive_lod_capture("capture_mismatch", observation_tick)
         except Exception:
@@ -5129,9 +5412,7 @@ class SimulationRunner:
             living = runtime.status is not AgentRuntimeStatus.TERMINAL
             thirst_tenths: int | None = None
             entity_id = entity_by_agent.get(runtime.agent_id)
-            body = (
-                None if entity_id is None else body_by_entity.get(entity_id)
-            )
+            body = None if entity_id is None else body_by_entity.get(entity_id)
             if body is not None:
                 living = body.life_status is LifeStatus.ALIVE
                 thirst_tenths = round(round_physical(body.thirst.value) * 10.0)
@@ -6061,9 +6342,7 @@ class SimulationRunner:
 
         snapshot = _engine_snapshot(
             self._engine,
-            snapshot_id=SnapshotId(
-                f"resilience-{self._run_id.value}-t{boundary_tick}"
-            ),
+            snapshot_id=SnapshotId(f"resilience-{self._run_id.value}-t{boundary_tick}"),
             next_tick=Tick(boundary_tick),
         )
         try:
@@ -6076,9 +6355,7 @@ class SimulationRunner:
                     )
 
             body_by_id = {body.entity_id: body for body in snapshot.bodies}
-            runtime_by_agent = {
-                runtime.agent_id: runtime for runtime in self._runtimes
-            }
+            runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
 
             body_rows: list[ResilienceBodyRow] = []
             for registration in sorted(
@@ -6269,9 +6546,7 @@ class SimulationRunner:
                 )
             body_hash = live_hash
 
-        body_by_id = {
-            body.entity_id: body for body in self._engine.detached_bodies()
-        }
+        body_by_id = {body.entity_id: body for body in self._engine.detached_bodies()}
         runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
 
         registration_rows: list[InstitutionNetworkRegistrationRow] = []
@@ -6330,11 +6605,7 @@ class SimulationRunner:
                 if not isinstance(scope_subject, str) or not scope_subject:
                     continue
                 end_tick = getattr(mandate, "end_tick", None)
-                last_tick = (
-                    boundary_tick
-                    if end_tick is None
-                    else int(end_tick)
-                )
+                last_tick = boundary_tick if end_tick is None else int(end_tick)
                 mandate_rows.append(
                     InstitutionNetworkMandateRow(
                         owner_agent_id=registration.agent_id.value,
@@ -6620,9 +6891,7 @@ class SimulationRunner:
             claim_rows.extend(claims)
             for concept in getattr(ledger, "concepts", ()) or ():
                 for record in getattr(concept, "records", ()) or ():
-                    kind = getattr(
-                        getattr(record, "record_kind", None), "value", None
-                    )
+                    kind = getattr(getattr(record, "record_kind", None), "value", None)
                     anchor = getattr(record, "anchor_id", None)
                     if kind in {"artifact", "repository"} and type(anchor) is str:
                         claim_anchor_kinds[kind].add(anchor)
@@ -6760,9 +7029,7 @@ class SimulationRunner:
                 )
 
         registrations = self._engine.ordered_registrations
-        body_by_id = {
-            body.entity_id: body for body in self._engine.detached_bodies()
-        }
+        body_by_id = {body.entity_id: body for body in self._engine.detached_bodies()}
         runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
 
         registration_rows: list[PoliticsRegistrationRow] = []
@@ -6922,8 +7189,7 @@ class SimulationRunner:
                 or receipt.resulting_tick != boundary_tick
                 or receipt.resulting_revision != boundary_revision
                 or receipt.base_revision != tick_result.base_revision.value
-                or receipt.resulting_revision
-                != tick_result.resulting_revision.value
+                or receipt.resulting_revision != tick_result.resulting_revision.value
                 or receipt.event_count != len(tick_result.events)
             ):
                 raise IdeologyBeliefEvidenceError(
@@ -6964,13 +7230,9 @@ class SimulationRunner:
             )
 
         registrations = self._engine.ordered_registrations
-        body_by_id = {
-            body.entity_id: body for body in self._engine.detached_bodies()
-        }
+        body_by_id = {body.entity_id: body for body in self._engine.detached_bodies()}
         runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
-        bundle_by_agent = {
-            bundle.runtime.agent_id: bundle for bundle in self._agents
-        }
+        bundle_by_agent = {bundle.runtime.agent_id: bundle for bundle in self._agents}
         entity_to_agent = {
             registration.entity_id.value: registration.agent_id.value
             for registration in registrations
@@ -6996,9 +7258,7 @@ class SimulationRunner:
         revision_total = 0
         memory_lookup: dict[tuple[str, str], MemoryTrace | None] = {}
 
-        for registration in sorted(
-            registrations, key=lambda item: item.agent_id.value
-        ):
+        for registration in sorted(registrations, key=lambda item: item.agent_id.value):
             body = body_by_id.get(registration.entity_id)
             if body is None:
                 raise IdeologyBeliefEvidenceError(
@@ -7019,13 +7279,8 @@ class SimulationRunner:
                 coverage_codes.add("owner_runtime_missing")
                 continue
             scope = bundle.bundle.scope
-            if (
-                scope.run_id != expected_run
-                or scope.owner_id != registration.agent_id
-            ):
-                raise IdeologyBeliefEvidenceError(
-                    "ideology_belief_evidence_ownership"
-                )
+            if scope.run_id != expected_run or scope.owner_id != registration.agent_id:
+                raise IdeologyBeliefEvidenceError("ideology_belief_evidence_ownership")
             try:
                 semantic_heads = await bundle.bundle.belief.snapshot()
                 legacy_beliefs = runtime._snapshot_legacy_beliefs_for_research()
@@ -7058,9 +7313,7 @@ class SimulationRunner:
                 if atom is None:
                     continue
                 if history_calls >= MAX_BOUNDARY_HISTORY_CALLS:
-                    raise IdeologyBeliefEvidenceError(
-                        "ideology_belief_evidence_quota"
-                    )
+                    raise IdeologyBeliefEvidenceError("ideology_belief_evidence_quota")
                 history_calls += 1
                 try:
                     history = await bundle.bundle.belief.history(head.belief_id)
@@ -7072,9 +7325,7 @@ class SimulationRunner:
                     continue
                 revision_total += len(history.revisions)
                 if revision_total > MAX_BOUNDARY_REVISIONS:
-                    raise IdeologyBeliefEvidenceError(
-                        "ideology_belief_evidence_quota"
-                    )
+                    raise IdeologyBeliefEvidenceError("ideology_belief_evidence_quota")
                 if history.belief != head:
                     raise IdeologyBeliefEvidenceError(
                         "ideology_belief_evidence_corrupt_batch"
@@ -7107,8 +7358,7 @@ class SimulationRunner:
                 )
                 if (
                     previous is not None
-                    and previous.activation_state
-                    is BeliefActivationState.ACTIVE
+                    and previous.activation_state is BeliefActivationState.ACTIVE
                     and canonical_claim_identity(previous.claim) == identity
                 ):
                     continue
@@ -7148,8 +7398,7 @@ class SimulationRunner:
                         continue
                     if (
                         trace.owner_id != registration.agent_id
-                        or trace.provenance.kind
-                        is not MemorySourceKind.COMMUNICATED
+                        or trace.provenance.kind is not MemorySourceKind.COMMUNICATED
                     ):
                         continue
                     transmission = trace.provenance.transmission
@@ -7207,9 +7456,7 @@ class SimulationRunner:
             or self._engine.tick.value != boundary_tick
             or self._engine.revision.value != boundary_revision
         ):
-            raise IdeologyBeliefEvidenceError(
-                "ideology_belief_evidence_cursor_changed"
-            )
+            raise IdeologyBeliefEvidenceError("ideology_belief_evidence_cursor_changed")
 
         coverage = IdeologyBeliefCoverage(
             living_owners=len(living),
@@ -7279,9 +7526,7 @@ class SimulationRunner:
         from world.models import LifeStatus
 
         if type(study) is not ReligionLikeStudy:
-            raise ReligionLikeEvidenceError(
-                "religion_like_evidence_invalid_study"
-            )
+            raise ReligionLikeEvidenceError("religion_like_evidence_invalid_study")
 
         await self._assert_finalized_boundary_ready(allow_terminal=True)
         boundary_tick = self._ticks_committed
@@ -7289,34 +7534,25 @@ class SimulationRunner:
 
         if boundary_tick > 0:
             if not self._finalized_tick_receipts:
-                raise ReligionLikeEvidenceError(
-                    "religion_like_evidence_corrupt_batch"
-                )
+                raise ReligionLikeEvidenceError("religion_like_evidence_corrupt_batch")
             receipt = self._finalized_tick_receipts[-1]
             tick_result = self._engine.last_tick_result
             if tick_result is None:
-                raise ReligionLikeEvidenceError(
-                    "religion_like_evidence_corrupt_batch"
-                )
+                raise ReligionLikeEvidenceError("religion_like_evidence_corrupt_batch")
             if (
                 receipt.tick != boundary_tick - 1
                 or receipt.resulting_tick != boundary_tick
                 or receipt.resulting_revision != boundary_revision
                 or receipt.base_revision != tick_result.base_revision.value
-                or receipt.resulting_revision
-                != tick_result.resulting_revision.value
+                or receipt.resulting_revision != tick_result.resulting_revision.value
                 or receipt.event_count != len(tick_result.events)
             ):
-                raise ReligionLikeEvidenceError(
-                    "religion_like_evidence_corrupt_batch"
-                )
+                raise ReligionLikeEvidenceError("religion_like_evidence_corrupt_batch")
             live_hash = objective_projection_hash(
                 self._engine.detached_objective_projection()
             )
             if live_hash != receipt.objective_state_hash:
-                raise ReligionLikeEvidenceError(
-                    "religion_like_evidence_corrupt_batch"
-                )
+                raise ReligionLikeEvidenceError("religion_like_evidence_corrupt_batch")
             seen_event_ids: set[str] = set()
             for record in tick_result.events:
                 event = record.event
@@ -7342,14 +7578,10 @@ class SimulationRunner:
         bodies = self._engine.detached_bodies()
         body_by_id = {body.entity_id: body for body in bodies}
         if len(body_by_id) != len(bodies):
-            raise ReligionLikeEvidenceError(
-                "religion_like_evidence_corrupt_batch"
-            )
+            raise ReligionLikeEvidenceError("religion_like_evidence_corrupt_batch")
         runtime_by_agent = {runtime.agent_id: runtime for runtime in self._runtimes}
         if len(runtime_by_agent) != len(self._runtimes):
-            raise ReligionLikeEvidenceError(
-                "religion_like_evidence_corrupt_batch"
-            )
+            raise ReligionLikeEvidenceError("religion_like_evidence_corrupt_batch")
         seen_entities: set[object] = set()
         seen_agents: set[object] = set()
         living: list[str] = []
@@ -7358,31 +7590,23 @@ class SimulationRunner:
         rows: list[CodedEvidenceRow] = []
         coverage: list[OwnerLaneCoverage] = []
 
-        for registration in sorted(
-            registrations, key=lambda item: item.agent_id.value
-        ):
+        for registration in sorted(registrations, key=lambda item: item.agent_id.value):
             if (
                 registration.entity_id in seen_entities
                 or registration.agent_id in seen_agents
             ):
-                raise ReligionLikeEvidenceError(
-                    "religion_like_evidence_corrupt_batch"
-                )
+                raise ReligionLikeEvidenceError("religion_like_evidence_corrupt_batch")
             seen_entities.add(registration.entity_id)
             seen_agents.add(registration.agent_id)
             body = body_by_id.get(registration.entity_id)
             if body is None:
-                raise ReligionLikeEvidenceError(
-                    "religion_like_evidence_corrupt_batch"
-                )
+                raise ReligionLikeEvidenceError("religion_like_evidence_corrupt_batch")
             if body.life_status is not LifeStatus.ALIVE:
                 continue
             owner_id = registration.agent_id.value
             living.append(owner_id)
             if len(living) > MAX_BOUNDARY_OWNERS:
-                raise ReligionLikeEvidenceError(
-                    "religion_like_evidence_quota"
-                )
+                raise ReligionLikeEvidenceError("religion_like_evidence_quota")
             runtime = runtime_by_agent.get(registration.agent_id)
             if runtime is None:
                 reason = "owner_missing"
@@ -7421,9 +7645,7 @@ class SimulationRunner:
             or self._engine.tick.value != boundary_tick
             or self._engine.revision.value != boundary_revision
         ):
-            raise ReligionLikeEvidenceError(
-                "religion_like_evidence_cursor_changed"
-            )
+            raise ReligionLikeEvidenceError("religion_like_evidence_cursor_changed")
         if len(coverage) != len(living) * len(selected_lanes):
             raise ReligionLikeEvidenceError(
                 "religion_like_evidence_incomplete_coverage"
@@ -7489,6 +7711,19 @@ class SimulationRunner:
                 ),
             )
         scheduler = self._config.event_driven_cognition
+        routine_checkpoint = None
+        if self._routine_enabled:
+            assert self._config.routine_policy is not None
+            routine_checkpoint = RoutinePolicyCheckpoint(
+                self._ticks_committed,
+                self._config.routine_policy.policy_id,
+                tuple(
+                    sorted(
+                        self._routine_states.items(),
+                        key=lambda row: row[0].value,
+                    )
+                ),
+            )
         return RunnerRuntimeCheckpoint(
             run_id=self._run_id,
             ticks_committed=self._ticks_committed,
@@ -7516,6 +7751,7 @@ class SimulationRunner:
                     self._event_driven_newly_bound,
                 )
             ),
+            routine_policy_state=routine_checkpoint,
         )
 
     async def export_regional_destination_traces(
@@ -7566,6 +7802,20 @@ class SimulationRunner:
         scheduler = _validate_event_driven_checkpoint(
             self._config, self._engine, checkpoint
         )
+        routine_checkpoint = checkpoint.routine_policy_state
+        if self._routine_enabled:
+            if routine_checkpoint is None:
+                raise ValueError("routine_checkpoint_required")
+            assert self._config.routine_policy is not None
+            if routine_checkpoint.policy_id != self._config.routine_policy.policy_id:
+                raise ValueError("routine_checkpoint_policy_mismatch")
+            if routine_checkpoint.boundary_tick != checkpoint.ticks_committed:
+                raise ValueError("routine_checkpoint_boundary_mismatch")
+            roster = {runtime.agent_id for runtime in self._runtimes}
+            if any(owner not in roster for owner, _state in routine_checkpoint.rows):
+                raise ValueError("routine_checkpoint_owner_mismatch")
+        elif routine_checkpoint is not None:
+            raise ValueError("routine_checkpoint_unexpected")
         for state in checkpoint.runtime_states:
             ledger = getattr(state, "office_concepts", None)
             if (
@@ -7799,6 +8049,8 @@ class SimulationRunner:
         if scheduler is not None:
             self._event_driven_wake_states = dict(scheduler.rows)
             self._event_driven_newly_bound = scheduler.newly_bound
+        if routine_checkpoint is not None:
+            self._routine_states = dict(routine_checkpoint.rows)
         self._started = True
         self._rebuild_active_ordinals()
         _LOG.info(
@@ -7994,13 +8246,9 @@ class SimulationRunner:
                 self.export_organization_operation_ledgers()
             ),
             organization_agency_ledgers=(self.export_organization_agency_ledgers()),
-            market_institution_ledgers=(
-                self.export_market_institution_ledgers()
-            ),
+            market_institution_ledgers=(self.export_market_institution_ledgers()),
             emergent_price_ledgers=(self.export_emergent_price_ledgers()),
-            credit_relationship_ledgers=(
-                self.export_credit_relationship_ledgers()
-            ),
+            credit_relationship_ledgers=(self.export_credit_relationship_ledgers()),
             accounting_ledgers=self.export_accounting_ledgers(),
             formal_rule_ledgers=(self.export_formal_rule_ledgers()),
             experiment_ledgers=(self.export_experiment_ledgers()),
@@ -8522,9 +8770,7 @@ class SimulationRunner:
             retired = record is not None
             if ledger is None:
                 retired_checkpoint = getattr(record, "runtime_checkpoint", None)
-                ledger = getattr(
-                    retired_checkpoint, "medical_belief_ledger", None
-                )
+                ledger = getattr(retired_checkpoint, "medical_belief_ledger", None)
             if ledger is None:
                 loop_enabled = bool(
                     getattr(runtime._loop, "_medical_beliefs_enabled", False)
@@ -8585,9 +8831,7 @@ class SimulationRunner:
             record = getattr(runtime, "retired_record", None)
             if ledger is None and record is not None:
                 retired_checkpoint = getattr(record, "runtime_checkpoint", None)
-                ledger = getattr(
-                    retired_checkpoint, "commons_governance_ledger", None
-                )
+                ledger = getattr(retired_checkpoint, "commons_governance_ledger", None)
             if type(ledger) is CommonsLedger:
                 ledgers.append(ledger)
             else:
@@ -9643,21 +9887,15 @@ class SimulationRunner:
                 organized_conflict_enabled=(
                     self._config.v4_capability_flags.organized_conflict
                 ),
-                supply_chains_active=(
-                    self._config.v4_capability_flags.supply_chains
-                ),
-                markets_enabled=(
-                    self._config.v4_capability_flags.markets_credit
-                ),
+                supply_chains_active=(self._config.v4_capability_flags.supply_chains),
+                markets_enabled=(self._config.v4_capability_flags.markets_credit),
                 structured_commitments_active=(
                     self._config.structured_commitments is not None
                 ),
                 subjective_valuation_active=(
                     self._config.subjective_valuation is not None
                 ),
-                durable_records_active=(
-                    self._config.durable_records is not None
-                ),
+                durable_records_active=(self._config.durable_records is not None),
                 regional_migration_mode=(
                     None
                     if self._config.regions_migration is None
@@ -10210,9 +10448,7 @@ def _engine_snapshot(
             state=state,
             lifecycle_records=tuple(engine.lifecycle_records),
             kinship_edges=kinship_edges,
-            dependency_need_registers=tuple(
-                engine._dependency_need_registers.values()
-            ),
+            dependency_need_registers=tuple(engine._dependency_need_registers.values()),
             environmental_dynamics=engine._environmental_dynamics,
             disease_spec=engine._disease_mechanics,
             travel_network_active=engine.travel_network_active,
@@ -10259,9 +10495,7 @@ def _engine_snapshot(
             state=state,
             lifecycle_records=tuple(engine.lifecycle_records),
             kinship_edges=kinship_edges,
-            dependency_need_registers=tuple(
-                engine._dependency_need_registers.values()
-            ),
+            dependency_need_registers=tuple(engine._dependency_need_registers.values()),
             environmental_dynamics=engine._environmental_dynamics,
             disease_spec=engine._disease_mechanics,
             travel_network_active=engine.travel_network_active,
@@ -10309,7 +10543,12 @@ def _engine_snapshot(
         "v17",
         "v18",
         "v19",
-        "v20", "v21", "v22", "v23", "v25", "v26",
+        "v20",
+        "v21",
+        "v22",
+        "v23",
+        "v25",
+        "v26",
     }:
         production_rows = {
             "structures": tuple(state.structures.values()),
@@ -10333,7 +10572,12 @@ def _engine_snapshot(
         "v17",
         "v18",
         "v19",
-        "v20", "v21", "v22", "v23", "v25", "v26",
+        "v20",
+        "v21",
+        "v22",
+        "v23",
+        "v25",
+        "v26",
     }:
         production_rows["active_hazards"] = tuple(state.active_hazards)
     if codec_version in {
@@ -10352,7 +10596,12 @@ def _engine_snapshot(
         "v17",
         "v18",
         "v19",
-        "v20", "v21", "v22", "v23", "v25", "v26",
+        "v20",
+        "v21",
+        "v22",
+        "v23",
+        "v25",
+        "v26",
     }:
         production_rows["artifacts"] = tuple(state.artifacts.values())
     if codec_version in {
@@ -10370,7 +10619,12 @@ def _engine_snapshot(
         "v17",
         "v18",
         "v19",
-        "v20", "v21", "v22", "v23", "v25", "v26",
+        "v20",
+        "v21",
+        "v22",
+        "v23",
+        "v25",
+        "v26",
     }:
         production_rows["lifecycle_records"] = tuple(engine.lifecycle_records)
     if codec_version in {
@@ -10386,7 +10640,12 @@ def _engine_snapshot(
         "v17",
         "v18",
         "v19",
-        "v20", "v21", "v22", "v23", "v25", "v26",
+        "v20",
+        "v21",
+        "v22",
+        "v23",
+        "v25",
+        "v26",
     }:
         kinship_graph = engine.kinship_graph
         from world.kinship import KinshipGraph
@@ -10405,7 +10664,12 @@ def _engine_snapshot(
         "v17",
         "v18",
         "v19",
-        "v20", "v21", "v22", "v23", "v25", "v26",
+        "v20",
+        "v21",
+        "v22",
+        "v23",
+        "v25",
+        "v26",
     }:
         production_rows["dependency_need_registers"] = tuple(
             engine._dependency_need_registers.values()
@@ -10420,7 +10684,12 @@ def _engine_snapshot(
         "v17",
         "v18",
         "v19",
-        "v20", "v21", "v22", "v23", "v25", "v26",
+        "v20",
+        "v21",
+        "v22",
+        "v23",
+        "v25",
+        "v26",
     }:
         production_rows["repositories"] = tuple(state.repositories.values())
     if codec_version in {
@@ -10431,7 +10700,12 @@ def _engine_snapshot(
         "v17",
         "v18",
         "v19",
-        "v20", "v21", "v22", "v23", "v25", "v26",
+        "v20",
+        "v21",
+        "v22",
+        "v23",
+        "v25",
+        "v26",
     }:
         production_rows["corpse_custody_item_ids"] = tuple(
             sorted(state.corpse_custody_item_ids, key=lambda item: item.value)
@@ -10594,9 +10868,7 @@ def _blank_slate_counts(cognitive_loop: object) -> BlankSlateStoreCounts:
     """Probe actual replication and measurement content, not zero defaults."""
     from simulation.new_agent_initialization import BlankSlateStoreCounts
 
-    replication_probe = getattr(
-        cognitive_loop, "replication_ledger_if_present", None
-    )
+    replication_probe = getattr(cognitive_loop, "replication_ledger_if_present", None)
     replication = replication_probe() if callable(replication_probe) else None
     replication_total = 0
     if replication is not None:
@@ -10612,9 +10884,7 @@ def _blank_slate_counts(cognitive_loop: object) -> BlankSlateStoreCounts:
             "notices",
         ):
             replication_total += len(getattr(replication, name, ()))
-    measurement_probe = getattr(
-        cognitive_loop, "measurement_ledger_if_present", None
-    )
+    measurement_probe = getattr(cognitive_loop, "measurement_ledger_if_present", None)
     measurement = measurement_probe() if callable(measurement_probe) else None
     measurement_total = 0
     if measurement is not None:
@@ -10626,17 +10896,13 @@ def _blank_slate_counts(cognitive_loop: object) -> BlankSlateStoreCounts:
             "notices",
         ):
             measurement_total += len(getattr(measurement, name, ()))
-    model_probe = getattr(
-        cognitive_loop, "scientific_model_ledger_if_present", None
-    )
+    model_probe = getattr(cognitive_loop, "scientific_model_ledger_if_present", None)
     model_ledger = model_probe() if callable(model_probe) else None
     from agents.cognition.scientific_models import (
         scientific_model_content_count,
     )
 
-    theory_probe = getattr(
-        cognitive_loop, "competing_theory_ledger_if_present", None
-    )
+    theory_probe = getattr(cognitive_loop, "competing_theory_ledger_if_present", None)
     theory_ledger = theory_probe() if callable(theory_probe) else None
     from agents.cognition.competing_theories import (
         competing_theory_content_count,

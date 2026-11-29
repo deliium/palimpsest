@@ -47,6 +47,7 @@ from simulation.run_control import (
 from simulation.runner import RunnerConstructionError, RunnerConstructionErrorCode
 from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V65,
+    RUNNER_SCHEMA_VERSION_V66,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
 )
 from simulation.runner_serialization import decode_runner_config
@@ -58,21 +59,23 @@ RunnerFactory = Callable[[RunControlRecord], Awaitable[object]]
 MetricLifecycleHook = Callable[[str, str], Awaitable[None]]
 
 
+_STATEFUL_WIRE_VERSIONS = frozenset(
+    {RUNNER_SCHEMA_VERSION_V65, RUNNER_SCHEMA_VERSION_V66}
+)
+
+
 def _validate_event_driven_wire(payload: bytes, version: str, run_id: str) -> None:
     # Legacy API paths also accept opaque payloads from injected executors.
     try:
         root = json.loads(payload)
     except (ValueError, RecursionError):
-        if version == RUNNER_SCHEMA_VERSION_V65:
+        if version in _STATEFUL_WIRE_VERSIONS:
             raise bad_request(code="invalid_config_payload", run_id=run_id) from None
         return
-    is_event_driven = (
-        isinstance(root, dict)
-        and root.get("schema_version") == RUNNER_SCHEMA_VERSION_V65
-    )
-    if is_event_driven != (version == RUNNER_SCHEMA_VERSION_V65):
-        raise bad_request(code="config_schema_version_mismatch", run_id=run_id)
-    if is_event_driven:
+    actual = root.get("schema_version") if isinstance(root, dict) else None
+    if version in _STATEFUL_WIRE_VERSIONS or actual in _STATEFUL_WIRE_VERSIONS:
+        if actual != version:
+            raise bad_request(code="config_schema_version_mismatch", run_id=run_id)
         try:
             decode_runner_config(payload)
         except (ValueError, RecursionError):
@@ -316,10 +319,10 @@ class SimulationManager:
                 RunLifecycleState.PAUSED,
             }:
                 raise conflict(code="lifecycle_conflict", run_id=run_id)
-            scheduler_related = RUNNER_SCHEMA_VERSION_V65 in {
-                config_schema_version,
-                current.config_schema_version,
-            }
+            scheduler_related = bool(
+                _STATEFUL_WIRE_VERSIONS
+                & {config_schema_version, current.config_schema_version}
+            )
             changed = (
                 config_fingerprint != current.config_fingerprint
                 or config_schema_version != current.config_schema_version
@@ -801,9 +804,7 @@ class SimulationManager:
                                 except Exception:
                                     result = TickExecutionResult(
                                         ticks_committed=result.ticks_committed,
-                                        stop_reason=(
-                                            "finalization_recovery_required"
-                                        ),
+                                        stop_reason=("finalization_recovery_required"),
                                         completed=True,
                                         failed=False,
                                     )
@@ -930,7 +931,7 @@ class SimulationManager:
     def _needs_event_driven_preflight(self, record: RunControlRecord) -> bool:
         return (
             self._tick_executor is None
-            and record.config_schema_version == RUNNER_SCHEMA_VERSION_V65
+            and record.config_schema_version in _STATEFUL_WIRE_VERSIONS
         )
 
     async def _maybe_rehydrate(

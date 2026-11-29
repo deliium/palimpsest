@@ -45,9 +45,10 @@ def make_durable_runner_factory(
         if record.config_payload is None:
             raise ValueError("config_payload is required")
         config = decode_runner_config(record.config_payload)
-        if config.event_driven_cognition is not None and (
-            record.ticks_committed != 0 or record.progress_cursor != 0
-        ):
+        if (
+            config.event_driven_cognition is not None
+            or config.routine_policy is not None
+        ) and (record.ticks_committed != 0 or record.progress_cursor != 0):
             raise RunnerConstructionError(
                 RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED,
                 stage="event_driven_cold_resume",

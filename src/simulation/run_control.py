@@ -21,6 +21,7 @@ from agents.cognition.models import (
     InternalAgentState,
     empty_emotional_state,
 )
+from agents.cognition.routine_policies import RoutineOwnerState
 from agents.models import AgentId, Goal
 from memory.models import Belief, quantize_score
 from simulation.agent_runtime import AgentRuntimeStatus
@@ -539,35 +540,51 @@ class FinalizationCommand:
     def __post_init__(self) -> None:
         if self.codec_version not in FINALIZATION_COMMAND_ACCEPTED_VERSIONS:
             raise ValueError("unsupported_finalization_codec_version")
-        if self.codec_version in {
-            FINALIZATION_COMMAND_CODEC_VERSION,
-            FINALIZATION_COMMAND_CODEC_VERSION_V2,
-            FINALIZATION_COMMAND_CODEC_VERSION_V3,
-            FINALIZATION_COMMAND_CODEC_VERSION_V4,
-            FINALIZATION_COMMAND_CODEC_VERSION_V5,
-            FINALIZATION_COMMAND_CODEC_VERSION_V6,
-        } and self.commons_governance_ledger is not None:
+        if (
+            self.codec_version
+            in {
+                FINALIZATION_COMMAND_CODEC_VERSION,
+                FINALIZATION_COMMAND_CODEC_VERSION_V2,
+                FINALIZATION_COMMAND_CODEC_VERSION_V3,
+                FINALIZATION_COMMAND_CODEC_VERSION_V4,
+                FINALIZATION_COMMAND_CODEC_VERSION_V5,
+                FINALIZATION_COMMAND_CODEC_VERSION_V6,
+            }
+            and self.commons_governance_ledger is not None
+        ):
             raise ValueError("legacy_forbids_commons_governance_payload")
-        if self.codec_version in {
-            FINALIZATION_COMMAND_CODEC_VERSION,
-            FINALIZATION_COMMAND_CODEC_VERSION_V2,
-            FINALIZATION_COMMAND_CODEC_VERSION_V3,
-            FINALIZATION_COMMAND_CODEC_VERSION_V4,
-            FINALIZATION_COMMAND_CODEC_VERSION_V5,
-        } and self.medical_belief_ledger is not None:
+        if (
+            self.codec_version
+            in {
+                FINALIZATION_COMMAND_CODEC_VERSION,
+                FINALIZATION_COMMAND_CODEC_VERSION_V2,
+                FINALIZATION_COMMAND_CODEC_VERSION_V3,
+                FINALIZATION_COMMAND_CODEC_VERSION_V4,
+                FINALIZATION_COMMAND_CODEC_VERSION_V5,
+            }
+            and self.medical_belief_ledger is not None
+        ):
             raise ValueError("legacy_forbids_medical_belief_payload")
-        if self.codec_version in {
-            FINALIZATION_COMMAND_CODEC_VERSION,
-            FINALIZATION_COMMAND_CODEC_VERSION_V2,
-            FINALIZATION_COMMAND_CODEC_VERSION_V3,
-            FINALIZATION_COMMAND_CODEC_VERSION_V4,
-        } and self.competing_theory_ledger is not None:
+        if (
+            self.codec_version
+            in {
+                FINALIZATION_COMMAND_CODEC_VERSION,
+                FINALIZATION_COMMAND_CODEC_VERSION_V2,
+                FINALIZATION_COMMAND_CODEC_VERSION_V3,
+                FINALIZATION_COMMAND_CODEC_VERSION_V4,
+            }
+            and self.competing_theory_ledger is not None
+        ):
             raise ValueError("legacy_forbids_competing_theory_payload")
-        if self.codec_version in {
-            FINALIZATION_COMMAND_CODEC_VERSION,
-            FINALIZATION_COMMAND_CODEC_VERSION_V2,
-            FINALIZATION_COMMAND_CODEC_VERSION_V3,
-        } and self.scientific_model_ledger is not None:
+        if (
+            self.codec_version
+            in {
+                FINALIZATION_COMMAND_CODEC_VERSION,
+                FINALIZATION_COMMAND_CODEC_VERSION_V2,
+                FINALIZATION_COMMAND_CODEC_VERSION_V3,
+            }
+            and self.scientific_model_ledger is not None
+        ):
             raise ValueError("legacy_forbids_scientific_model_payload")
         if self.codec_version == FINALIZATION_COMMAND_CODEC_VERSION and (
             self.replication_ledger is not None
@@ -592,18 +609,14 @@ class FinalizationCommand:
                 raise ValueError("v4_requires_scientific_model_payload")
             if self.competing_theory_ledger is not None:
                 raise ValueError("v4_forbids_competing_theory_payload")
-            if (self.replication_ledger is None) != (
-                self.experiment_ledger is None
-            ):
+            if (self.replication_ledger is None) != (self.experiment_ledger is None):
                 raise ValueError("v4_requires_correlated_science_payloads")
         if self.codec_version == FINALIZATION_COMMAND_CODEC_VERSION_V5:
             if self.scientific_model_ledger is None:
                 raise ValueError("v5_requires_scientific_model_payload")
             if self.competing_theory_ledger is None:
                 raise ValueError("v5_requires_competing_theory_payload")
-            if (self.replication_ledger is None) != (
-                self.experiment_ledger is None
-            ):
+            if (self.replication_ledger is None) != (self.experiment_ledger is None):
                 raise ValueError("v5_requires_correlated_science_payloads")
         if self.codec_version == FINALIZATION_COMMAND_CODEC_VERSION_V6:
             if self.medical_belief_ledger is None:
@@ -613,9 +626,7 @@ class FinalizationCommand:
                 and self.scientific_model_ledger is None
             ):
                 raise ValueError("v6_requires_scientific_model_for_competing")
-            if (self.replication_ledger is None) != (
-                self.experiment_ledger is None
-            ):
+            if (self.replication_ledger is None) != (self.experiment_ledger is None):
                 raise ValueError("v6_requires_correlated_science_payloads")
         if self.codec_version == FINALIZATION_COMMAND_CODEC_VERSION_V7:
             if self.commons_governance_ledger is None:
@@ -625,9 +636,7 @@ class FinalizationCommand:
                 and self.scientific_model_ledger is None
             ):
                 raise ValueError("v7_requires_scientific_model_for_competing")
-            if (self.replication_ledger is None) != (
-                self.experiment_ledger is None
-            ):
+            if (self.replication_ledger is None) != (self.experiment_ledger is None):
                 raise ValueError("v7_requires_correlated_science_payloads")
         if type(self.run_id) is not RunId:
             raise TypeError("run_id must be RunId")
@@ -1426,6 +1435,47 @@ class GenerationalControlState:
 
 
 @dataclass(frozen=True, slots=True)
+class RoutinePolicyCheckpoint:
+    """Process-local routine history at an exact finalized boundary."""
+
+    boundary_tick: int
+    policy_id: str
+    rows: tuple[tuple[AgentId, RoutineOwnerState], ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "boundary_tick",
+            require_exact_nonneg_int("boundary_tick", self.boundary_tick),
+        )
+        object.__setattr__(
+            self, "policy_id", require_stable_id("policy_id", self.policy_id)
+        )
+        if type(self.rows) is not tuple:
+            raise TypeError("rows must be a tuple")
+        previous_owner: str | None = None
+        for row in self.rows:
+            if (
+                type(row) is not tuple
+                or len(row) != 2
+                or type(row[0]) is not AgentId
+                or type(row[1]) is not RoutineOwnerState
+            ):
+                raise TypeError("rows entries must be (AgentId, RoutineOwnerState)")
+            owner, state = row
+            if state.owner_id != owner:
+                raise ValueError("routine checkpoint owner mismatch")
+            if previous_owner is not None and owner.value <= previous_owner:
+                raise ValueError("routine checkpoint rows must be sorted and unique")
+            if (
+                state.previous_tick is not None
+                and state.previous_tick > self.boundary_tick
+            ):
+                raise ValueError("routine checkpoint boundary precedes owner state")
+            previous_owner = owner.value
+
+
+@dataclass(frozen=True, slots=True)
 class RunnerRuntimeCheckpoint:
     """Process-restart snapshot for SimulationRunner rehydration."""
 
@@ -1441,6 +1491,7 @@ class RunnerRuntimeCheckpoint:
     pending_count: int = 0
     generational_control_state: GenerationalControlState | None = None
     event_driven_cognition_state: EventDrivenCognitionCheckpoint | None = None
+    routine_policy_state: RoutinePolicyCheckpoint | None = None
 
     def __post_init__(self) -> None:
         if type(self.run_id) is not RunId:
@@ -1475,6 +1526,13 @@ class RunnerRuntimeCheckpoint:
         ):
             raise TypeError(
                 "generational_control_state must be GenerationalControlState or None"
+            )
+        if (
+            self.routine_policy_state is not None
+            and type(self.routine_policy_state) is not RoutinePolicyCheckpoint
+        ):
+            raise TypeError(
+                "routine_policy_state must be RoutinePolicyCheckpoint or None"
             )
 
 
