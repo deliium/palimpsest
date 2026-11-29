@@ -723,6 +723,13 @@ version for simulation, replay, and feature selection. The optional
 `0` plus sorted `founder_overrides`. Omitted LOD keeps legacy bytes and native
 execution unchanged. See [Cognitive level of detail](cognitive-lod.md).
 
+`runner-config-v65` is the **wire-only** envelope for
+[event-driven cognition](event-driven-cognition.md). It carries exactly
+`schema_version`, `base_config`, and `event_driven_cognition`, with optional
+`cognitive_lod` as a sibling. `base_config` remains the unwrapped domain config
+and selects feature and replay versions. The scheduler object requires
+`max_idle_ticks`, `urgent_need_threshold`, and `critical_health_threshold`.
+
 ## Optional scientific models (V4-30)
 
 Scientific models deepen the owned `science` flag and require

@@ -10,7 +10,11 @@ import pytest
 from analysis.specifications import METRIC_FAMILY_COUNT
 from observer.version import SEMANTIC_EVENT_TYPES, SEMANTIC_TYPE_BY_KIND
 from simulation.compatibility import ALEMBIC_HEAD_REVISION
-from simulation.runner_models import RUNNER_SCHEMA_VERSION_V4, RUNNER_SCHEMA_VERSION_V55
+from simulation.runner_models import (
+    RUNNER_SCHEMA_VERSION_V4,
+    RUNNER_SCHEMA_VERSION_V55,
+    SUPPORTED_RUNNER_SCHEMA_VERSIONS,
+)
 
 pytestmark = pytest.mark.architecture
 
@@ -85,7 +89,5 @@ def test_v3_38_preserves_current_contract_pins() -> None:
     assert RUNNER_SCHEMA_VERSION_V55 == "runner-config-v55"
 
 
-def test_no_unplanned_runner_or_replay_schema_files() -> None:
-    for path in (SRC / "simulation").rglob("*.py"):
-        source = path.read_text(encoding="utf-8")
-        assert "runner-config-v65" not in source, path
+def test_v65_is_not_a_domain_runner_schema() -> None:
+    assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS

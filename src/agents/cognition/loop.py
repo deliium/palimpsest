@@ -30,6 +30,7 @@ if TYPE_CHECKING:
         ExperimentHypothesis,
         ExperimentLedger,
     )
+    from agents.cognition.fidelity import CognitiveFidelityDirective
     from agents.cognition.identity import IdentityDissonanceNotice
     from agents.cognition.production import RecipeBeliefSet
     from agents.cognition.reflection import ReflectionPlan, ReflectionPolicy
@@ -8721,6 +8722,65 @@ class CognitiveLoop:
         )
         return combined, dissonance.notices
 
+    def _effective_reflection_policy(
+        self, directive: CognitiveFidelityDirective | None
+    ) -> ReflectionPolicy:
+        from dataclasses import replace
+
+        from agents.cognition.configuration import (
+            CognitionBudgetMode,
+            CognitionReflectionMode,
+        )
+        from agents.cognition.reflection import default_reflection_policy
+
+        policy = self._reflection_policy
+        if policy is None:
+            policy = default_reflection_policy(
+                allow_provider=(
+                    self._reflection_mode is CognitionReflectionMode.LLM_ASSISTED
+                    and (directive is None or directive.uses_provider)
+                )
+            )
+        if directive is not None and not directive.reflection_allows_provider:
+            policy = replace(policy, allow_provider=False)
+        if self._cognitive_budget_mode is CognitionBudgetMode.ENFORCED:
+            budget = self._cognitive_budget_policy
+            assert budget is not None
+            interval = max(
+                policy.interval_ticks,
+                policy.min_gap_ticks or policy.interval_ticks,
+                budget.reflection_interval_ticks,
+            )
+            policy = replace(policy, interval_ticks=interval, min_gap_ticks=interval)
+        return policy
+
+    def scheduled_reflection_interval_if_due(
+        self,
+        *,
+        tick: int,
+        reflection_cursor: object | None,
+        fidelity_directive: CognitiveFidelityDirective | None,
+    ) -> int | None:
+        from agents.cognition.configuration import CognitionReflectionMode
+        from agents.cognition.reflection import (
+            ReflectionCursor,
+            scheduled_reflection_due,
+        )
+
+        if self._reflection_mode is CognitionReflectionMode.DISABLED or (
+            fidelity_directive is not None and fidelity_directive.reflection_suppressed
+        ):
+            return None
+        if (
+            reflection_cursor is not None
+            and type(reflection_cursor) is not ReflectionCursor
+        ):
+            return None
+        policy = self._effective_reflection_policy(fidelity_directive)
+        if scheduled_reflection_due(tick, reflection_cursor, policy):
+            return policy.interval_ticks
+        return None
+
     async def _plan_reflection(
         self,
         *,
@@ -8740,7 +8800,6 @@ class CognitiveLoop:
             ReflectionTriggerInput,
             SubjectiveDecisionRecord,
             _drop_consolidation_overlaps,
-            default_reflection_policy,
             drop_unprovenanced_candidates,
             log_reflection_aborted,
             materialize_reflection_candidates,
@@ -8762,8 +8821,6 @@ class CognitiveLoop:
         owner = proposal.agent_id
         observation = proposal.loop_input.observation
         tick = observation.tick
-        from dataclasses import replace as _policy_replace
-
         from agents.cognition.budget import BudgetDimension, TickBudgetLedger
 
         ledger = self._tick_budget_ledger
@@ -8787,25 +8844,7 @@ class CognitiveLoop:
                 owner_id=owner.value, tick=tick, reason_code="snapshot_missing"
             )
             return None
-        policy = self._reflection_policy
-        if policy is None:
-            policy = default_reflection_policy(
-                allow_provider=effective_mode is CognitionReflectionMode.LLM_ASSISTED
-            )
-        if directive is not None and not directive.reflection_allows_provider:
-            policy = _policy_replace(policy, allow_provider=False)
-        if type(ledger) is TickBudgetLedger:
-            floor = ledger.policy.reflection_interval_ticks
-            effective_interval = max(
-                policy.interval_ticks,
-                policy.min_gap_ticks or policy.interval_ticks,
-                floor,
-            )
-            policy = _policy_replace(
-                policy,
-                interval_ticks=effective_interval,
-                min_gap_ticks=effective_interval,
-            )
+        policy = self._effective_reflection_policy(directive)
         cursor = reflection_cursor
         if cursor is None:
             cursor = ReflectionCursor(owner_id=owner)

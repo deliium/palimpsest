@@ -139,6 +139,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Long-horizon scalability](docs/long-horizon-scalability.md) | Measured 10k/100k lanes, historical query/latency evidence, verified envelope, retirement/archive/client limits |
 | [Persistence](docs/persistence.md) | Event store, Alembic through `0017`, subjective + scientific evidence, run control, stream outbox, replay |
 | [Cognitive level of detail](docs/cognitive-lod.md) | Opt-in `runner-config-v64` fidelity schedules, reduced recall/prospective/ToM/reflection work, continuity, and bounded finalized fidelity reports |
+| [Event-driven cognition](docs/event-driven-cognition.md) | Opt-in `runner-config-v65` wake policy, idle ticks, LOD composition, and recovery |
 
 ## Invariants (summary)
 

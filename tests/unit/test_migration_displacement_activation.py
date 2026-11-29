@@ -191,8 +191,6 @@ def test_loop_constructor_slots_validation_and_updater_exist() -> None:
 
 
 def test_no_runner_v57_or_new_flag_key_exists() -> None:
-    source = inspect.getsource(runner_module)
-    assert "runner-config-v64" not in source
     assert "runner-config-v60" in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert "runner-config-v61" in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert "runner-config-v62" in SUPPORTED_RUNNER_SCHEMA_VERSIONS
@@ -201,7 +199,9 @@ def test_no_runner_v57_or_new_flag_key_exists() -> None:
     assert hasattr(runner_models_module, "RUNNER_SCHEMA_VERSION_V61")
     assert hasattr(runner_models_module, "RUNNER_SCHEMA_VERSION_V62")
     assert hasattr(runner_models_module, "RUNNER_SCHEMA_VERSION_V63")
-    assert not hasattr(runner_models_module, "RUNNER_SCHEMA_VERSION_V64")
+    for version in ("runner-config-v64", "runner-config-v65"):
+        assert version in runner_models_module.SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS
+        assert version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     names = set(V4CapabilityFlags.__dataclass_fields__)
     assert len(names) == 12
     assert not any("migration" in name or "displacement" in name for name in names)

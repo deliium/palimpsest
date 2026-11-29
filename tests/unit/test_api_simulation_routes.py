@@ -2,22 +2,33 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import logging
 import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
 from api.app import DisposableEngine, create_app
+from api.observer_replay_context import PersistenceObserverReplayContextSource
 from api.simulation_manager import SimulationManager, TickExecutionResult
 from infrastructure.logging import reset_logging_for_tests
 from infrastructure.settings import Settings, load_settings
 from simulation.memory_run_control import InMemoryRunControlRepository
+from simulation.models import RunId
+from simulation.run_control import RunControlRecord
+from simulation.runner import RunnerDependencyFactories, SimulationRunner
+from simulation.runner_models import RunnerPersistenceSpec, SimulationRunnerConfig
+from simulation.runner_serialization import decode_runner_config, encode_runner_config
+from tests.typecheck.persistence_contracts import _MemoryRunRepository
+from tests.unit.test_event_driven_cognition_runner import _LostCommitReply, quiet_config
+from tests.unit.test_persistent_simulation_service import _FakeJournal
 
 pytestmark = pytest.mark.unit
 
@@ -88,6 +99,174 @@ def _manager() -> SimulationManager:
         run_control=InMemoryRunControlRepository(),
         tick_executor=executor,
     )
+
+
+def _runner_payload(config: SimulationRunnerConfig) -> dict[str, str]:
+    payload = encode_runner_config(config)
+    return {
+        "config_schema_version": config.wire_schema_version,
+        "config_fingerprint": hashlib.sha256(payload).hexdigest(),
+        "config_payload_b64": base64.b64encode(payload).decode("ascii"),
+    }
+
+
+def _scheduler_manager(
+    control: InMemoryRunControlRepository,
+    journal: _FakeJournal,
+) -> tuple[SimulationManager, list[SimulationRunner]]:
+    runners: list[SimulationRunner] = []
+
+    async def build(record: RunControlRecord) -> SimulationRunner:
+        assert record.config_payload is not None
+        config = replace(
+            decode_runner_config(record.config_payload),
+            persistence=RunnerPersistenceSpec(durable=True),
+        )
+        runner = await SimulationRunner.from_config(
+            config,
+            run_id=record.run_id,
+            factories=RunnerDependencyFactories(
+                run_repository=_MemoryRunRepository(),
+                journal=journal,
+            ),
+        )
+        runners.append(runner)
+        return runner
+
+    return SimulationManager(
+        settings=_settings(),
+        run_control=control,
+        runner_factory=build,
+        journal=journal,
+    ), runners
+
+
+async def test_v65_routes_reconfigure_before_execution_and_guard_cold_ready(
+    logging_sandbox: None,
+) -> None:
+    control = InMemoryRunControlRepository()
+    journal = _FakeJournal()
+    manager, runners = _scheduler_manager(control, journal)
+    path = "/v1/simulations/event-driven"
+    config = quiet_config()
+    changed = quiet_config(idle=5)
+    async with running_client(_app(manager)) as client:
+        incorrect = {
+            **_runner_payload(config),
+            "config_schema_version": "runner-config-v4",
+        }
+        assert (
+            await client.post(
+                "/v1/simulations",
+                json={"run_id": "event-driven", **incorrect},
+            )
+        ).status_code == 400
+        response = await client.post(
+            "/v1/simulations",
+            json={"run_id": "event-driven", **_runner_payload(config)},
+        )
+        assert response.status_code == 201
+        response = await client.post(
+            f"{path}/configure",
+            json={
+                "expected_version": response.json()["lifecycle_version"],
+                **_runner_payload(changed),
+            },
+        )
+        assert response.status_code == 200
+        assert (await client.post(f"{path}/start")).status_code == 200
+        assert len(runners) == 2
+        assert (
+            runners[-1].config.event_driven_cognition == changed.event_driven_cognition
+        )
+        assert (await client.post(f"{path}/tick")).json()["ticks_committed"] == 1
+
+    cold, rebuilt = _scheduler_manager(control, journal)
+    async with running_client(_app(cold)) as client:
+        for action in ("start", "tick", "run"):
+            response = await client.post(f"{path}/{action}")
+            assert response.status_code == 409
+            assert response.json()["code"] == "finalization_recovery_required"
+        response = await client.post(
+            "/v1/simulations",
+            json={"run_id": "event-driven", **_runner_payload(changed)},
+        )
+        assert response.status_code == 201
+        assert response.json()["ticks_committed"] == 1
+    stored = await control.get(RunId("event-driven"))
+    assert stored is not None and stored.lease is None
+    assert not rebuilt
+    context = await PersistenceObserverReplayContextSource(control).read_context(
+        "event-driven"
+    )
+    assert context is not None
+
+
+async def test_v65_step_pauses_and_journal_guard_rejects_stale_zero_progress(
+    logging_sandbox: None,
+) -> None:
+    control = InMemoryRunControlRepository()
+    journal = _LostCommitReply()
+    manager, _ = _scheduler_manager(control, journal)
+    config = quiet_config()
+    path = "/v1/simulations/event-lost"
+    async with running_client(_app(manager)) as client:
+        assert (
+            await client.post(
+                "/v1/simulations",
+                json={"run_id": "event-lost", **_runner_payload(config)},
+            )
+        ).status_code == 201
+        assert (await client.post(f"{path}/start")).status_code == 200
+        response = await client.post(f"{path}/tick")
+        assert response.status_code == 200
+        assert response.json()["lifecycle_state"] == "paused"
+        assert response.json()["ticks_committed"] == 0
+        assert response.json()["stop_reason"] == "finalization_recovery_required"
+
+    cold, _ = _scheduler_manager(control, journal)
+    async with running_client(_app(cold)) as client:
+        for action in ("start", "tick", "run"):
+            response = await client.post(f"{path}/{action}")
+            assert response.status_code == 409
+            assert response.json()["code"] == "finalization_recovery_required"
+        stored = await control.get(RunId("event-lost"))
+        assert stored is not None and stored.lease is None
+        response = await client.post(
+            f"{path}/configure",
+            json={
+                "expected_version": stored.lifecycle_version,
+                **_runner_payload(quiet_config(idle=5)),
+            },
+        )
+        assert response.status_code == 409
+    assert journal.calls == 1
+
+
+async def test_v65_background_run_executes_through_cached_runner(
+    logging_sandbox: None,
+) -> None:
+    control = InMemoryRunControlRepository()
+    journal = _FakeJournal()
+    manager, runners = _scheduler_manager(control, journal)
+    config = quiet_config(ticks=3)
+    run_id = "event-background"
+    path = f"/v1/simulations/{run_id}"
+    async with running_client(_app(manager)) as client:
+        created = await client.post(
+            "/v1/simulations", json={"run_id": run_id, **_runner_payload(config)},
+        )
+        assert created.status_code == 201
+        assert (await client.post(f"{path}/start")).status_code == 200
+        assert (await client.post(f"{path}/run")).status_code == 200
+        task = (await manager._handle_for(run_id)).task
+        assert task is not None
+        await asyncio.wait_for(task, timeout=5)
+        status = (await client.get(path)).json()
+        assert status["lifecycle_state"] == "completed"
+        assert status["ticks_committed"] == 3
+    assert len(runners) == 1
+    assert journal.calls == 3
 
 
 async def test_create_start_tick_status_flow(logging_sandbox: None) -> None:

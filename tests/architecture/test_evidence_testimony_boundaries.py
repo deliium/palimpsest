@@ -55,6 +55,7 @@ from simulation.persistence import (
     ACCEPTED_EVENT_SCHEMA_VERSIONS,
     ACCEPTED_PERSISTENCE_CODEC_VERSIONS,
 )
+from simulation.runner_models import SUPPORTED_RUNNER_SCHEMA_VERSIONS
 from simulation.v4_architecture import V4_CAPABILITY_FLAGS, V4_CONTEXTS
 from world._rules import COMMAND_RULE_MATRIX
 from world.events import EVENT_SCHEMA_REPLAY_V22
@@ -326,9 +327,7 @@ def test_compatibility_pins_are_exact() -> None:
         "disasters",
         }
     )
-    assert "runner-config-v65" not in (
-        ROOT / "src" / "simulation" / "runner_models.py"
-    ).read_text(encoding="utf-8")
+    assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert not list((ROOT / "alembic" / "versions").glob("0018_*.py"))
 
 

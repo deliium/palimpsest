@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -29,7 +30,9 @@ from experiments.matrix_models import (
     matrix_spec_fingerprint,
 )
 from experiments.matrix_runner import MatrixBatchDependencies, MatrixBatchRunner
+from experiments.matrix_serialization import decode_matrix_spec, encode_matrix_spec
 from experiments.models import ExperimentSeedMatrix
+from simulation.event_driven_cognition import EventDrivenCognitionSpec
 from simulation.runner_models import RunnerStopReasonCode
 
 
@@ -196,3 +199,52 @@ def test_factor_expansion_shares_stochastic_identity() -> None:
     assert len(identities) == 1
     seeds = {cond.runner_config.seed for cond in definition.conditions}
     assert len(seeds) == 1
+
+
+def test_inline_scheduler_survives_factors_and_changes_resume_identity(
+    tmp_path: Path,
+) -> None:
+    source = _spec()
+    assert type(source.base) is MatrixEmbeddedBase
+    config = source.base.runner_config
+
+    def arm(idle: int) -> ExperimentMatrixSpec:
+        return replace(
+            source,
+            base=MatrixEmbeddedBase(
+                runner_config=replace(
+                    config,
+                    event_driven_cognition=EventDrivenCognitionSpec(
+                        max_idle_ticks=idle
+                    ),
+                )
+            ),
+        )
+
+    spec = decode_matrix_spec(encode_matrix_spec(arm(8)))
+    definition, cells = expand_matrix(spec)
+    assert len(definition.conditions) == 4
+    for condition in definition.conditions:
+        assert condition.runner_config.wire_schema_version == "runner-config-v65"
+        assert (
+            condition.runner_config.event_driven_cognition
+            == EventDrivenCognitionSpec(
+                max_idle_ticks=8,
+            )
+        )
+    store = FilesystemMatrixManifestStore(tmp_path)
+    store.create(
+        MatrixManifestHeader(spec.matrix_id, matrix_spec_fingerprint(spec)), cells
+    )
+    changed = arm(9)
+    _, changed_cells = expand_matrix(changed)
+    assert all(
+        left.config_fingerprint != right.config_fingerprint
+        for left, right in zip(cells, changed_cells, strict=True)
+    )
+    with pytest.raises(MatrixValidationError) as caught:
+        store.create(
+            MatrixManifestHeader(changed.matrix_id, matrix_spec_fingerprint(changed)),
+            changed_cells,
+        )
+    assert caught.value.code == "divergent_manifest_rewrite"

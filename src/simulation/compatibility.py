@@ -109,6 +109,7 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V62,
     RUNNER_SCHEMA_VERSION_V63,
     RUNNER_SCHEMA_VERSION_V64,
+    RUNNER_SCHEMA_VERSION_V65,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
 )
@@ -590,10 +591,12 @@ _MATRIX: dict[str, CompatibilityEntry] = {
             "inherited measurement, disease, and medical siblings; disasters "
             "is owned and selects write pair event 26 / codec v24; "
             f"default write remains {RUNNER_SCHEMA_VERSION_V4} and the latest "
-            f"opt-in cognition runner is {RUNNER_SCHEMA_VERSION_V63}; "
+            f"feature-specific domain base is {RUNNER_SCHEMA_VERSION_V63}; "
             f"{RUNNER_SCHEMA_VERSION_V64} is an accepted wire-only outer "
-            "envelope around an exact accepted base config plus optional "
-            "cognitive_lod, and is never a domain base)."
+            "envelope around an exact accepted base config plus cognitive_lod; "
+            f"{RUNNER_SCHEMA_VERSION_V65} wraps that same domain base with "
+            "event_driven_cognition and optional cognitive_lod. Neither wrapper "
+            "is a domain base)."
         ),
         owner_package="simulation.runner_models / simulation.runner_serialization",
         v1_fixture_impact=(

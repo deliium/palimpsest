@@ -10,8 +10,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypedDict
@@ -150,6 +151,12 @@ from simulation.engine import (
     objective_skill_policy,
     teaching_interaction_policy,
 )
+from simulation.event_driven_cognition import (
+    EventDrivenCognitionCheckpoint,
+    OwnerWakeState,
+    WakeReason,
+    plan_owner_wake,
+)
 from simulation.fork_checkpoint import (
     AgentRuntimeForkState,
     ForkCheckpointError,
@@ -252,7 +259,7 @@ from simulation.runner_serialization import (
     objective_projection_hash,
     runner_config_fingerprint,
 )
-from simulation.service import PersistentSimulationService
+from simulation.service import DurableCommitAmbiguity, PersistentSimulationService
 from simulation.subjective_state import (
     ForkCapableSubjectiveOwnerBundle,
     InMemorySubjectiveOwnerBundle,
@@ -317,6 +324,7 @@ class RunnerConstructionErrorCode(StrEnum):
     CAPABILITY_UNIMPLEMENTED = "capability_unimplemented"
     V4_PREREQUISITE_MISSING = "v4_prerequisite_missing"
     UNTRACKED_CUSTOM_PROVIDER = "untracked_custom_provider"
+    FINALIZATION_RECOVERY_REQUIRED = "finalization_recovery_required"
 
 
 class RunnerConstructionError(ValueError):
@@ -2197,6 +2205,141 @@ class _DetachedBoundaryInputs:
         raise ForkCheckpointError("fork_roster_mismatch", "owner state is not captured")
 
 
+def _validate_event_driven_checkpoint(
+    config: SimulationRunnerConfig,
+    engine: WorldEngine,
+    checkpoint: RunnerRuntimeCheckpoint,
+) -> EventDrivenCognitionCheckpoint | None:
+    from world.lifecycle import AgentLifecycleRecord
+
+    mismatch = "event_driven_checkpoint_mismatch"
+    spec = config.event_driven_cognition
+    sidecar = checkpoint.event_driven_cognition_state
+    if spec is None and sidecar is None:
+        return None
+    if spec is None or type(sidecar) is not EventDrivenCognitionCheckpoint:
+        raise ValueError(mismatch)
+    boundary = sidecar.boundary_tick
+    roster = {item.agent_id for item in engine.ordered_registrations}
+    states = {state.agent_id: state for state in checkpoint.runtime_states}
+    if (
+        type(boundary) is not int
+        or type(sidecar.spec) is not type(spec)
+        or sidecar.spec != spec
+        or boundary != checkpoint.ticks_committed
+        or boundary != checkpoint.engine_tick
+        or boundary != engine.tick.value
+        or checkpoint.engine_revision != engine.revision.value
+        or checkpoint.pending_count != 0
+        or checkpoint.pending_tick is not None
+        or len(states) != len(checkpoint.runtime_states)
+        or states.keys() != roster
+        or type(sidecar.rows) is not tuple
+        or type(sidecar.newly_bound) is not tuple
+    ):
+        raise ValueError(mismatch)
+    if boundary == 0:
+        if sidecar.rows or sidecar.newly_bound:
+            raise ValueError(mismatch)
+        return sidecar
+    cursors: dict[AgentId, OwnerWakeState] = {}
+    for row in sidecar.rows:
+        if type(row) is not tuple or len(row) != 2:
+            raise ValueError(mismatch)
+        owner, state = row
+        if type(owner) is not AgentId or type(state) is not OwnerWakeState:
+            raise ValueError(mismatch)
+        probe = state.last_scheduled_reflection_probe_tick
+        runtime = states.get(owner)
+        if (
+            owner in cursors
+            or not state.has_valid_signature()
+            or type(state.last_screened_tick) is not int
+            or type(state.last_invocation_tick) is not int
+            or state.last_screened_tick != boundary - 1
+            or not 0 <= state.last_invocation_tick <= state.last_screened_tick
+            or (
+                probe is not None
+                and (
+                    type(probe) is not int
+                    or not 0 <= probe <= state.last_invocation_tick
+                )
+            )
+            or runtime is None
+            or runtime.last_observation_key is None
+            or runtime.last_observation_key[0] != state.last_invocation_tick
+        ):
+            raise ValueError(mismatch)
+        cursors[owner] = state
+    if any(type(owner) is not AgentId for owner in sidecar.newly_bound):
+        raise ValueError(mismatch)
+    newly_bound = set(sidecar.newly_bound)
+    if tuple(cursors) != tuple(
+        sorted(cursors, key=lambda item: item.value)
+    ) or sidecar.newly_bound != tuple(sorted(newly_bound, key=lambda item: item.value)):
+        raise ValueError(mismatch)
+    terminal = {
+        owner
+        for owner, state in states.items()
+        if state.status is AgentRuntimeStatus.TERMINAL
+    }
+    if set(cursors).intersection(newly_bound | terminal) or newly_bound & terminal:
+        raise ValueError(mismatch)
+    if set(cursors) | newly_bound | terminal != roster:
+        raise ValueError(mismatch)
+    if newly_bound:
+        founders = {item.agent_id for item in config.ordered_registrations()}
+        entry_ids = {
+            row.agent_id
+            for row in engine.lifecycle_records
+            if type(row) is AgentLifecycleRecord and row.entry_tick == boundary - 1
+        }
+        for owner in newly_bound:
+            runtime = states[owner]
+            if (
+                owner in founders
+                or owner.value not in entry_ids
+                or runtime.last_observation_key is not None
+                or runtime.processed_invocation_count != 0
+                or runtime.internal_state.invocation_count != 0
+            ):
+                raise ValueError(mismatch)
+    return sidecar
+
+
+@dataclass(slots=True)
+class _EventDrivenAttempt:
+    tick: int
+    revision: int
+    wake_states: dict[AgentId, OwnerWakeState]
+    pendings: list[PendingRuntimeFinalization]
+    commands: list[FinalizationCommand]
+    lod_rows: list[CognitiveLodOwnerRow]
+    wake_counts: Counter[WakeReason] = field(default_factory=Counter)
+    terminal_owners: list[AgentId] = field(default_factory=list)
+    idle_count: int = 0
+    commit_entered: bool = False
+    durable_commit_task: asyncio.Task[TickResult] | None = None
+    running: bool = True
+    blocked: bool = False
+    population_synced: bool = False
+    newly_bound: tuple[AgentId, ...] = ()
+    owner_index: int = 0
+    owners_aborted: int = 0
+    owner_finalized: bool = False
+    collector_acknowledged: bool = False
+    boundary_complete: bool = False
+
+    def recovery_required(self) -> RunnerAttemptReceipt:
+        return RunnerAttemptReceipt(
+            tick=self.tick,
+            status=RunnerAttemptStatus.ABORTED,
+            submission_count=len(self.commands),
+            finalized_count=self.owner_index,
+            stop_reason=RunnerStopReasonCode.FINALIZATION_RECOVERY_REQUIRED,
+        )
+
+
 class SimulationRunner:
     """Owns configured world engine, agent runtimes, and provider lifecycle."""
 
@@ -2233,6 +2376,9 @@ class SimulationRunner:
         "_diagnostics",
         "_durable",
         "_engine",
+        "_event_driven_attempt",
+        "_event_driven_newly_bound",
+        "_event_driven_wake_states",
         "_factories",
         "_finalized_tick_ids",
         "_finalized_tick_receipts",
@@ -2300,6 +2446,9 @@ class SimulationRunner:
             else _bootstrap_snapshot(engine)
         )
         self._engine = engine
+        self._event_driven_attempt: _EventDrivenAttempt | None = None
+        self._event_driven_wake_states: dict[AgentId, OwnerWakeState] = {}
+        self._event_driven_newly_bound: tuple[AgentId, ...] = ()
         self._runtimes = tuple(runtimes)
         self._agents = tuple(agents)
         self._active_ordinals = self._build_active_ordinals()
@@ -2690,6 +2839,23 @@ class SimulationRunner:
             )
             if type(resolved_run_id) is not RunId:
                 raise TypeError("run_id must be RunId")
+            if config.event_driven_cognition is not None and config.persistence.durable:
+                journal = deps.journal
+                assert journal is not None
+                try:
+                    prior_commit = await journal.get_tick_commit(
+                        resolved_run_id, Tick(0)
+                    )
+                except Exception:
+                    raise RunnerConstructionError(
+                        RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED,
+                        stage="event_driven_cold_resume",
+                    ) from None
+                if prior_commit is not None:
+                    raise RunnerConstructionError(
+                        RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED,
+                        stage="event_driven_cold_resume",
+                    )
 
             stage = "bootstrap"
             registrations = config.ordered_registrations()
@@ -3417,6 +3583,14 @@ class SimulationRunner:
             )
         if tuple(restored_engine.ordered_registrations) != checkpoint.registrations:
             raise ForkCheckpointError("fork_roster_mismatch", "engine roster mismatch")
+        try:
+            scheduler = _validate_event_driven_checkpoint(
+                config, restored_engine, checkpoint.runner_control
+            )
+        except ValueError:
+            raise ForkCheckpointError(
+                "event_driven_checkpoint_mismatch", "invalid scheduler state"
+            ) from None
 
         deps = factories if factories is not None else RunnerDependencyFactories()
         if config.persistence.durable and deps.journal is None:
@@ -3602,6 +3776,12 @@ class SimulationRunner:
             runner._finalized_tick_receipts = list(control.finalized_tick_receipts)
             runner._goal_transition_receipts = list(control.goal_transition_receipts)
             runner._cognition_counters = control.cognition_counters
+            if scheduler is not None:
+                runner._finalized_tick_ids = {
+                    row.tick for row in control.finalized_tick_receipts
+                }
+                runner._event_driven_wake_states = dict(scheduler.rows)
+                runner._event_driven_newly_bound = scheduler.newly_bound
             if control.generational_control_state is not None:
                 gcs = control.generational_control_state
                 runner._generational_progress = gcs.progress
@@ -3661,6 +3841,11 @@ class SimulationRunner:
         _LOG.info("runner_stop_requested run_id=%s", self._run_id.value)
 
     def set_intervention_arbiter(self, arbiter: object | None) -> None:
+        if arbiter is not None and self._config.event_driven_cognition is not None:
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.INVALID_CONFIG,
+                stage="event_driven_arbiter_unsupported",
+            )
         """Attach a trusted pre-admission intervention arbiter (experiments only)."""
         self._intervention_arbiter = arbiter
 
@@ -3752,6 +3937,8 @@ class SimulationRunner:
                 RunnerConstructionErrorCode.INVALID_CONFIG,
                 stage="closed",
             )
+        if self._event_driven_attempt is not None:
+            return self._event_driven_attempt.recovery_required()
         self._ensure_started()
         await self._publish_initial_cultural_boundary()
         self._publish_initial_commons_governance_boundary()
@@ -3788,6 +3975,8 @@ class SimulationRunner:
                 stop_reason=RunnerStopReasonCode.MAX_TICKS,
             )
 
+        if self._event_driven_attempt is not None:
+            return self._event_driven_attempt.recovery_required()
         batch = self._engine.observe()
         tick_value = batch.tick.value
         _LOG.debug(
@@ -3802,6 +3991,8 @@ class SimulationRunner:
         commands: list[FinalizationCommand] = []
         submissions: list[ActionSubmission] = []
         cognitive_lod_rows: list[CognitiveLodOwnerRow] = []
+        scheduler = self._config.event_driven_cognition
+        attempt = None
         civilization = self._civilization_capture
         stage_grounding = civilization is not None and civilization.wants_events()
         if civilization is not None:
@@ -3814,6 +4005,16 @@ class SimulationRunner:
                 observation = self._engine.observation_for(runtime.agent_id)
                 civilization.stage_observation(runtime.agent_id.value, observation)
 
+        if scheduler is not None:
+            attempt = _EventDrivenAttempt(
+                tick_value,
+                batch.revision.value,
+                self._event_driven_wake_states.copy(),
+                pendings,
+                commands,
+                cognitive_lod_rows,
+            )
+            self._event_driven_attempt = attempt
         try:
             for ordinal in tuple(self._active_ordinals):
                 runtime = self._runtimes[ordinal]
@@ -3821,14 +4022,36 @@ class SimulationRunner:
                 if stage_grounding and civilization is not None:
                     civilization.stage_observation(runtime.agent_id.value, observation)
                 directive = None
-                if self._cognitive_lod_resolver is None:
+                if self._cognitive_lod_resolver is not None:
+                    directive = self._cognitive_lod_resolver.directive_for(
+                        runtime.agent_id, tick_value
+                    )
+                if scheduler is not None and attempt is not None:
+                    if runtime.observes_terminal(observation):
+                        attempt.wake_states.pop(runtime.agent_id, None)
+                        attempt.terminal_owners.append(runtime.agent_id)
+                        continue
+                    reasons, state = plan_owner_wake(
+                        scheduler,
+                        observation,
+                        tuple(
+                            (goal.goal_id, goal.status) for goal in runtime.agent.goals
+                        ),
+                        runtime.scheduled_reflection_interval_if_due(
+                            tick_value, directive
+                        ),
+                        attempt.wake_states.get(runtime.agent_id),
+                    )
+                    attempt.wake_states[runtime.agent_id] = state
+                    attempt.wake_counts.update(reasons)
+                    if not reasons:
+                        attempt.idle_count += 1
+                        continue
+                if directive is None:
                     prepared = await runtime.prepare_observation(
                         observation, token=batch.token
                     )
                 else:
-                    directive = self._cognitive_lod_resolver.directive_for(
-                        runtime.agent_id, tick_value
-                    )
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
@@ -3865,9 +4088,9 @@ class SimulationRunner:
                             expanded_pass_due=directive.expanded_pass_due,
                         )
                     )
+                pendings.append(pending)
                 command = pending.to_finalization_command(run_id=self._run_id)
                 assert type(command) is FinalizationCommand
-                pendings.append(pending)
                 commands.append(command)
                 submissions.append(pending.submission)
             if stage_grounding and civilization is not None:
@@ -3888,7 +4111,17 @@ class SimulationRunner:
                     )
 
             self._maybe_crash(RunnerCrashPoint.BEFORE_OBJECTIVE_COMMIT)
-            tick_result = await self._commit_tick(tuple(submissions))
+            if attempt is not None:
+                attempt.commit_entered = True
+            if attempt is not None and self._durable is not None:
+                attempt.durable_commit_task = asyncio.create_task(
+                    self._commit_tick(tuple(submissions))
+                )
+                tick_result = await asyncio.shield(attempt.durable_commit_task)
+            else:
+                tick_result = await self._commit_tick(tuple(submissions))
+            if attempt is not None:
+                return await self._complete_event_driven_attempt(attempt, tick_result)
             _LOG.debug(
                 "runner_tick_committed run_id=%s tick=%s submission_count=%s",
                 self._run_id.value,
@@ -3908,91 +4141,17 @@ class SimulationRunner:
                 commands=tuple(commands),
                 tick_result=tick_result,
             )
-            if self._cognitive_lod_sink is not None:
-                self._publish_cognitive_lod_frame(tick_value, cognitive_lod_rows)
-            # Capture commons deltas before terminal-owner retirement.
-            self._publish_commons_governance_boundary_if_complete(
-                tick_value + 1, result=tick_result
-            )
-            await self._retire_terminal_active_ordinals()
-            if self._config.generational_run is not None:
-                self._generational_boundary_stage = (
-                    GenerationalBoundaryStage.PUBLICATION_PENDING
-                )
-            self._refresh_generational_progress(tick_result)
-            self._publish_cultural_boundary_if_complete(tick_value + 1)
-            await self._publish_lineage_boundary_if_complete(tick_value + 1)
-            await self._publish_civilization_boundary_if_complete(
-                tick_value + 1, result=tick_result
-            )
-            try:
-                stop_reason = await self._evaluate_stop()
-            except asyncio.CancelledError:
-                if not self._config.stop_policy.allow_cancellation:
-                    raise
-                if self._config.generational_run is not None:
-                    boundary = self._safe_boundary()
-                    if boundary is not None:
-                        self._stop_evidence = StopEvidence(
-                            boundary=boundary,
-                            matched_condition_codes=(
-                                RunnerStopReasonCode.CANCELLED.value,
-                            ),
-                            primary_condition_code=(
-                                RunnerStopReasonCode.CANCELLED.value
-                            ),
-                            criterion_evaluation_status=(
-                                ExperimentCriterionEvaluationStatus.NOT_CONFIGURED
-                            ),
-                        )
-                cancelled = RunnerAttemptReceipt(
-                    tick=tick_value,
-                    status=RunnerAttemptStatus.FINALIZED,
-                    submission_count=len(submissions),
-                    finalized_count=finalized,
-                    stop_reason=RunnerStopReasonCode.CANCELLED,
-                )
-                self._attempt_receipts.append(cancelled)
-                self._terminal_receipt = cancelled
-                if self._config.generational_run is not None:
-                    self._generational_boundary_stage = (
-                        GenerationalBoundaryStage.TERMINAL
-                    )
-                if civilization is not None:
-                    civilization.discard_staging()
-                _LOG.info(
-                    "runner_cancelled_at_boundary run_id=%s tick=%s",
-                    self._run_id.value,
-                    tick_value,
-                )
-                return cancelled
-            receipt = RunnerAttemptReceipt(
-                tick=tick_value,
-                status=RunnerAttemptStatus.FINALIZED,
+            await self._publish_finalized_tick(tick_result, cognitive_lod_rows)
+            return await self._finish_tick_boundary(
+                tick_value,
                 submission_count=len(submissions),
                 finalized_count=finalized,
-                stop_reason=stop_reason,
             )
-            self._attempt_receipts.append(receipt)
-            if stop_reason is not None:
-                self._terminal_receipt = receipt
-            if self._config.generational_run is not None:
-                self._generational_boundary_stage = (
-                    GenerationalBoundaryStage.TERMINAL
-                    if stop_reason is not None
-                    else GenerationalBoundaryStage.PUBLISHED
-                )
-            _LOG.info(
-                "runner_tick_finalized run_id=%s tick=%s submission_count=%s "
-                "finalized_count=%s stop_reason=%s",
-                self._run_id.value,
-                tick_value,
-                len(submissions),
-                finalized,
-                "-" if stop_reason is None else stop_reason.value,
-            )
-            return receipt
         except RunnerCrashInjected as crash:
+            if attempt is not None:
+                if not attempt.commit_entered:
+                    await self._recover_event_driven_attempt(attempt)
+                raise
             if civilization is not None:
                 civilization.discard_staging()
             _LOG.warning(
@@ -4026,7 +4185,10 @@ class SimulationRunner:
                             )
             raise
         except AgentRuntimeError:
-            if civilization is not None:
+            if attempt is not None:
+                if not await self._recover_event_driven_attempt(attempt):
+                    return attempt.recovery_required()
+            elif civilization is not None:
                 civilization.discard_staging()
             for pending in reversed(pendings):
                 try:
@@ -4066,6 +4228,29 @@ class SimulationRunner:
                 )
             raise
         except Exception as exc:
+            if attempt is not None:
+                if isinstance(exc, DurableCommitAmbiguity):
+                    attempt.blocked = True
+                if not await self._recover_event_driven_attempt(attempt):
+                    _LOG.warning(
+                        "event_driven_tick_interrupted tick=%s "
+                        "reason_code=finalization_recovery_required "
+                        "submission_count=%s",
+                        tick_value,
+                        len(submissions),
+                    )
+                    return attempt.recovery_required()
+                _LOG.warning(
+                    "event_driven_tick_aborted tick=%s reason_code=authority_failure "
+                    "submission_count=%s",
+                    tick_value,
+                    len(submissions),
+                )
+                return RunnerAttemptReceipt(
+                    tick=tick_value, status=RunnerAttemptStatus.ABORTED,
+                    submission_count=len(submissions), finalized_count=0,
+                    stop_reason=RunnerStopReasonCode.AUTHORITY_FAILURE,
+                )
             if civilization is not None:
                 civilization.discard_staging()
             for pending in reversed(pendings):
@@ -4089,6 +4274,86 @@ class SimulationRunner:
                 finalized_count=0,
                 stop_reason=RunnerStopReasonCode.AUTHORITY_FAILURE,
             )
+        except asyncio.CancelledError:
+            if attempt is not None:
+                await self._recover_event_driven_attempt(attempt)
+            raise
+        finally:
+            if attempt is not None:
+                attempt.running = False
+
+    async def _publish_finalized_tick(
+        self, result: TickResult, cognitive_lod_rows: list[CognitiveLodOwnerRow]
+    ) -> None:
+        tick = result.tick.value
+        boundary = tick + 1
+        if self._cognitive_lod_sink is not None:
+            self._publish_cognitive_lod_frame(tick, cognitive_lod_rows)
+        # Capture commons deltas before terminal-owner retirement.
+        self._publish_commons_governance_boundary_if_complete(boundary, result=result)
+        await self._retire_terminal_active_ordinals()
+        if self._config.generational_run is not None:
+            self._generational_boundary_stage = (
+                GenerationalBoundaryStage.PUBLICATION_PENDING
+            )
+        self._refresh_generational_progress(result)
+        self._publish_cultural_boundary_if_complete(boundary)
+        await self._publish_lineage_boundary_if_complete(boundary)
+        await self._publish_civilization_boundary_if_complete(boundary, result=result)
+
+    async def _finish_tick_boundary(
+        self, tick: int, *, submission_count: int, finalized_count: int
+    ) -> RunnerAttemptReceipt:
+        try:
+            stop_reason = await self._evaluate_stop()
+        except asyncio.CancelledError:
+            if not self._config.stop_policy.allow_cancellation:
+                raise
+            stop_reason = RunnerStopReasonCode.CANCELLED
+            if self._config.generational_run is not None:
+                boundary = self._safe_boundary()
+                if boundary is not None:
+                    self._stop_evidence = StopEvidence(
+                        boundary=boundary,
+                        matched_condition_codes=(stop_reason.value,),
+                        primary_condition_code=stop_reason.value,
+                        criterion_evaluation_status=(
+                            ExperimentCriterionEvaluationStatus.NOT_CONFIGURED
+                        ),
+                    )
+            if self._civilization_capture is not None:
+                self._civilization_capture.discard_staging()
+            _LOG.info(
+                "runner_cancelled_at_boundary run_id=%s tick=%s",
+                self._run_id.value,
+                tick,
+            )
+        receipt = RunnerAttemptReceipt(
+            tick=tick,
+            status=RunnerAttemptStatus.FINALIZED,
+            submission_count=submission_count,
+            finalized_count=finalized_count,
+            stop_reason=stop_reason,
+        )
+        self._attempt_receipts.append(receipt)
+        if stop_reason is not None:
+            self._terminal_receipt = receipt
+        if self._config.generational_run is not None:
+            self._generational_boundary_stage = (
+                GenerationalBoundaryStage.TERMINAL
+                if stop_reason is not None
+                else GenerationalBoundaryStage.PUBLISHED
+            )
+        _LOG.info(
+            "runner_tick_finalized run_id=%s tick=%s submission_count=%s "
+            "finalized_count=%s stop_reason=%s",
+            self._run_id.value,
+            tick,
+            submission_count,
+            finalized_count,
+            "-" if stop_reason is None else stop_reason.value,
+        )
+        return receipt
 
     async def _finalize_and_acknowledge(
         self,
@@ -4097,35 +4362,54 @@ class SimulationRunner:
         commands: tuple[FinalizationCommand, ...],
         tick_result: TickResult | None,
         record_receipt: bool = True,
+        attempt: _EventDrivenAttempt | None = None,
     ) -> int:
         finalized = 0
         for ordinal, (pending, command) in enumerate(
             zip(pendings, commands, strict=True)
         ):
-            self._maybe_crash(
-                RunnerCrashPoint.DURING_OWNER_FINALIZATION, ordinal=ordinal
-            )
-            runtime = self._runtimes_by_agent(pending.submission.agent_id)
-            await runtime.finalize_pending(pending)
-            self._maybe_crash(
-                RunnerCrashPoint.BEFORE_COLLECTOR_PUBLICATION, ordinal=ordinal
-            )
-            assert command.delivery_id is not None
-            assert command.delivery_content_hash is not None
-            delivery = ObservationDelivery(
-                delivery_id=command.delivery_id,
-                content_hash=command.delivery_content_hash,
-                tick=command.tick,
-                kind="finalized_tick_owner",
-            )
-            ack = self._observation_sink.deliver(delivery)
-            _LOG.debug(
-                "runner_delivery_ack run_id=%s tick=%s delivery_id=%s",
-                self._run_id.value,
-                command.tick,
-                ack.delivery_id,
-            )
-            self._maybe_crash(RunnerCrashPoint.AFTER_ACKNOWLEDGEMENT, ordinal=ordinal)
+            if attempt is not None and ordinal < attempt.owner_index:
+                continue
+            if attempt is None or not attempt.owner_finalized:
+                self._maybe_crash(
+                    RunnerCrashPoint.DURING_OWNER_FINALIZATION, ordinal=ordinal
+                )
+                runtime = self._runtimes_by_agent(pending.submission.agent_id)
+                try:
+                    await runtime.finalize_pending(pending)
+                except (Exception, asyncio.CancelledError):
+                    if attempt is not None:
+                        # Native owner finalization includes fallible steps before
+                        # publishing its hash. A partial transition cannot be replayed.
+                        attempt.owner_finalized = runtime.is_pending_finalized(pending)
+                        attempt.blocked = not attempt.owner_finalized
+                    raise
+                if attempt is not None:
+                    attempt.owner_finalized = True
+            if attempt is None or not attempt.collector_acknowledged:
+                self._maybe_crash(
+                    RunnerCrashPoint.BEFORE_COLLECTOR_PUBLICATION, ordinal=ordinal
+                )
+                assert command.delivery_id is not None
+                assert command.delivery_content_hash is not None
+                delivery = ObservationDelivery(
+                    delivery_id=command.delivery_id,
+                    content_hash=command.delivery_content_hash,
+                    tick=command.tick,
+                    kind="finalized_tick_owner",
+                )
+                ack = self._observation_sink.deliver(delivery)
+                _LOG.debug(
+                    "runner_delivery_ack run_id=%s tick=%s delivery_id=%s",
+                    self._run_id.value,
+                    command.tick,
+                    ack.delivery_id,
+                )
+                if attempt is not None:
+                    attempt.collector_acknowledged = True
+                self._maybe_crash(
+                    RunnerCrashPoint.AFTER_ACKNOWLEDGEMENT, ordinal=ordinal
+                )
             if self._pending_finalizations is not None:
                 await self._pending_finalizations.mark_finalized(
                     run_id=self._run_id,
@@ -4133,6 +4417,10 @@ class SimulationRunner:
                     invocation_id=command.invocation_id,
                 )
             finalized += 1
+            if attempt is not None:
+                attempt.owner_index += 1
+                attempt.owner_finalized = False
+                attempt.collector_acknowledged = False
             _LOG.info(
                 "runner_owner_finalized run_id=%s tick=%s invocation_id=%s ordinal=%s",
                 self._run_id.value,
@@ -4148,6 +4436,182 @@ class SimulationRunner:
                 self._ticks_committed = tick_result.tick.value + 1
         return finalized
 
+    def _applied_event_driven_result(
+        self, attempt: _EventDrivenAttempt
+    ) -> TickResult | None:
+        result = self._engine.last_tick_result
+        if (
+            attempt.commit_entered
+            and (self._durable is None or not self._durable.fenced)
+            and result is not None
+            and result.tick.value == attempt.tick
+            and result.base_revision.value == attempt.revision
+            and result.resulting_tick.value == attempt.tick + 1
+            and result.resulting_tick == self._engine.tick
+            and result.resulting_revision == self._engine.revision
+        ):
+            return result
+        return None
+
+    async def _abort_event_driven_attempt(self, attempt: _EventDrivenAttempt) -> bool:
+        """Clean up only when no objective commit can have occurred."""
+        try:
+            repository = self._pending_finalizations
+            if repository is not None and attempt.commands:
+                expected = {
+                    (
+                        command.agent_id.value,
+                        command.invocation_id,
+                    ): command.integrity_hash
+                    for command in attempt.commands
+                }
+                for row in await repository.list_pending_for_tick(
+                    run_id=self._run_id, tick=attempt.tick
+                ):
+                    if (
+                        expected.get((row.agent_id, row.invocation_id))
+                        != row.integrity_hash
+                    ):
+                        attempt.blocked = True
+                        return False
+                    await repository.mark_aborted(
+                        run_id=self._run_id,
+                        agent_id=row.agent_id,
+                        invocation_id=row.invocation_id,
+                    )
+            for pending in reversed(
+                attempt.pendings[: len(attempt.pendings) - attempt.owners_aborted]
+            ):
+                self._runtimes_by_agent(pending.submission.agent_id).abort_pending(
+                    pending
+                )
+                attempt.owners_aborted += 1
+        except Exception:
+            return False
+        if self._civilization_capture is not None:
+            self._civilization_capture.discard_staging()
+        attempt.commands.clear()
+        attempt.pendings.clear()
+        self._event_driven_attempt = None
+        return True
+
+    async def _recover_event_driven_attempt(self, attempt: _EventDrivenAttempt) -> bool:
+        await self._settle_event_driven_commit(attempt)
+        if attempt.blocked or self._applied_event_driven_result(attempt) is not None:
+            return False
+        if attempt.commit_entered:
+            if (
+                self._engine.tick.value != attempt.tick
+                or self._engine.revision.value != attempt.revision
+                or (self._durable is not None and self._durable.fenced)
+            ):
+                attempt.blocked = True
+                return False
+            if self._durable is not None:
+                journal = self._factories.journal
+                assert journal is not None
+                try:
+                    commit = await journal.get_tick_commit(
+                        self._run_id, Tick(attempt.tick)
+                    )
+                except Exception:
+                    attempt.blocked = True
+                    return False
+                if commit is not None or self._durable.fenced:
+                    attempt.blocked = True
+                    return False
+        return await self._abort_event_driven_attempt(attempt)
+
+    @staticmethod
+    async def _settle_event_driven_commit(attempt: _EventDrivenAttempt) -> None:
+        # Cancellation of the runner must not race an in-flight journal append.
+        task = attempt.durable_commit_task
+        if task is None:
+            return
+        try:
+            await asyncio.shield(task)
+        except DurableCommitAmbiguity:
+            attempt.blocked = True
+        except asyncio.CancelledError:
+            if not task.cancelled():
+                raise
+            # A cancelled repository operation still needs journal verification.
+        except Exception:
+            # Compare live result and journal after the operation has settled.
+            pass
+        attempt.durable_commit_task = None
+
+    async def _complete_event_driven_attempt(
+        self, attempt: _EventDrivenAttempt, result: TickResult
+    ) -> RunnerAttemptReceipt:
+        if self._applied_event_driven_result(attempt) is not result:
+            attempt.blocked = True
+            return attempt.recovery_required()
+        tick = attempt.tick
+        if not attempt.population_synced:
+            for owner in attempt.terminal_owners:
+                self._runtimes_by_agent(owner).finalize_observed_death(
+                    (tick, attempt.revision)
+                )
+            previous_roster_size = len(self._runtimes)
+            attempt.blocked = True
+            await self._sync_mid_run_population_entries()
+            attempt.newly_bound = tuple(
+                sorted(
+                    (
+                        runtime.agent_id
+                        for runtime in self._runtimes[previous_roster_size:]
+                    ),
+                    key=lambda owner: owner.value,
+                )
+            )
+            attempt.population_synced = True
+            attempt.blocked = False
+            self._maybe_crash(RunnerCrashPoint.AFTER_OBJECTIVE_COMMIT)
+        if not attempt.boundary_complete:
+            if self._config.generational_run is not None:
+                self._generational_boundary_stage = (
+                    GenerationalBoundaryStage.OWNER_FINALIZATION_PENDING
+                )
+            await self._finalize_and_acknowledge(
+                pendings=tuple(attempt.pendings),
+                commands=tuple(attempt.commands),
+                tick_result=result,
+                record_receipt=False,
+                attempt=attempt,
+            )
+            # The native receipt includes an asynchronous goal publication.
+            # An interrupted publication has no safe retry contract.
+            attempt.blocked = True
+            await self._record_finalized_tick(result, pendings=tuple(attempt.pendings))
+            self._ticks_committed = tick + 1
+            await self._publish_finalized_tick(result, attempt.lod_rows)
+            attempt.boundary_complete = True
+            attempt.blocked = False
+        try:
+            receipt = await self._finish_tick_boundary(
+                tick,
+                submission_count=len(attempt.commands),
+                finalized_count=attempt.owner_index,
+            )
+        except (Exception, asyncio.CancelledError):
+            # An interrupted generational stop can have published externally.
+            attempt.blocked = self._config.generational_run is not None
+            raise
+        self._event_driven_wake_states = attempt.wake_states
+        self._event_driven_newly_bound = attempt.newly_bound
+        self._event_driven_attempt = None
+        _LOG.debug(
+            "event_driven_tick_finalized tick=%s observed_live_count=%s "
+            "woken_count=%s idle_count=%s wake_counts=%s",
+            tick,
+            len(attempt.commands) + attempt.idle_count,
+            len(attempt.commands),
+            attempt.idle_count,
+            {reason.value: attempt.wake_counts[reason] for reason in WakeReason},
+        )
+        return receipt
+
     async def recover_pending_finalizations(self) -> RunnerAttemptReceipt:
         """Complete pending subjective finalizations without rerunning cognition.
 
@@ -4155,6 +4619,39 @@ class SimulationRunner:
         Committed objective history is never rolled back or duplicated.
         """
         self._ensure_started()
+        if self._config.event_driven_cognition is not None:
+            attempt = self._event_driven_attempt
+            if attempt is None:
+                return RunnerAttemptReceipt(
+                    tick=self._ticks_committed,
+                    status=RunnerAttemptStatus.FINALIZED,
+                    submission_count=0,
+                    finalized_count=0,
+                )
+            if attempt.running or attempt.blocked:
+                return attempt.recovery_required()
+            attempt.running = True
+            try:
+                await self._settle_event_driven_commit(attempt)
+                if attempt.blocked:
+                    return attempt.recovery_required()
+                applied = self._applied_event_driven_result(attempt)
+                if applied is not None:
+                    return await self._complete_event_driven_attempt(attempt, applied)
+                if await self._recover_event_driven_attempt(attempt):
+                    return RunnerAttemptReceipt(
+                        tick=attempt.tick,
+                        status=RunnerAttemptStatus.ABORTED,
+                        submission_count=0,
+                        finalized_count=0,
+                    )
+                return attempt.recovery_required()
+            except RunnerCrashInjected:
+                raise
+            except Exception:
+                return attempt.recovery_required()
+            finally:
+                attempt.running = False
         if self._pending_finalizations is None:
             plan = classify_resume_mode(
                 run_id=self._run_id,
@@ -5231,6 +5728,10 @@ class SimulationRunner:
     ) -> None:
         """Shared finalized-boundary guards for fork and research exports."""
 
+        if self._event_driven_attempt is not None:
+            raise ForkCheckpointError(
+                "fork_boundary_not_finalized", "event-driven tick is incomplete"
+            )
         if not self._started:
             raise ForkCheckpointError(
                 "fork_boundary_not_finalized", "runner is not initialized"
@@ -6949,6 +7450,11 @@ class SimulationRunner:
 
     def export_runtime_checkpoint(self) -> RunnerRuntimeCheckpoint:
         """Export rehydratable runner state (no subjective payloads)."""
+        if self._event_driven_attempt is not None:
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED,
+                stage="event_driven_checkpoint",
+            )
         pending_tick = None
         pending_count = 0
         states = tuple(
@@ -6982,6 +7488,7 @@ class SimulationRunner:
                     if boundary_tick == self._ticks_committed
                 ),
             )
+        scheduler = self._config.event_driven_cognition
         return RunnerRuntimeCheckpoint(
             run_id=self._run_id,
             ticks_committed=self._ticks_committed,
@@ -6994,6 +7501,21 @@ class SimulationRunner:
             pending_tick=pending_tick,
             pending_count=pending_count,
             generational_control_state=control_state,
+            event_driven_cognition_state=(
+                None
+                if scheduler is None
+                else EventDrivenCognitionCheckpoint(
+                    self._ticks_committed,
+                    scheduler,
+                    tuple(
+                        sorted(
+                            self._event_driven_wake_states.items(),
+                            key=lambda row: row[0].value,
+                        )
+                    ),
+                    self._event_driven_newly_bound,
+                )
+            ),
         )
 
     async def export_regional_destination_traces(
@@ -7039,6 +7561,11 @@ class SimulationRunner:
             raise TypeError("checkpoint must be RunnerRuntimeCheckpoint")
         if checkpoint.run_id != self._run_id:
             raise ValueError("run_id mismatch")
+        if self._event_driven_attempt is not None:
+            raise ValueError("event_driven_checkpoint_mismatch")
+        scheduler = _validate_event_driven_checkpoint(
+            self._config, self._engine, checkpoint
+        )
         for state in checkpoint.runtime_states:
             ledger = getattr(state, "office_concepts", None)
             if (
@@ -7269,6 +7796,9 @@ class SimulationRunner:
             self._published_boundaries = set(control.published_boundaries)
         elif control is not None:
             raise ValueError("legacy checkpoint forbids generational control state")
+        if scheduler is not None:
+            self._event_driven_wake_states = dict(scheduler.rows)
+            self._event_driven_newly_bound = scheduler.newly_bound
         self._started = True
         self._rebuild_active_ordinals()
         _LOG.info(
@@ -7316,6 +7846,11 @@ class SimulationRunner:
         self, stop_reason: RunnerStopReasonCode
     ) -> SimulationRunnerResult:
         """Finish one terminal run exactly once and cache the result."""
+        if self._event_driven_attempt is not None:
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED,
+                stage="event_driven_finish",
+            )
         if type(stop_reason) is not RunnerStopReasonCode:
             raise TypeError("stop_reason must be RunnerStopReasonCode")
         if self._finished_result is not None:

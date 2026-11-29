@@ -2631,6 +2631,67 @@ class AgentRuntime:
             raise TypeError("translator must be RegistrationTranslator")
         self._translator = translator
 
+    def observes_terminal(self, observation: Observation) -> bool:
+        """Check the open tick's owner binding and death without reading stores."""
+        if type(observation) is not Observation:
+            raise TypeError("observation must be Observation")
+        owner = self.agent_id
+        tick = observation.tick
+        if self._status is AgentRuntimeStatus.CREATED:
+            raise AgentRuntimeError(
+                AgentRuntimeErrorCode.NOT_STARTED, agent_id=owner.value, tick=tick
+            )
+        try:
+            entity_id = self._translator.to_entity_id(owner)
+        except KeyError:
+            entity_id = None
+        if observation.observer_id != entity_id:
+            raise AgentRuntimeError(
+                AgentRuntimeErrorCode.OWNERSHIP, agent_id=owner.value, tick=tick
+            )
+        if self._status is AgentRuntimeStatus.TERMINAL:
+            return True
+        if self._pending is not None:
+            raise AgentRuntimeError(
+                AgentRuntimeErrorCode.PENDING_EXISTS, agent_id=owner.value, tick=tick
+            )
+        key = (tick, observation.revision.value)
+        if self._last_observation_key == key:
+            raise AgentRuntimeError(
+                AgentRuntimeErrorCode.DUPLICATE_OBSERVATION,
+                agent_id=owner.value,
+                tick=tick,
+            )
+        return _is_dead_self(observation)
+
+    def finalize_observed_death(self, key: tuple[int, int]) -> None:
+        """Record an already-screened death in the owner runtime."""
+        if self._status is AgentRuntimeStatus.TERMINAL:
+            return
+        self._status = AgentRuntimeStatus.TERMINAL
+        self._terminal_tick = key[0]
+        self._last_observation_key = key
+        _LOG.info(
+            "runtime_terminal",
+            extra={
+                "runtime": {
+                    "agent_id": self.agent_id.value,
+                    "tick": key[0],
+                    "status": self._status.value,
+                    "reason": "dead_self",
+                },
+            },
+        )
+
+    def scheduled_reflection_interval_if_due(
+        self, tick: int, directive: CognitiveFidelityDirective | None
+    ) -> int | None:
+        return self._loop.scheduled_reflection_interval_if_due(
+            tick=tick,
+            reflection_cursor=self._reflection_cursor,
+            fidelity_directive=directive,
+        )
+
     async def prepare_observation(
         self,
         observation: Observation,
@@ -2834,20 +2895,7 @@ class AgentRuntime:
         )
 
         if _is_dead_self(observation):
-            self._status = AgentRuntimeStatus.TERMINAL
-            self._terminal_tick = tick
-            self._last_observation_key = obs_key
-            _LOG.info(
-                "runtime_terminal",
-                extra={
-                    "runtime": {
-                        "agent_id": agent_id.value,
-                        "tick": tick,
-                        "status": self._status.value,
-                        "reason": "dead_self",
-                    }
-                },
-            )
+            self.finalize_observed_death(obs_key)
             return AgentStepResult(
                 status=self._status,
                 invocation_id=None,
@@ -3186,6 +3234,10 @@ class AgentRuntime:
             budget_audit=budget_audit,
         )
 
+    def is_pending_finalized(self, pending: PendingRuntimeFinalization) -> bool:
+        """Check whether this exact transition crossed the owner commit boundary."""
+        return pending.integrity_hash in self._finalized_hashes
+
     async def finalize_pending(
         self, pending: PendingRuntimeFinalization
     ) -> AgentStepResult:
@@ -3194,7 +3246,7 @@ class AgentRuntime:
         if type(pending) is not PendingRuntimeFinalization:
             raise TypeError("pending must be PendingRuntimeFinalization")
         agent_id = self._agent.agent_id
-        if pending.integrity_hash in self._finalized_hashes:
+        if self.is_pending_finalized(pending):
             _LOG.warning(
                 "runtime_finalize_idempotent",
                 extra={

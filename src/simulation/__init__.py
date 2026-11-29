@@ -646,6 +646,7 @@ from simulation.emergent_prices_ports import (
     emergent_prices_query_fingerprint,
 )
 from simulation.engine import EnginePhase, WorldEngine
+from simulation.event_driven_cognition import EventDrivenCognitionSpec
 from simulation.evidence import (
     ACTION_RESOLUTION_SCHEMA_VERSION,
     EVIDENCE_MANIFEST_SCHEMA_VERSION,
@@ -2229,6 +2230,7 @@ __all__ = [
     "EmptyInbox",
     "EngineDiagnosticCode",
     "EnginePhase",
+    "EventDrivenCognitionSpec",
     "EventKeysetCursor",
     "EvidenceCandidateRecord",
     "EvidenceContradictionRecord",

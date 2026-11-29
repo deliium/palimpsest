@@ -1828,8 +1828,10 @@ def classify_subjective_outcome(
     return DecisionOutcomeCode.NO_PROGRESS
 
 
-def _gap_elapsed(tick: int, cursor: ReflectionCursor, policy: ReflectionPolicy) -> bool:
-    last = cursor.last_reflection_tick
+def _gap_elapsed(
+    tick: int, cursor: ReflectionCursor | None, policy: ReflectionPolicy
+) -> bool:
+    last = None if cursor is None else cursor.last_reflection_tick
     gap = policy.min_gap_ticks
     assert gap is not None
     if last is None:
@@ -1837,17 +1839,27 @@ def _gap_elapsed(tick: int, cursor: ReflectionCursor, policy: ReflectionPolicy) 
     return tick - last >= gap
 
 
+def reflection_elapsed_due(
+    tick: int, cursor: ReflectionCursor | None, policy: ReflectionPolicy
+) -> bool:
+    last = None if cursor is None else cursor.last_reflection_tick
+    return (tick + 1 if last is None else tick - last) >= policy.interval_ticks
+
+
+def scheduled_reflection_due(
+    tick: int, cursor: ReflectionCursor | None, policy: ReflectionPolicy
+) -> bool:
+    return reflection_elapsed_due(tick, cursor, policy) and _gap_elapsed(
+        tick, cursor, policy
+    )
+
+
 def _active_triggers(
     data: ReflectionTriggerInput,
 ) -> tuple[ReflectionTriggerKind, ...]:
     policy = data.policy
     matched: list[ReflectionTriggerKind] = []
-    last = data.cursor.last_reflection_tick
-    if last is None:
-        elapsed = data.tick + 1 >= policy.interval_ticks
-    else:
-        elapsed = data.tick - last >= policy.interval_ticks
-    if elapsed:
+    if reflection_elapsed_due(data.tick, data.cursor, policy):
         matched.append(ReflectionTriggerKind.ELAPSED_TICKS)
     allow = set(policy.significant_occurrence_kinds)
     if allow:

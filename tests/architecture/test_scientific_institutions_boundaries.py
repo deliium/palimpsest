@@ -15,6 +15,7 @@ from persistence.scientific_institutions_filesystem import (
     SCIENTIFIC_INSTITUTIONS_STORE_VERSION,
 )
 from simulation import V4_CONTEXTS, V4CapabilityFlags
+from simulation.runner_models import SUPPORTED_RUNNER_SCHEMA_VERSIONS
 from simulation.scientific_institutions_models import (
     SCIENTIFIC_INSTITUTIONS_SNAPSHOT_VERSION,
 )
@@ -103,7 +104,4 @@ def test_catalog_and_command_pins_move_only_by_the_append() -> None:
 def test_no_new_migration_or_version_surface() -> None:
     versions = SRC.parent / "alembic" / "versions"
     assert list(versions.glob("0018_*.py")) == []
-    runner_models = (SRC / "simulation" / "runner_models.py").read_text(
-        encoding="utf-8"
-    )
-    assert "runner-config-v65" not in runner_models
+    assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS

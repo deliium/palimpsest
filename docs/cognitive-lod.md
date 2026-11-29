@@ -1,12 +1,17 @@
 # Cognitive Level of Detail
 
-[← Persistence](persistence.md) · [Back to README](../README.md)
+[← Persistence](persistence.md) · [Back to README](../README.md) · [Event-driven cognition →](event-driven-cognition.md)
 
 Cognitive level-of-detail (LOD) is an opt-in experimental treatment that changes
 how much optional cognition an owner invocation performs. It never replaces the
-owner, its identity, its memories, or its beliefs. Every live eligible owner
-still observes, interprets, submits an ordinary command, and finalizes ordinary
-evidence on every tick.
+owner, its identity, its memories, or its beliefs. With LOD alone, every live
+eligible owner still observes, interprets, submits an ordinary command, and
+finalizes ordinary evidence on every tick. With
+[event-driven cognition](event-driven-cognition.md), the scheduler selects
+which owners invoke; LOD then applies to those invocations. The combined
+`runner-config-v65` envelope carries both options as siblings. A finalized
+all-idle tick has an empty LOD frame, and an owner absent on an intervening
+tick has no observed level transition across it.
 
 ## Levels
 

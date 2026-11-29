@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import json
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -33,8 +34,9 @@ from api.schemas import (
 from api.security import generate_operation_id
 from infrastructure.logging import get_logger
 from infrastructure.settings import Settings
+from simulation.clock import Tick
 from simulation.models import RunId
-from simulation.persistence import RunControlRepository
+from simulation.persistence import RunControlRepository, TickJournalRepository
 from simulation.run_control import (
     ConfigAvailability,
     ExecutionLease,
@@ -42,13 +44,39 @@ from simulation.run_control import (
     RunLifecycleState,
     is_terminal_lifecycle_state,
 )
-from simulation.runner_models import SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS
+from simulation.runner import RunnerConstructionError, RunnerConstructionErrorCode
+from simulation.runner_models import (
+    RUNNER_SCHEMA_VERSION_V65,
+    SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
+)
+from simulation.runner_serialization import decode_runner_config
 
 _LOGGER = get_logger("api.simulation_manager")
 
 TickExecutor = Callable[[str], Awaitable["TickExecutionResult"]]
 RunnerFactory = Callable[[RunControlRecord], Awaitable[object]]
 MetricLifecycleHook = Callable[[str, str], Awaitable[None]]
+
+
+def _validate_event_driven_wire(payload: bytes, version: str, run_id: str) -> None:
+    # Legacy API paths also accept opaque payloads from injected executors.
+    try:
+        root = json.loads(payload)
+    except (ValueError, RecursionError):
+        if version == RUNNER_SCHEMA_VERSION_V65:
+            raise bad_request(code="invalid_config_payload", run_id=run_id) from None
+        return
+    is_event_driven = (
+        isinstance(root, dict)
+        and root.get("schema_version") == RUNNER_SCHEMA_VERSION_V65
+    )
+    if is_event_driven != (version == RUNNER_SCHEMA_VERSION_V65):
+        raise bad_request(code="config_schema_version_mismatch", run_id=run_id)
+    if is_event_driven:
+        try:
+            decode_runner_config(payload)
+        except (ValueError, RecursionError):
+            raise bad_request(code="invalid_config_payload", run_id=run_id) from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +109,7 @@ class _RunHandle:
     task: asyncio.Task[None] | None = None
     lease_id: str | None = None
     runner: object | None = None
+    recover_interrupted_tick: bool = False
 
 
 class SimulationManager:
@@ -93,6 +122,7 @@ class SimulationManager:
         run_control: RunControlRepository,
         tick_executor: TickExecutor | None = None,
         runner_factory: RunnerFactory | None = None,
+        journal: TickJournalRepository | None = None,
         metric_hook: MetricLifecycleHook | None = None,
         owner_id: str = "api-process",
         clock_ms: Callable[[], int] | None = None,
@@ -101,6 +131,7 @@ class SimulationManager:
         self._run_control = run_control
         self._tick_executor = tick_executor
         self._runner_factory = runner_factory
+        self._journal = journal
         self._metric_hook = metric_hook
         self._owner_id = owner_id
         self._clock_ms = clock_ms or (lambda: int(time.time() * 1000))
@@ -203,6 +234,7 @@ class SimulationManager:
         digest = hashlib.sha256(config_payload).hexdigest()
         if digest != config_fingerprint:
             raise bad_request(code="config_fingerprint_mismatch", run_id=run_id)
+        _validate_event_driven_wire(config_payload, config_schema_version, run_id)
         self._warn_unsupported_config_schema(
             schema_version=config_schema_version, run_id=run_id
         )
@@ -269,6 +301,7 @@ class SimulationManager:
             raise bad_request(code="invalid_config_payload", run_id=run_id)
         if hashlib.sha256(config_payload).hexdigest() != config_fingerprint:
             raise bad_request(code="config_fingerprint_mismatch", run_id=run_id)
+        _validate_event_driven_wire(config_payload, config_schema_version, run_id)
         self._warn_unsupported_config_schema(
             schema_version=config_schema_version, run_id=run_id
         )
@@ -283,6 +316,38 @@ class SimulationManager:
                 RunLifecycleState.PAUSED,
             }:
                 raise conflict(code="lifecycle_conflict", run_id=run_id)
+            scheduler_related = RUNNER_SCHEMA_VERSION_V65 in {
+                config_schema_version,
+                current.config_schema_version,
+            }
+            changed = (
+                config_fingerprint != current.config_fingerprint
+                or config_schema_version != current.config_schema_version
+            )
+            if scheduler_related and changed:
+                if (
+                    current.lease is not None
+                    and current.lease.expires_at_unix_ms > self._clock_ms()
+                ):
+                    raise conflict(code="run_task_active", run_id=run_id)
+                if current.ticks_committed or current.progress_cursor:
+                    raise conflict(code="finalization_recovery_required", run_id=run_id)
+                if self._journal is not None:
+                    try:
+                        first = await self._journal.get_tick_commit(
+                            current.run_id, Tick(0)
+                        )
+                    except Exception:
+                        raise conflict(
+                            code="finalization_recovery_required", run_id=run_id
+                        ) from None
+                    if first is not None:
+                        raise conflict(
+                            code="finalization_recovery_required", run_id=run_id
+                        )
+                engine = getattr(handle.runner, "engine", None)
+                if getattr(getattr(engine, "tick", None), "value", 0):
+                    raise conflict(code="finalization_recovery_required", run_id=run_id)
             record = RunControlRecord(
                 run_id=current.run_id,
                 lifecycle_state=RunLifecycleState.CONFIGURED,
@@ -299,6 +364,18 @@ class SimulationManager:
             stored = await self._run_control.replace_configuration(
                 record, expected_version=expected_version
             )
+            if scheduler_related and changed:
+                previous_runner = handle.runner
+                handle.runner = None
+                handle.recover_interrupted_tick = False
+                close = getattr(previous_runner, "aclose", None)
+                if callable(close):
+                    try:
+                        await close()
+                    except Exception:
+                        _LOGGER.warning(
+                            "simulation_configuration_cleanup_failed", run_id=run_id
+                        )
             _LOGGER.info(
                 "simulation_configured",
                 run_id=run_id,
@@ -315,12 +392,16 @@ class SimulationManager:
             if current.config_availability is ConfigAvailability.UNAVAILABLE:
                 raise conflict(code="configuration_unavailable", run_id=run_id)
             if current.lifecycle_state is RunLifecycleState.READY:
+                if self._needs_event_driven_preflight(current):
+                    await self._maybe_rehydrate(handle, current)
                 return self._status_from_record(current)
             if current.lifecycle_state not in {
                 RunLifecycleState.CONFIGURED,
                 RunLifecycleState.PAUSED,
             }:
                 raise conflict(code="lifecycle_conflict", run_id=run_id)
+            if self._needs_event_driven_preflight(current):
+                await self._maybe_rehydrate(handle, current)
             ready = await self._run_control.transition(
                 run_id=current.run_id,
                 expected_version=current.lifecycle_version,
@@ -352,7 +433,26 @@ class SimulationManager:
             record = await self._claim_and_enter_running(current, handle)
             try:
                 result = await self._execute_one_tick(run_id)
-                if result.completed:
+                if result.stop_reason == "finalization_recovery_required":
+                    paused = await self._run_control.transition(
+                        run_id=record.run_id,
+                        expected_version=record.lifecycle_version,
+                        to_state=RunLifecycleState.PAUSED,
+                        reason_code=result.stop_reason,
+                        operation_id=generate_operation_id(),
+                        ticks_committed=result.ticks_committed,
+                        progress_cursor=result.ticks_committed,
+                        terminal_reason_code=result.stop_reason,
+                    )
+                    await self._release_lease(handle, paused)
+                    out = TickResultOut(
+                        run_id=run_id,
+                        lifecycle_state=LifecycleStateOut(paused.lifecycle_state.value),
+                        ticks_committed=paused.ticks_committed,
+                        progress_cursor=paused.progress_cursor,
+                        stop_reason=result.stop_reason,
+                    )
+                elif result.completed:
                     final = await self._run_control.transition(
                         run_id=record.run_id,
                         expected_version=record.lifecycle_version,
@@ -530,6 +630,12 @@ class SimulationManager:
             operation_id=generate_operation_id(),
         )
         handle.lease_id = lease.lease_id
+        if self._needs_event_driven_preflight(claimed):
+            try:
+                await self._maybe_rehydrate(handle, claimed)
+            except (Exception, asyncio.CancelledError):
+                await self._release_lease(handle, claimed)
+                raise
         if claimed.lifecycle_state is RunLifecycleState.READY:
             starting = await self._run_control.transition(
                 run_id=claimed.run_id,
@@ -605,9 +711,24 @@ class SimulationManager:
         run_tick = getattr(runner, "run_tick", None)
         if runner is None or not callable(run_tick):
             raise bad_request(code="tick_executor_unset", run_id=run_id)
-        receipt = await run_tick()
+        recover = getattr(runner, "recover_pending_finalizations", None)
+        if handle.recover_interrupted_tick and callable(recover):
+            receipt = await recover()
+            # A proven precommit rollback did not complete the requested tick.
+            if (
+                getattr(getattr(receipt, "status", None), "value", None) == "aborted"
+                and getattr(receipt, "stop_reason", None) is None
+            ):
+                receipt = await run_tick()
+        else:
+            receipt = await run_tick()
         stop = getattr(receipt, "stop_reason", None)
         stop_text = None if stop is None else str(getattr(stop, "value", stop))
+        handle.recover_interrupted_tick = (
+            stop_text == "finalization_recovery_required"
+            and getattr(getattr(runner, "config", None), "event_driven_cognition", None)
+            is not None
+        )
         from simulation.runner_models import (
             RunnerStopReasonCode,
             runner_stop_is_failure,
@@ -806,14 +927,36 @@ class SimulationManager:
                 reason_code="fail_transition_skipped",
             )
 
+    def _needs_event_driven_preflight(self, record: RunControlRecord) -> bool:
+        return (
+            self._tick_executor is None
+            and record.config_schema_version == RUNNER_SCHEMA_VERSION_V65
+        )
+
     async def _maybe_rehydrate(
         self, handle: _RunHandle, record: RunControlRecord
     ) -> None:
-        if handle.runner is not None or self._runner_factory is None:
+        if (
+            handle.runner is not None
+            or record.config_availability is ConfigAvailability.UNAVAILABLE
+        ):
             return
-        if record.config_availability is ConfigAvailability.UNAVAILABLE:
+        if self._needs_event_driven_preflight(record) and (
+            record.ticks_committed or record.progress_cursor
+        ):
+            raise conflict(
+                code="finalization_recovery_required", run_id=record.run_id.value
+            )
+        if self._runner_factory is None:
             return
-        handle.runner = await self._runner_factory(record)
+        try:
+            handle.runner = await self._runner_factory(record)
+        except RunnerConstructionError as exc:
+            if exc.code is RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED:
+                raise conflict(
+                    code=exc.code.value, run_id=record.run_id.value
+                ) from None
+            raise
         _LOGGER.info(
             "simulation_rehydrated",
             run_id=record.run_id.value,

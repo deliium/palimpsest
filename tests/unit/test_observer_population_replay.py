@@ -18,6 +18,7 @@ from api.observer_replay_context import (
 from api.observer_service import ObserverReadService
 from experiments.catalog import base_runner_config_from_scenario
 from simulation.clock import Tick
+from simulation.event_driven_cognition import EventDrivenCognitionSpec
 from simulation.journal import (
     compute_commit_hash,
     hash_snapshot,
@@ -333,7 +334,7 @@ def _commits_for(events: tuple[Any, ...]) -> tuple[TickCommit, ...]:
 
 
 async def _run_scenario(
-    *, ticks: int = TICKS
+    *, ticks: int = TICKS, event_driven: bool = False,
 ) -> tuple[
     WorldSnapshot,
     tuple[Any, ...],
@@ -341,6 +342,8 @@ async def _run_scenario(
     ObjectiveScene,
 ]:
     config = _config(max_ticks=ticks)
+    if event_driven:
+        config = replace(config, event_driven_cognition=EventDrivenCognitionSpec())
     async with await SimulationRunner.from_config(
         config, run_id=RunId(RUN_ID)
     ) as runner:
@@ -369,10 +372,13 @@ def _context(config: SimulationRunnerConfig) -> ObserverReplayContext:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("event_driven", [False, True])
 async def test_scene_at_tick_rebuilds_registrations_lifecycle_and_death(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, event_driven: bool,
 ) -> None:
-    snapshot, events, config, live_scene = await _run_scenario()
+    snapshot, events, config, live_scene = await _run_scenario(
+        event_driven=event_driven
+    )
     service = _service(snapshot, events)
     with caplog.at_level(logging.DEBUG, logger="simulation.engine"):
         history = await scene_at_tick(
@@ -685,8 +691,13 @@ async def test_observer_service_maps_missing_context_to_503() -> None:
 
 
 @pytest.mark.asyncio
-async def test_persistence_context_source_validates_fingerprint_and_schema() -> None:
+@pytest.mark.parametrize("event_driven", [False, True])
+async def test_persistence_context_source_validates_fingerprint_and_schema(
+    event_driven: bool,
+) -> None:
     config = _config(max_ticks=1)
+    if event_driven:
+        config = replace(config, event_driven_cognition=EventDrivenCognitionSpec())
     payload = encode_runner_config(config)
     fingerprint = hashlib.sha256(payload).hexdigest()
 
@@ -705,7 +716,7 @@ async def test_persistence_context_source_validates_fingerprint_and_schema() -> 
             "config_availability": ConfigAvailability.AVAILABLE,
             "ticks_committed": 0,
             "progress_cursor": 0,
-            "config_schema_version": config.schema_version,
+            "config_schema_version": config.wire_schema_version,
             "config_fingerprint": fingerprint,
             "config_payload": payload,
         }

@@ -56,6 +56,10 @@ from simulation.ecological_resources_config import (
     decode_ecological_resources,
     encode_ecological_resources,
 )
+from simulation.event_driven_cognition import (
+    EVENT_DRIVEN_COGNITION_BOUNDS,
+    EventDrivenCognitionSpec,
+)
 from simulation.generational_serialization import (
     decode_generational_run,
     decode_population_progress,
@@ -164,6 +168,7 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V62,
     RUNNER_SCHEMA_VERSION_V63,
     RUNNER_SCHEMA_VERSION_V64,
+    RUNNER_SCHEMA_VERSION_V65,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
@@ -9955,20 +9960,46 @@ def _encode_cognitive_lod(spec: CognitiveLodSpec) -> dict[str, object]:
     }
 
 
+def _encode_event_driven(spec: EventDrivenCognitionSpec) -> dict[str, int]:
+    return {
+        "max_idle_ticks": spec.max_idle_ticks,
+        "urgent_need_threshold": spec.urgent_need_threshold,
+        "critical_health_threshold": spec.critical_health_threshold,
+    }
+
+
+def _decode_event_driven(data: object) -> EventDrivenCognitionSpec:
+    path = "$.event_driven_cognition"
+    if not isinstance(data, dict):
+        raise RunnerSerializationError("invalid_object", path)
+    _require_keys(data, {key for key, _ in EVENT_DRIVEN_COGNITION_BOUNDS}, path=path)
+    values = {}
+    for key, maximum in EVENT_DRIVEN_COGNITION_BOUNDS:
+        value = _nonneg_int_field(data, key, path=path)
+        if not 1 <= value <= maximum:
+            raise RunnerSerializationError("invalid_value", f"{path}.{key}")
+        values[key] = value
+    return EventDrivenCognitionSpec(**values)
+
+
 def encode_runner_config(config: SimulationRunnerConfig) -> bytes:
     """Encode a runner config to strict canonical UTF-8 JSON bytes."""
     if type(config) is not SimulationRunnerConfig:
         raise TypeError("encode_runner_config requires SimulationRunnerConfig")
     base_document = _encode_runner_document(config)
-    if config.cognitive_lod is None:
+    if config.cognitive_lod is None and config.event_driven_cognition is None:
         return _canonical_dumps(base_document)
-    return _canonical_dumps(
-        {
-            "schema_version": RUNNER_SCHEMA_VERSION_V64,
-            "base_config": base_document,
-            "cognitive_lod": _encode_cognitive_lod(config.cognitive_lod),
-        }
-    )
+    envelope: dict[str, object] = {
+        "schema_version": config.wire_schema_version,
+        "base_config": base_document,
+    }
+    if config.cognitive_lod is not None:
+        envelope["cognitive_lod"] = _encode_cognitive_lod(config.cognitive_lod)
+    if config.event_driven_cognition is not None:
+        envelope["event_driven_cognition"] = _encode_event_driven(
+            config.event_driven_cognition
+        )
+    return _canonical_dumps(envelope)
 
 
 def _decode_lod_transition(
@@ -10139,32 +10170,58 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
         raise RunnerSerializationError("invalid_string", "$.schema_version")
     if schema_version not in SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS:
         raise RunnerSerializationError("unsupported_version", "$.schema_version")
-    if schema_version == RUNNER_SCHEMA_VERSION_V64:
-        _require_keys(
-            data,
-            {"schema_version", "base_config", "cognitive_lod"},
-            path="$",
-        )
+    if schema_version in {RUNNER_SCHEMA_VERSION_V64, RUNNER_SCHEMA_VERSION_V65}:
+        keys = {"schema_version", "base_config"}
+        if schema_version == RUNNER_SCHEMA_VERSION_V65:
+            keys.add("event_driven_cognition")
+            if "cognitive_lod" in data:
+                keys.add("cognitive_lod")
+        else:
+            keys.add("cognitive_lod")
+        _require_keys(data, keys, path="$")
         base_data = data["base_config"]
         if not isinstance(base_data, dict):
             raise RunnerSerializationError("invalid_object", "$.base_config")
-        if base_data.get("schema_version") == RUNNER_SCHEMA_VERSION_V64:
+        base_version = base_data.get("schema_version")
+        if not isinstance(base_version, str):
+            raise RunnerSerializationError(
+                "invalid_string", "$.base_config.schema_version"
+            )
+        if base_version in {RUNNER_SCHEMA_VERSION_V64, RUNNER_SCHEMA_VERSION_V65}:
             raise RunnerSerializationError(
                 "nested_wire_envelope", "$.base_config.schema_version"
             )
-        spec = _decode_cognitive_lod(data["cognitive_lod"])
+        if base_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
+            raise RunnerSerializationError(
+                "unsupported_version", "$.base_config.schema_version"
+            )
+        lod = (
+            _decode_cognitive_lod(data["cognitive_lod"])
+            if "cognitive_lod" in data
+            else None
+        )
+        scheduler = (
+            _decode_event_driven(data["event_driven_cognition"])
+            if schema_version == RUNNER_SCHEMA_VERSION_V65
+            else None
+        )
         try:
-            base = decode_runner_config(_canonical_dumps(base_data))
+            base_payload = _canonical_dumps(base_data)
+        except (ValueError, RecursionError) as exc:
+            raise RunnerSerializationError("invalid_json", "$.base_config") from exc
+        try:
+            base = decode_runner_config(base_payload)
         except RunnerSerializationError as exc:
             suffix = exc.path[1:] if exc.path.startswith("$") else exc.path
             raise RunnerSerializationError(
                 exc.code, f"$.base_config{suffix}"
             ) from exc
-        if base.schema_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
+        try:
+            return replace(base, cognitive_lod=lod, event_driven_cognition=scheduler)
+        except ValueError as exc:
             raise RunnerSerializationError(
-                "unsupported_version", "$.base_config.schema_version"
-            )
-        return replace(base, cognitive_lod=spec)
+                "invalid_cognitive_lod", "$.cognitive_lod"
+            ) from exc
     wire_schema_version = schema_version
     if schema_version == RUNNER_SCHEMA_VERSION_V33:
         has_lifecycle = "population_lifecycle" in data
@@ -13120,6 +13177,11 @@ def cognition_fingerprint(config: SimulationRunnerConfig) -> str:
         )
     if config.cognitive_lod is not None:
         document["cognitive_lod"] = _encode_cognitive_lod(config.cognitive_lod)
+    if config.event_driven_cognition is not None:
+        document["event_driven_cognition"] = {
+            "schema_version": RUNNER_SCHEMA_VERSION_V65,
+            **_encode_event_driven(config.event_driven_cognition),
+        }
     return _sha256_hex(_canonical_dumps(document))
 
 

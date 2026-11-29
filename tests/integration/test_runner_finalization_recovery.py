@@ -13,10 +13,14 @@ from dataclasses import replace
 
 import pytest
 from tests.simulation_helpers import alive_body, make_location, make_weather
+from tests.unit.test_event_driven_cognition_runner import quiet_config
+from tests.unit.test_event_driven_cognition_runner import wait_planner as wait_planner
 
 from agents.cognition.fidelity import CognitiveFidelityLevel
 from agents.models import AgentId
+from api.durable_runner import make_durable_runner_factory
 from infrastructure.database import DatabaseResources
+from infrastructure.settings import Settings
 from persistence import (
     create_pending_finalization_repository,
     create_run_repository,
@@ -27,11 +31,19 @@ from simulation.cognitive_lod import CognitiveLodSpec, CognitiveLodTransition
 from simulation.memory_finalization import InMemoryPendingFinalizationRepository
 from simulation.models import RunId, StochasticIdentity
 from simulation.run_control import (
+    ConfigAvailability,
     ResumeMode,
+    RunControlRecord,
+    RunLifecycleState,
     RunnerCrashInjected,
     RunnerCrashPoint,
 )
-from simulation.runner import RunnerDependencyFactories, SimulationRunner
+from simulation.runner import (
+    RunnerConstructionError,
+    RunnerConstructionErrorCode,
+    RunnerDependencyFactories,
+    SimulationRunner,
+)
 from simulation.runner_models import (
     AgentCognitionSpec,
     AgentRunnerSpec,
@@ -41,8 +53,13 @@ from simulation.runner_models import (
     SimulationRunnerConfig,
     WorldScenarioSpec,
 )
+from simulation.runner_serialization import (
+    encode_runner_config,
+    runner_config_fingerprint,
+)
 from world.identifiers import WorldId, WorldRevision
 from world.models import default_physical_rules
+from world.values import Hunger
 
 pytestmark = pytest.mark.integration
 
@@ -125,6 +142,83 @@ def _v64_config() -> SimulationRunnerConfig:
             )
         ),
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mixed", [False, True])
+async def test_v65_sql_persists_sparse_tick_and_blocks_objective_only_cold_start(
+    database_resources: DatabaseResources,
+    migrated_test_database: Settings,
+    wait_planner: None,
+    mixed: bool,
+) -> None:
+    factory = database_resources.session_factory
+    run_id = RunId(f"run-wake-sql-{uuid.uuid4().hex[:12]}")
+    base = quiet_config(owners=2 if mixed else 1)
+    if mixed:
+        first, second = base.scenario.bodies
+        base = replace(
+            base,
+            scenario=replace(
+                base.scenario, bodies=(replace(first, hunger=Hunger(75)), second),
+            ),
+        )
+    config = replace(base, persistence=RunnerPersistenceSpec(durable=True))
+    journal = create_tick_journal_repository(factory)
+    pending = create_pending_finalization_repository(factory)
+    factories = RunnerDependencyFactories(
+        run_repository=create_run_repository(factory),
+        journal=journal,
+        pending_finalizations=pending,
+    )
+    posted = RunControlRecord(
+        run_id=run_id,
+        lifecycle_state=RunLifecycleState.CONFIGURED,
+        lifecycle_version=0,
+        config_availability=ConfigAvailability.AVAILABLE,
+        ticks_committed=0,
+        progress_cursor=0,
+        config_schema_version=base.wire_schema_version,
+        config_fingerprint=runner_config_fingerprint(base),
+        config_payload=encode_runner_config(base),
+    )
+    build = make_durable_runner_factory(factory, migrated_test_database)
+    async with await build(posted) as runner:
+        assert runner.config.persistence.durable
+        runner.set_crash_hook(_crash(RunnerCrashPoint.AFTER_ACKNOWLEDGEMENT))
+        with pytest.raises(RunnerCrashInjected):
+            await runner.run_tick()
+        runner.set_crash_hook(None)
+        assert (await runner.recover_pending_finalizations()).finalized_count == len(
+            config.agents
+        )
+        runner.set_crash_hook(_crash(RunnerCrashPoint.AFTER_OBJECTIVE_COMMIT))
+        with pytest.raises(RunnerCrashInjected):
+            await runner.run_tick()
+        runner.set_crash_hook(None)
+        rows = await pending.list_pending_for_tick(run_id=run_id, tick=1)
+        assert [row.agent_id for row in rows] == (["agent-1"] if mixed else [])
+        receipt = await runner.recover_pending_finalizations()
+        assert receipt.submission_count == receipt.finalized_count == int(mixed)
+        assert runner.ticks_committed == 2
+        commits = await journal.list_tick_commits(
+            run_id, from_tick=Tick(0), to_tick=Tick(1)
+        )
+        assert tuple(commit.tick.value for commit in commits) == (0, 1)
+        with pytest.raises(RunnerConstructionError) as cold:
+            await SimulationRunner.from_config(
+                config, run_id=run_id, factories=factories
+            )
+        assert (
+            cold.value.code
+            is RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED
+        )
+        with pytest.raises(RunnerConstructionError) as factory_cold:
+            await build(posted)
+        assert (
+            factory_cold.value.code
+            is RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED
+        )
 
 
 @pytest.mark.asyncio

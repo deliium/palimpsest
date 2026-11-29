@@ -22,7 +22,12 @@ from persistence import (
 )
 from simulation.cognition_trace import wrap_cognition_trace_soft_caps
 from simulation.run_control import RunControlRecord
-from simulation.runner import RunnerDependencyFactories, SimulationRunner
+from simulation.runner import (
+    RunnerConstructionError,
+    RunnerConstructionErrorCode,
+    RunnerDependencyFactories,
+    SimulationRunner,
+)
 from simulation.runner_models import RunnerPersistenceSpec
 from simulation.runner_serialization import decode_runner_config
 
@@ -40,6 +45,13 @@ def make_durable_runner_factory(
         if record.config_payload is None:
             raise ValueError("config_payload is required")
         config = decode_runner_config(record.config_payload)
+        if config.event_driven_cognition is not None and (
+            record.ticks_committed != 0 or record.progress_cursor != 0
+        ):
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.FINALIZATION_RECOVERY_REQUIRED,
+                stage="event_driven_cold_resume",
+            )
         if not config.persistence.durable:
             config = replace(
                 config,
@@ -73,6 +85,7 @@ def make_durable_runner_factory(
             "durable_runner_ready",
             run_id=record.run_id.value,
             schema_version=config.schema_version,
+            wire_schema_version=config.wire_schema_version,
             agent_count=len(config.agents),
         )
         return runner

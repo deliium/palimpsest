@@ -19,6 +19,7 @@ from simulation.runner import (
 )
 from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V56,
+    SUPPORTED_RUNNER_SCHEMA_VERSIONS,
     AgentCognitionSpec,
     AgentRunnerSpec,
     SimulationRunnerConfig,
@@ -111,13 +112,7 @@ def test_v4_10_owns_diplomacy_without_new_schema() -> None:
         assert "diplomacy_mode" not in names, spec.__name__
         assert "diplomacy" not in names, spec.__name__
 
-    offenders = [
-        str(path.relative_to(_SRC))
-        for path in sorted(_SRC.rglob("*.py"))
-        if "__pycache__" not in path.parts
-        and "runner-config-v65" in path.read_text(encoding="utf-8")
-    ]
-    assert offenders == []
+    assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
 
 
 @pytest.mark.asyncio

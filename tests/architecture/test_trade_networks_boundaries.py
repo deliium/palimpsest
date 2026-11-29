@@ -116,13 +116,8 @@ def test_deepening_pairs_are_unchanged() -> None:
     assert "v28" not in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
 
 
-def test_no_v57_or_new_flag_reference() -> None:
-    offenders = [
-        path
-        for path in SRC.rglob("*.py")
-        if "runner-config-v65" in path.read_text(encoding="utf-8")
-    ]
-    assert offenders == []
+def test_no_new_domain_schema_or_flag_reference() -> None:
+    assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert len(V4_CAPABILITY_FLAGS) == 12
 
 

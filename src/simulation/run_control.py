@@ -25,6 +25,7 @@ from agents.models import AgentId, Goal
 from memory.models import Belief, quantize_score
 from simulation.agent_runtime import AgentRuntimeStatus
 from simulation.clock import require_exact_nonneg_int
+from simulation.event_driven_cognition import EventDrivenCognitionCheckpoint
 from simulation.evidence import OpaqueCanonicalEnvelope, opaque_envelope_from_payload
 from simulation.generational_models import PopulationProgress, StopEvidence
 from simulation.lifecycle import ActionSubmission, require_action_submission
@@ -1439,6 +1440,7 @@ class RunnerRuntimeCheckpoint:
     pending_tick: int | None = None
     pending_count: int = 0
     generational_control_state: GenerationalControlState | None = None
+    event_driven_cognition_state: EventDrivenCognitionCheckpoint | None = None
 
     def __post_init__(self) -> None:
         if type(self.run_id) is not RunId:

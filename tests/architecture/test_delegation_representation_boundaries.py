@@ -17,6 +17,7 @@ from simulation.runner import (
 )
 from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V56,
+    SUPPORTED_RUNNER_SCHEMA_VERSIONS,
     AgentCognitionSpec,
     AgentRunnerSpec,
     SimulationRunnerConfig,
@@ -108,14 +109,8 @@ def test_v4_09_deepens_organizations_without_new_schema() -> None:
     assert representation_contexts == set()
 
 
-def test_no_runner_config_v57_literal_in_source() -> None:
-    offenders = []
-    for path in sorted(_SRC.rglob("*.py")):
-        if "__pycache__" in path.parts:
-            continue
-        if "runner-config-v65" in path.read_text(encoding="utf-8"):
-            offenders.append(str(path.relative_to(_SRC)))
-    assert offenders == []
+def test_v65_is_not_a_domain_runner_schema() -> None:
+    assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
 
 
 @pytest.mark.asyncio

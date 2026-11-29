@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from simulation.compatibility import V4_OWNED_CAPABILITY_FLAGS
+from simulation.runner_models import SUPPORTED_RUNNER_SCHEMA_VERSIONS
 from simulation.v4_architecture import (
     V4_ANALYSIS_ONLY_CONTEXTS,
     V4_CAPABILITY_FLAGS,
@@ -59,6 +60,5 @@ def test_no_new_write_pair_is_claimed() -> None:
 
 
 def test_no_runner_schema_or_migration_is_added() -> None:
-    for path in (ROOT / "src").rglob("*.py"):
-        assert "runner-config-v65" not in path.read_text(encoding="utf-8"), path
+    assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []

@@ -1709,3 +1709,19 @@ responses. The Research UI adds a read-only panel using explicit digest
 selection. No analytical `civ-` ID is readable by `WorldEngine`, admission,
 stop selectors, cognition, memory, prompts, observer semantics, replay, or
 either client's write path. Pins are unchanged from V4-46.
+
+### V4-50 event-driven cognition seam
+
+`simulation.event_driven_cognition` owns the immutable wake policy and compact,
+owner-local screening cursors. `SimulationRunner` screens the existing redacted
+observation before preparation, and applies the current LOD directive only to
+owners that wake. Idle owners submit nothing; the normal engine still commits the
+tick and its autonomous effects. Scheduled reflection uses the native due query.
+
+`runner-config-v65` is a wire-only envelope around an accepted domain config,
+with mandatory `event_driven_cognition` and optional sibling `cognitive_lod`.
+The base schema still selects physical replay and subjective finalization codecs.
+Wake cursors publish at a finalized boundary and travel only in complete
+process-local runtime and fork checkpoints. If an interrupted durable commit
+cannot be matched to the live applied result, or a cold runner has only objective
+history, execution fails closed without disabling objective replay.

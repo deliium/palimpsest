@@ -248,6 +248,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.simulation_manager = SimulationManager(
                 settings=settings,
                 run_control=run_control,
+                journal=create_tick_journal_repository(
+                    resources.session_factory  # type: ignore[arg-type]
+                ),
                 runner_factory=make_durable_runner_factory(
                     resources.session_factory,  # type: ignore[arg-type]
                     settings=settings,

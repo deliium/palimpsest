@@ -8,6 +8,7 @@ from pathlib import Path
 from analysis.specifications import METRIC_FAMILY_COUNT
 from observer.version import SEMANTIC_EVENT_TYPES
 from simulation.compatibility import V4_OWNED_CAPABILITY_FLAGS
+from simulation.runner_models import SUPPORTED_RUNNER_SCHEMA_VERSIONS
 from simulation.v4_architecture import (
     V4_CAPABILITY_FLAGS,
     V4_CONTEXT_MAP_VERSION,
@@ -43,8 +44,7 @@ def test_closed_surface_pins() -> None:
 
 
 def test_no_new_runner_schema_or_migration() -> None:
-    for path in (ROOT / "src").rglob("*.py"):
-        assert "runner-config-v65" not in path.read_text(encoding="utf-8"), path
+    assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert not list((ROOT / "alembic" / "versions").glob("0018*"))
 
 

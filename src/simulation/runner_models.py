@@ -43,6 +43,7 @@ from simulation.ecological_resources_config import (
     EcologicalResourcesSpec,
     require_exact_tenths,
 )
+from simulation.event_driven_cognition import EventDrivenCognitionSpec
 from simulation.generational_models import (
     GenerationalRunSpec,
     PopulationProgress,
@@ -169,6 +170,7 @@ RUNNER_SCHEMA_VERSION_V61: Final[str] = "runner-config-v61"
 RUNNER_SCHEMA_VERSION_V62: Final[str] = "runner-config-v62"
 RUNNER_SCHEMA_VERSION_V63: Final[str] = "runner-config-v63"
 RUNNER_SCHEMA_VERSION_V64: Final[str] = "runner-config-v64"
+RUNNER_SCHEMA_VERSION_V65: Final[str] = "runner-config-v65"
 # Ecology/overexploitation family membership (inherited by later exact roots).
 ECOLOGY_FAMILY_RUNNER_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
     {
@@ -279,7 +281,8 @@ SUPPORTED_RUNNER_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
     }
 )
 SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS: Final[frozenset[str]] = (
-    SUPPORTED_RUNNER_SCHEMA_VERSIONS | frozenset({RUNNER_SCHEMA_VERSION_V64})
+    SUPPORTED_RUNNER_SCHEMA_VERSIONS
+    | frozenset({RUNNER_SCHEMA_VERSION_V64, RUNNER_SCHEMA_VERSION_V65})
 )
 EXPLICIT_NEW_AGENT_INITIALIZATION_SCHEMAS: Final[frozenset[str]] = frozenset(
     {
@@ -8102,10 +8105,13 @@ class SimulationRunnerConfig:
     commons_governance: CommonsGovernanceSpec | None = None
     disasters: DisastersSpec | None = None
     cognitive_lod: CognitiveLodSpec | None = None
+    event_driven_cognition: EventDrivenCognitionSpec | None = None
 
     @property
     def wire_schema_version(self) -> str:
         """Version used on the wire and in child run-control metadata."""
+        if self.event_driven_cognition is not None:
+            return RUNNER_SCHEMA_VERSION_V65
         if self.cognitive_lod is not None:
             return RUNNER_SCHEMA_VERSION_V64
         return self.schema_version
@@ -8447,7 +8453,10 @@ class SimulationRunnerConfig:
             raise TypeError("v4_capability_flags must be V4CapabilityFlags")
         if type(self.cognition_trace) is not CognitionTraceSpec:
             raise TypeError("cognition_trace must be CognitionTraceSpec")
-        if self.schema_version == RUNNER_SCHEMA_VERSION_V64:
+        if self.schema_version in {
+            RUNNER_SCHEMA_VERSION_V64,
+            RUNNER_SCHEMA_VERSION_V65,
+        }:
             _LOGGER.error(
                 "wire_schema_version_is_not_a_domain_base schema_version=%s "
                 "reason_code=wire_schema_version_requires_envelope",
@@ -8464,6 +8473,13 @@ class SimulationRunnerConfig:
                 self.schema_version,
             )
             raise ValueError("unsupported runner schema_version")
+        if (
+            self.event_driven_cognition is not None
+            and type(self.event_driven_cognition) is not EventDrivenCognitionSpec
+        ):
+            raise TypeError(
+                "event_driven_cognition must be EventDrivenCognitionSpec or None"
+            )
         if (
             self.cognitive_lod is not None
             and type(self.cognitive_lod) is not CognitiveLodSpec
