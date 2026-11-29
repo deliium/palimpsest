@@ -229,7 +229,7 @@ no owner does. Offices, institutions, narratives, regions, and lifecycle modes
 remain composable on v51, and decisions work without offices or institutions.
 V50 rejects the `collective_decision_mode` key and a non-disabled mode. Default
 runner writes remain `runner-config-v4`; replay stays
-`EVENT_SCHEMA_REPLAY_V22`, codec `v20`, and Alembic `0017`. There is no new
+`EVENT_SCHEMA_REPLAY_V22`, codec `v20`, and Alembic `0018`. There is no new
 capability flag and no new newborn profile; existing initialization profiles
 stay decision-disabled.
 
@@ -621,7 +621,7 @@ added. Off-gate experiment `credit_relationships@1` composes `markets_credit`,
 `structured_commitments`, and `subjective_valuation`; it is never on the V1 A–E
 gate. See [credit relationships](credit-relationships.md).
 
-Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0017`.
+Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0018`.
 
 ## V4-23 accounting ledgers
 

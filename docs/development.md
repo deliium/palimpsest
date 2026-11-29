@@ -40,12 +40,12 @@ uv run --frozen --python 3.12.14 pytest
 | `uv run --frozen --python 3.12.14 pytest tests/architecture/test_llm_provider_isolation.py -q` | LLM import/signature/logging isolation |
 | `uv run --frozen --python 3.12.14 pytest tests/unit/test_world_perception*.py tests/unit/test_perception_event_isolation.py -q` | Visibility, noninterference, event audience, routing isolation |
 | `uv run --frozen --python 3.12.14 pytest tests/unit/test_cognition_*.py tests/unit/test_agent_runtime.py tests/unit/test_imagination_engine.py tests/unit/test_motivation_appraisal.py tests/unit/test_fear_of_death.py tests/unit/test_intention_selection.py tests/unit/test_action_planner.py tests/unit/test_subjective_risk_*.py tests/unit/test_v1_*memory*.py tests/unit/test_memory_reconstruction*.py tests/unit/test_memory_llm_reconstruction.py tests/unit/test_memory_drift_analysis.py tests/unit/test_reconstruction_analysis_service.py tests/unit/test_semantic_belief_*.py tests/unit/test_subjective_*.py tests/unit/test_self_model_development.py tests/architecture/test_cognitive_loop_isolation.py tests/architecture/test_memory_isolation.py tests/architecture/test_social_isolation.py tests/architecture/test_analysis_isolation.py -q` | Cognition + subjective deliberation + beliefs/relationships + reconstructive memory + drift analysis isolation |
-| `uv run --frozen --python 3.12.14 pytest tests/unit/test_compatibility_matrix.py tests/unit/test_v2_*.py tests/unit/test_v1_regression_gate.py tests/unit/test_alembic_head_pin.py -q` | Compatibility matrix, golden configs, flags-off gate, Alembic `0017` pin |
+| `uv run --frozen --python 3.12.14 pytest tests/unit/test_compatibility_matrix.py tests/unit/test_v2_*.py tests/unit/test_v1_regression_gate.py tests/unit/test_alembic_head_pin.py -q` | Compatibility matrix, golden configs, flags-off gate, Alembic `0018` pin |
 | `uv run --frozen --python 3.12.14 pytest tests/unit/test_runner_config_v4_flags.py tests/unit/test_runner_config_v56.py tests/unit/test_v4_scaffolding_gate.py tests/unit/test_v4_versioning_reservations.py tests/unit/test_v4_migration_plan.py tests/unit/test_v4_scale_contracts.py tests/unit/test_observer_capability_manifest.py tests/unit/test_observer_scale_mirror.py -q` | V4-01 scaffolding: closed unowned flags, accepted-but-unemitted v56, fail-closed gate, reservations, migration order, scale contract, observer capabilities |
 | `uv run --frozen --python 3.12.14 pytest tests/architecture/test_v4_architecture_invariants.py tests/architecture/test_v4_context_registry.py -q` | V4 architecture invariants: pins, authority, magic-actor scan, read-only clients |
 | `PALIMPSEST_V4_SCALE_IDS=10000 uv run --frozen --python 3.12.14 pytest tests/benchmarks/test_v4_scale_contract.py -q` | Opt-in V4 partition measurement lane (unset skips; no capacity claim) |
 | `uv run --frozen --python 3.12.14 pytest -m integration tests/integration/test_agent_runtime_world_engine.py -q` | In-memory AgentRuntime ↔ WorldEngine (no Postgres) |
-| `PALIMPSEST_TEST_DATABASE_URL=... uv run --frozen --python 3.12.14 pytest -m integration tests/integration/test_episodic_memory_pgvector.py tests/integration/test_memory_concurrency.py tests/integration/test_migrations.py tests/integration/test_subjective_state_persistence.py tests/integration/test_experiment_repository.py -q` | Opt-in Postgres episodic + subjective + experiment records + migration head `0017` |
+| `PALIMPSEST_TEST_DATABASE_URL=... uv run --frozen --python 3.12.14 pytest -m integration tests/integration/test_episodic_memory_pgvector.py tests/integration/test_memory_concurrency.py tests/integration/test_migrations.py tests/integration/test_subjective_state_persistence.py tests/integration/test_experiment_repository.py -q` | Opt-in Postgres episodic + subjective + experiment records + migration head `0018` |
 | `uv run --frozen --python 3.12.14 pytest -m integration` | Disposable Postgres via `PALIMPSEST_TEST_DATABASE_URL` |
 | `PALIMPSEST_TEST_DATABASE_URL=... uv run --frozen --python 3.12.14 pytest -m "integration and scale" tests/benchmarks/ -q` | Long-run scale harness (deterministic fake cognition; default 1k/10k ticks; `PALIMPSEST_SCALE_BENCH_EXTENDED=1` adds 50k; optional `PALIMPSEST_SCALE_BENCH_TICKS`). Also covers observer catch-up / seek / multi-observer isolation scenarios in `tests/benchmarks/test_observer_scale_scenarios.py`. |
 | `PALIMPSEST_TEST_DATABASE_URL=... uv run --frozen --python 3.12.14 pytest -m "integration and scale" tests/integration/test_generational_scale.py -q` | Opt-in 100000-tick generational durability gate: cohorts, gaps, snapshot/history cadence, exact hashes, historical seek parity, deterministic twin, indexed receipt membership. A skipped database gate is not a passing durability check. |
@@ -75,7 +75,7 @@ export PALIMPSEST_DATABASE_URL='postgresql+asyncpg://palimpsest:palimpsest@127.0
 uv run --frozen --python 3.12.14 alembic upgrade head
 ```
 
-Revision `0001` enables `pgvector`. Revision `0002` creates the append-only simulation event store. Revisions `0003`/`0004` add physical state and occurrence context. Revision `0005` adds owner-scoped episodic memory tables. Revision `0006` adds reconstruction/derivation provenance (append-only reconstruction tables; selective content immutability on traces). Revision `0007` adds semantic beliefs and directed relationship profiles (append-only revisions; outside `AUTHORITATIVE_TABLES`). Revision `0008` adds social transmission provenance columns on memory traces and belief evidence. Revision `0009` adds runner pending-finalization/outbox tables. Revision `0010` adds append-only experiment definition/assignment/result records. Current head is **`0017`**; see [Persistence](persistence.md) for the later event-index, branch-lineage, and memory-embedding revisions. Downgrade of `0001` is a documented no-op for the extension. Never use `metadata.create_all()`.
+Revision `0001` enables `pgvector`. Revision `0002` creates the append-only simulation event store. Revisions `0003`/`0004` add physical state and occurrence context. Revision `0005` adds owner-scoped episodic memory tables. Revision `0006` adds reconstruction/derivation provenance (append-only reconstruction tables; selective content immutability on traces). Revision `0007` adds semantic beliefs and directed relationship profiles (append-only revisions; outside `AUTHORITATIVE_TABLES`). Revision `0008` adds social transmission provenance columns on memory traces and belief evidence. Revision `0009` adds runner pending-finalization/outbox tables. Revision `0010` adds append-only experiment definition/assignment/result records. Current head is **`0018`**; see [Persistence](persistence.md) for the later event-index, branch-lineage, and memory-embedding revisions. Downgrade of `0001` is a documented no-op for the extension. Never use `metadata.create_all()`.
 
 ## Local run scripts
 
@@ -455,7 +455,7 @@ uv run --frozen --python 3.12.14 pytest \
 
 Expected selectors: 45 commands, 73 observer semantic types, 124 metric families,
 `runner-config-v47` as the latest accepted schema (v46 remains valid for
-symbolic-only runs), `replay-v22`/codec `v20`, and Alembic `0017`.
+symbolic-only runs), `replay-v22`/codec `v20`, and Alembic `0018`.
 
 Translation verification:
 
@@ -498,7 +498,7 @@ Also run the full pytest, Ruff, mypy, import-linter/architecture isolation, the
 compatibility matrix, V1 regression and V2 scientific invariant gates, and the
 BB/BC/BD experiment regressions. Confirm 45 commands, 73 observer semantic
 types, 124 metric families, runner schema v49 only with the deterministic mode, replay v22 /
-codec v20, and Alembic `0017`.
+codec v20, and Alembic `0018`.
 
 
 Institution verification:
@@ -513,7 +513,7 @@ uv run --frozen --python 3.12.14 pytest tests/unit/test_institution_concepts_con
 
 Expected: 45 commands, 73 observer semantic types, 124 metric families,
 `runner-config-v49` only when a deterministic institution mode is present,
-replay `EVENT_SCHEMA_REPLAY_V22`, codec `v20`, Alembic `0017`.
+replay `EVENT_SCHEMA_REPLAY_V22`, codec `v20`, Alembic `0018`.
 
 
 ## Institutional decay focused checks
@@ -524,7 +524,7 @@ uv run --frozen --python 3.12.14 pytest tests/architecture/test_v3_institutional
 ```
 
 Pins remain commands 43, observer semantic types 73, metric families 130,
-replay/codec V22/v20, Alembic `0017`, `/v1`, `observer-protocol-v1`,
+replay/codec V22/v20, Alembic `0018`, `/v1`, `observer-protocol-v1`,
 `prepare_parallel=False`, default runner write `runner-config-v4`, and the
 legacy result default `runner-result-v2`. New `runner-config-v55` /
 `runner-result-v3` are feature-selected only. Older sections of this document
@@ -684,9 +684,9 @@ leaves the lane unexecuted with its blocker; it is never reported as a pass.
 See [Disputes](disputes.md) and
 [Research UI](research-ui.md).
 
-Current catalog: 275 metric families; 17 V4 contexts / `v4-context-map-v6`; 45 commands; 73 observer semantic types; 11 owned / 1 unowned V4 flags; replay-v27/codec `v25`, 28/`v26`, disease 24/`v22`, ecology 25/`v23`, and overexploitation 29/`v27`; Alembic `0017`.
+Current catalog: 275 metric families; 17 V4 contexts / `v4-context-map-v6`; 45 commands; 73 observer semantic types; 11 owned / 1 unowned V4 flags; replay-v27/codec `v25`, 28/`v26`, disease 24/`v22`, ecology 25/`v23`, and overexploitation 29/`v27`; Alembic `0018`.
 
-V4-27 scientific hypotheses: verify with `uv run pytest tests/unit/test_scientific_hypotheses_*.py tests/architecture/test_scientific_hypotheses_*.py -q`. The science seam keeps 17 V4 contexts / `v4-context-map-v6`, 250 families, replay-v27/codec `v25`, and Alembic `0017`.
+V4-27 scientific hypotheses: verify with `uv run pytest tests/unit/test_scientific_hypotheses_*.py tests/architecture/test_scientific_hypotheses_*.py -q`. The science seam keeps 17 V4 contexts / `v4-context-map-v6`, 250 families, replay-v27/codec `v25`, and Alembic `0018`.
 
 ## Scientific replication verification
 
@@ -741,7 +741,7 @@ uv run --frozen --python 3.12.14 pytest tests/unit/test_disaster_*.py \
   tests/architecture/test_v4_architecture_invariants.py -q
 ```
 
-See [Disasters](disasters.md). No Alembic migration; head stays `0017`.
+See [Disasters](disasters.md). No Alembic migration; head stays `0018`.
 
 ## Societal resilience verification
 

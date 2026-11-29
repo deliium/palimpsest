@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pytest
 
+import experiments.hierarchical_scheduler_capture as capture
 from agents.cognition.deliberation import CommandPlanner
 from agents.cognition.models import ActionPlan, CognitiveLoopInput
 from agents.models import AgentId
@@ -301,6 +302,50 @@ async def test_cancellation_propagates_and_never_calls_finish(
         with pytest.raises(asyncio.CancelledError):
             await run_with_hierarchical_scheduler_analytics(runner)
         assert finished is False
+
+
+@pytest.mark.asyncio
+async def test_composition_evicts_old_due_rows(
+    waiter: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(capture, "MAX_ANALYTICS_REPORT_ROWS", 2)
+    config = v67_config(
+        owners=1,
+        ticks=12,
+        idle=64,
+        spec=HierarchicalSchedulerSpec(1, 2, 3),
+    )
+    async with await SimulationRunner.from_config(config) as runner:
+        captured = await run_with_hierarchical_scheduler_analytics(runner)
+    assert [row.boundary_tick for row in captured.report.rows] == [9, 12]
+    assert captured.report.evicted_rows == 2
+
+
+@pytest.mark.asyncio
+async def test_composition_reports_input_limit_without_running_workload(
+    waiter: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(capture, "MAX_ANALYTICS_INPUT_BYTES", 1)
+    config = v67_config(
+        owners=1,
+        ticks=3,
+        idle=64,
+        spec=HierarchicalSchedulerSpec(1, 2, 3),
+    )
+    calls = 0
+
+    def workload(window: SchedulerAnalyticsWindow) -> SchedulerAnalyticsSummary:
+        nonlocal calls
+        calls += 1
+        return build_scheduler_window_summary(window)
+
+    async with await SimulationRunner.from_config(config) as runner:
+        captured = await run_with_hierarchical_scheduler_analytics(
+            runner, workload=workload
+        )
+    assert calls == 0
+    assert [row.status for row in captured.report.rows] == ["input_limit"]
+    assert captured.report.rows[0].reason_code == "analytics_input_bytes_exceeded"
 
 
 def test_report_rejects_altered_workload_range() -> None:

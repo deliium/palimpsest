@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
@@ -47,7 +48,7 @@ async def test_v67_decisions_persist_for_ordinary_and_empty_ticks(
         v67_config(owners=1, ticks=4, idle=64),
         persistence=RunnerPersistenceSpec(durable=True),
     )
-    run_id = RunId("run-v67-journal")
+    run_id = RunId(f"run-v67-journal-{uuid4().hex[:12]}")
     async with await SimulationRunner.from_config(
         config,
         run_id=run_id,
