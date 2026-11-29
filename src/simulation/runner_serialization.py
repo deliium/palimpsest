@@ -84,6 +84,7 @@ from simulation.overexploitation_config import (
     decode_overexploitation,
     encode_overexploitation,
 )
+from simulation.routine_policy_config import RoutinePolicySpec
 from simulation.runner_models import (
     _BOUNDED_EXPERIMENTATION_FORBIDDEN_ALIASES,
     _COLLECTIVE_PROJECTS_FORBIDDEN_ALIASES,
@@ -169,6 +170,7 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V63,
     RUNNER_SCHEMA_VERSION_V64,
     RUNNER_SCHEMA_VERSION_V65,
+    RUNNER_SCHEMA_VERSION_V66,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
@@ -9968,6 +9970,10 @@ def _encode_event_driven(spec: EventDrivenCognitionSpec) -> dict[str, int]:
     }
 
 
+def _encode_routine_policy(spec: RoutinePolicySpec) -> dict[str, str]:
+    return {"policy_id": spec.policy_id}
+
+
 def _decode_event_driven(data: object) -> EventDrivenCognitionSpec:
     path = "$.event_driven_cognition"
     if not isinstance(data, dict):
@@ -9982,12 +9988,28 @@ def _decode_event_driven(data: object) -> EventDrivenCognitionSpec:
     return EventDrivenCognitionSpec(**values)
 
 
+def _decode_routine_policy(data: object) -> RoutinePolicySpec:
+    path = "$.routine_policy"
+    if not isinstance(data, dict):
+        raise RunnerSerializationError("invalid_object", path)
+    _require_keys(data, {"policy_id"}, path=path)
+    policy_id = _str_field(data, "policy_id", path=path)
+    try:
+        return RoutinePolicySpec(policy_id=policy_id)
+    except (TypeError, ValueError) as exc:
+        raise RunnerSerializationError("invalid_model", f"{path}.policy_id") from exc
+
+
 def encode_runner_config(config: SimulationRunnerConfig) -> bytes:
     """Encode a runner config to strict canonical UTF-8 JSON bytes."""
     if type(config) is not SimulationRunnerConfig:
         raise TypeError("encode_runner_config requires SimulationRunnerConfig")
     base_document = _encode_runner_document(config)
-    if config.cognitive_lod is None and config.event_driven_cognition is None:
+    if (
+        config.cognitive_lod is None
+        and config.event_driven_cognition is None
+        and config.routine_policy is None
+    ):
         return _canonical_dumps(base_document)
     envelope: dict[str, object] = {
         "schema_version": config.wire_schema_version,
@@ -9999,6 +10021,8 @@ def encode_runner_config(config: SimulationRunnerConfig) -> bytes:
         envelope["event_driven_cognition"] = _encode_event_driven(
             config.event_driven_cognition
         )
+    if config.routine_policy is not None:
+        envelope["routine_policy"] = _encode_routine_policy(config.routine_policy)
     return _canonical_dumps(envelope)
 
 
@@ -10170,9 +10194,19 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
         raise RunnerSerializationError("invalid_string", "$.schema_version")
     if schema_version not in SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS:
         raise RunnerSerializationError("unsupported_version", "$.schema_version")
-    if schema_version in {RUNNER_SCHEMA_VERSION_V64, RUNNER_SCHEMA_VERSION_V65}:
+    if schema_version in {
+        RUNNER_SCHEMA_VERSION_V64,
+        RUNNER_SCHEMA_VERSION_V65,
+        RUNNER_SCHEMA_VERSION_V66,
+    }:
         keys = {"schema_version", "base_config"}
-        if schema_version == RUNNER_SCHEMA_VERSION_V65:
+        if schema_version == RUNNER_SCHEMA_VERSION_V66:
+            keys.add("routine_policy")
+            if "cognitive_lod" in data:
+                keys.add("cognitive_lod")
+            if "event_driven_cognition" in data:
+                keys.add("event_driven_cognition")
+        elif schema_version == RUNNER_SCHEMA_VERSION_V65:
             keys.add("event_driven_cognition")
             if "cognitive_lod" in data:
                 keys.add("cognitive_lod")
@@ -10187,7 +10221,11 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
             raise RunnerSerializationError(
                 "invalid_string", "$.base_config.schema_version"
             )
-        if base_version in {RUNNER_SCHEMA_VERSION_V64, RUNNER_SCHEMA_VERSION_V65}:
+        if base_version in {
+            RUNNER_SCHEMA_VERSION_V64,
+            RUNNER_SCHEMA_VERSION_V65,
+            RUNNER_SCHEMA_VERSION_V66,
+        }:
             raise RunnerSerializationError(
                 "nested_wire_envelope", "$.base_config.schema_version"
             )
@@ -10202,7 +10240,12 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
         )
         scheduler = (
             _decode_event_driven(data["event_driven_cognition"])
-            if schema_version == RUNNER_SCHEMA_VERSION_V65
+            if "event_driven_cognition" in data
+            else None
+        )
+        routine = (
+            _decode_routine_policy(data["routine_policy"])
+            if schema_version == RUNNER_SCHEMA_VERSION_V66
             else None
         )
         try:
@@ -10217,8 +10260,17 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
                 exc.code, f"$.base_config{suffix}"
             ) from exc
         try:
-            return replace(base, cognitive_lod=lod, event_driven_cognition=scheduler)
+            return replace(
+                base,
+                cognitive_lod=lod,
+                event_driven_cognition=scheduler,
+                routine_policy=routine,
+            )
         except ValueError as exc:
+            if routine is not None:
+                raise RunnerSerializationError(
+                    "invalid_routine_policy", "$.routine_policy"
+                ) from exc
             raise RunnerSerializationError(
                 "invalid_cognitive_lod", "$.cognitive_lod"
             ) from exc
@@ -13181,6 +13233,11 @@ def cognition_fingerprint(config: SimulationRunnerConfig) -> str:
         document["event_driven_cognition"] = {
             "schema_version": RUNNER_SCHEMA_VERSION_V65,
             **_encode_event_driven(config.event_driven_cognition),
+        }
+    if config.routine_policy is not None:
+        document["routine_policy"] = {
+            "schema_version": RUNNER_SCHEMA_VERSION_V66,
+            **_encode_routine_policy(config.routine_policy),
         }
     return _sha256_hex(_canonical_dumps(document))
 

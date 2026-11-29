@@ -110,6 +110,7 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V63,
     RUNNER_SCHEMA_VERSION_V64,
     RUNNER_SCHEMA_VERSION_V65,
+    RUNNER_SCHEMA_VERSION_V66,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
 )
@@ -595,7 +596,10 @@ _MATRIX: dict[str, CompatibilityEntry] = {
             f"{RUNNER_SCHEMA_VERSION_V64} is an accepted wire-only outer "
             "envelope around an exact accepted base config plus cognitive_lod; "
             f"{RUNNER_SCHEMA_VERSION_V65} wraps that same domain base with "
-            "event_driven_cognition and optional cognitive_lod. Neither wrapper "
+            "event_driven_cognition and optional cognitive_lod; "
+            f"{RUNNER_SCHEMA_VERSION_V66} wraps the same domain base with "
+            "mandatory routine_policy and independently optional "
+            "cognitive_lod and event_driven_cognition. None of the wrappers "
             "is a domain base)."
         ),
         owner_package="simulation.runner_models / simulation.runner_serialization",

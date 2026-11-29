@@ -66,6 +66,7 @@ from simulation.models import (
     stochastic_identity_fingerprint,
 )
 from simulation.overexploitation_config import OverexploitationSpec
+from simulation.routine_policy_config import RoutinePolicySpec
 from world import ProductionCatalog
 from world.actions import agent_command_tag
 from world.artifacts import InformationArtifact
@@ -171,6 +172,7 @@ RUNNER_SCHEMA_VERSION_V62: Final[str] = "runner-config-v62"
 RUNNER_SCHEMA_VERSION_V63: Final[str] = "runner-config-v63"
 RUNNER_SCHEMA_VERSION_V64: Final[str] = "runner-config-v64"
 RUNNER_SCHEMA_VERSION_V65: Final[str] = "runner-config-v65"
+RUNNER_SCHEMA_VERSION_V66: Final[str] = "runner-config-v66"
 # Ecology/overexploitation family membership (inherited by later exact roots).
 ECOLOGY_FAMILY_RUNNER_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
     {
@@ -282,7 +284,13 @@ SUPPORTED_RUNNER_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
 )
 SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS: Final[frozenset[str]] = (
     SUPPORTED_RUNNER_SCHEMA_VERSIONS
-    | frozenset({RUNNER_SCHEMA_VERSION_V64, RUNNER_SCHEMA_VERSION_V65})
+    | frozenset(
+        {
+            RUNNER_SCHEMA_VERSION_V64,
+            RUNNER_SCHEMA_VERSION_V65,
+            RUNNER_SCHEMA_VERSION_V66,
+        }
+    )
 )
 EXPLICIT_NEW_AGENT_INITIALIZATION_SCHEMAS: Final[frozenset[str]] = frozenset(
     {
@@ -8106,10 +8114,13 @@ class SimulationRunnerConfig:
     disasters: DisastersSpec | None = None
     cognitive_lod: CognitiveLodSpec | None = None
     event_driven_cognition: EventDrivenCognitionSpec | None = None
+    routine_policy: RoutinePolicySpec | None = None
 
     @property
     def wire_schema_version(self) -> str:
         """Version used on the wire and in child run-control metadata."""
+        if self.routine_policy is not None:
+            return RUNNER_SCHEMA_VERSION_V66
         if self.event_driven_cognition is not None:
             return RUNNER_SCHEMA_VERSION_V65
         if self.cognitive_lod is not None:
@@ -8456,6 +8467,7 @@ class SimulationRunnerConfig:
         if self.schema_version in {
             RUNNER_SCHEMA_VERSION_V64,
             RUNNER_SCHEMA_VERSION_V65,
+            RUNNER_SCHEMA_VERSION_V66,
         }:
             _LOGGER.error(
                 "wire_schema_version_is_not_a_domain_base schema_version=%s "
@@ -8463,7 +8475,7 @@ class SimulationRunnerConfig:
                 self.schema_version,
             )
             raise ValueError(
-                "runner-config-v64 is a wire envelope, not a domain base "
+                "runner-config-v64/v65/v66 are wire envelopes, not domain bases "
                 "(code=wire_schema_version_requires_envelope)"
             )
         if self.schema_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
@@ -8485,6 +8497,11 @@ class SimulationRunnerConfig:
             and type(self.cognitive_lod) is not CognitiveLodSpec
         ):
             raise TypeError("cognitive_lod must be CognitiveLodSpec or None")
+        if (
+            self.routine_policy is not None
+            and type(self.routine_policy) is not RoutinePolicySpec
+        ):
+            raise TypeError("routine_policy must be RoutinePolicySpec or None")
         if self.cognitive_lod is not None:
             founder_ids = {agent.agent_id for agent in self.agents}
             max_ticks = self.stop_policy.max_ticks

@@ -1251,6 +1251,7 @@ from simulation.retired_owners import (
     RetiredOwnerRecord,
     RuntimeRetentionPolicy,
 )
+from simulation.routine_policy_config import RoutinePolicySpec
 from simulation.run_control import (
     ALLOWED_LIFECYCLE_TRANSITIONS,
     FINALIZATION_COMMAND_CODEC_VERSION,
@@ -2498,6 +2499,7 @@ __all__ = [
     "ResearcherChainStage",
     "ResumeMode",
     "RetiredOwnerRecord",
+    "RoutinePolicySpec",
     "RunConfigurationPort",
     "RunControlRecord",
     "RunControlRepository",

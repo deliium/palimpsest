@@ -44,6 +44,55 @@ class ProductionKnowledgeMode(StrEnum):
     DETERMINISTIC = "deterministic"
 
 
+class RecipeGroundingReason(StrEnum):
+    """Closed silent-grounding result shared with routine selection."""
+
+    SUPPORTED = "supported"
+    UNSUPPORTED = "unsupported"
+    NO_TARGET = "no_target"
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeGrounding:
+    """One silent exact-recipe grounding attempt, without logging."""
+
+    reason: RecipeGroundingReason
+    command: AgentCommand | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.reason) is not RecipeGroundingReason:
+            raise TypeError("RecipeGrounding.reason must be RecipeGroundingReason")
+        if self.reason is RecipeGroundingReason.SUPPORTED:
+            if self.command is None:
+                raise ValueError("supported grounding requires a command")
+        elif self.command is not None:
+            raise ValueError("unsupported grounding must not carry a command")
+
+
+def ground_supported_recipe(
+    beliefs: RecipeBeliefSet,
+    recipe_id: RecipeId,
+    observation: object,
+) -> RecipeGrounding:
+    """Ground one believed recipe without emitting planner logs.
+
+    The native compiler keeps its own logging and ``Wait``/``None`` contract;
+    this helper only shares the supported-belief check and exact targeting.
+    """
+    if type(beliefs) is not RecipeBeliefSet:
+        raise TypeError("beliefs must be RecipeBeliefSet")
+    if type(recipe_id) is not RecipeId:
+        raise TypeError("recipe_id must be RecipeId")
+    _reject_forbidden(observation)
+    belief = beliefs.belief(recipe_id)
+    if belief is None or not belief.supported:
+        return RecipeGrounding(RecipeGroundingReason.UNSUPPORTED)
+    command = _command_for_recipe(belief.recipe_id, observation)
+    if command is None:
+        return RecipeGrounding(RecipeGroundingReason.NO_TARGET)
+    return RecipeGrounding(RecipeGroundingReason.SUPPORTED, command)
+
+
 @dataclass(frozen=True, slots=True)
 class RecipeBelief:
     """One believed recipe id. ``supported`` is not catalog membership."""
@@ -263,11 +312,11 @@ def compile_production_command(
     if selected_recipe_id is not None:
         if type(selected_recipe_id) is not RecipeId:
             raise TypeError("selected_recipe_id must be RecipeId")
-        belief = beliefs.belief(selected_recipe_id)
-        if belief is None or not belief.supported:
+        grounding = ground_supported_recipe(beliefs, selected_recipe_id, observation)
+        if grounding.reason is RecipeGroundingReason.UNSUPPORTED:
             _LOG.info("production_command_withheld reason_code=%s", "unsupported")
             return Wait()
-        command = _command_for_recipe(belief.recipe_id, observation)
+        command = grounding.command
         if command is None:
             _LOG.info("production_command_withheld reason_code=%s", "no_target")
             return Wait()
@@ -289,7 +338,8 @@ def compile_production_command(
     else:
         ordered = supported
     for belief in ordered:
-        command = _command_for_recipe(belief.recipe_id, observation)
+        grounding = ground_supported_recipe(beliefs, belief.recipe_id, observation)
+        command = grounding.command
         if command is None:
             continue
         if supply_chains_active:
