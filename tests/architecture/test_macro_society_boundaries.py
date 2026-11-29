@@ -140,9 +140,9 @@ def test_event_and_migration_pins_are_unchanged() -> None:
     from world.events import EVENT_SCHEMA_REPLAY_V22
 
     assert EVENT_SCHEMA_REPLAY_V22 == 22
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert not any(
-        "0018" in path.name for path in (ROOT / "alembic" / "versions").glob("*.py")
+        "0019" in path.name for path in (ROOT / "alembic" / "versions").glob("*.py")
     )
 
 

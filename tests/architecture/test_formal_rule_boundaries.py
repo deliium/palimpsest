@@ -204,7 +204,7 @@ def test_compatibility_pins_are_exact() -> None:
     assert METRIC_FAMILY_COUNT == 275
     assert len(COMMAND_RULE_MATRIX) == 45
     assert EVENT_SCHEMA_REPLAY_V22 == 22
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert OBSERVER_PROTOCOL_VERSION == "observer-protocol-v1"
     assert OBSERVER_LAYOUT_SCHEMA_VERSION == "observer-layout-v1"
     assert SUPPORTED_OBSERVER_PROTOCOLS == ("observer-protocol-v1",)
@@ -352,8 +352,8 @@ def test_no_new_event_command_observer_semantic_or_migration() -> None:
     assert max(ACCEPTED_EVENT_SCHEMA_VERSIONS) == 29
     assert len(SEMANTIC_EVENT_TYPES) == 73
     assert len(COMMAND_RULE_MATRIX) == 45
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert not sorted((ROOT / "alembic" / "versions").glob("0018_*.py"))
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert not sorted((ROOT / "alembic" / "versions").glob("0019_*.py"))
     spec = V4_CONTEXT_BY_ID[V4ContextId.FORMAL_RULES]
     assert spec.uses_existing_events is True
     assert "formal_rules" not in {

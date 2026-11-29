@@ -2815,12 +2815,14 @@ class SimulationRunner:
                 RunnerConstructionErrorCode.DURABLE_UNSUPPORTED,
                 stage="persistence",
             )
-        if config.persistence.durable and config.hierarchical_scheduler is not None:
-            # Durable v67 opens only after the scheduler decision is bound to
-            # the journal append in the same transaction.
+        if (
+            config.persistence.durable
+            and config.hierarchical_scheduler is not None
+            and config.event_driven_cognition is None
+        ):
             raise RunnerConstructionError(
                 RunnerConstructionErrorCode.INVALID_CONFIG,
-                stage="hierarchical_scheduler_durable_unbound",
+                stage="hierarchical_scheduler_requires_wake_policy",
             )
 
         resolved_criteria: tuple[object, ...] = ()
@@ -3604,7 +3606,11 @@ class SimulationRunner:
                         bootstrap=bootstrap_snapshot,
                     )
                 )
-                durable_service = PersistentSimulationService(engine, deps.journal)
+                durable_service = PersistentSimulationService(
+                    engine,
+                    deps.journal,
+                    scheduler_config=config,
+                )
                 _LOG.info(
                     "runner_durable_service_ready run_id=%s",
                     resolved_run_id.value,
@@ -3846,6 +3852,7 @@ class SimulationRunner:
                     restored_engine,
                     deps.journal,
                     predecessor_commit_hash=predecessor_commit_hash,
+                    scheduler_config=config,
                 )
                 if config.persistence.durable and deps.journal is not None
                 else None
@@ -4299,33 +4306,38 @@ class SimulationRunner:
                     )
                     if attempt is not None:
                         attempt.routine_eligible += 1
+                reflection_kwargs = (
+                    {}
+                    if hierarchical is None
+                    else {"reflection_allowed": reflection_admitted}
+                )
                 if routine_directive is not None and directive is not None:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
                         fidelity_directive=directive,
                         routine_directive=routine_directive,
-                        reflection_allowed=reflection_admitted,
+                        **reflection_kwargs,
                     )
                 elif routine_directive is not None:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
                         routine_directive=routine_directive,
-                        reflection_allowed=reflection_admitted,
+                        **reflection_kwargs,
                     )
                 elif directive is not None:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
                         fidelity_directive=directive,
-                        reflection_allowed=reflection_admitted,
+                        **reflection_kwargs,
                     )
                 else:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
-                        reflection_allowed=reflection_admitted,
+                        **reflection_kwargs,
                     )
                 if type(prepared) is not PreparedObservation:
                     _LOG.debug(
@@ -4458,11 +4470,19 @@ class SimulationRunner:
                 attempt.commit_entered = True
             if attempt is not None and self._durable is not None:
                 attempt.durable_commit_task = asyncio.create_task(
-                    self._commit_tick(tuple(submissions))
+                    self._commit_tick(
+                        tuple(submissions),
+                        scheduler_decision=attempt.scheduler_decision,
+                    )
                 )
                 tick_result = await asyncio.shield(attempt.durable_commit_task)
             else:
-                tick_result = await self._commit_tick(tuple(submissions))
+                tick_result = await self._commit_tick(
+                    tuple(submissions),
+                    scheduler_decision=(
+                        None if attempt is None else attempt.scheduler_decision
+                    ),
+                )
             if attempt is not None:
                 return await self._complete_event_driven_attempt(attempt, tick_result)
             _LOG.debug(
@@ -10184,7 +10204,10 @@ class SimulationRunner:
         ]
 
     async def _commit_tick(
-        self, submissions: tuple[ActionSubmission, ...]
+        self,
+        submissions: tuple[ActionSubmission, ...],
+        *,
+        scheduler_decision: SchedulerTickDecision | None = None,
     ) -> TickResult:
         """Commit through exactly one authority path; never fall back."""
         if self._durable is not None:
@@ -10212,7 +10235,11 @@ class SimulationRunner:
                     policy.cadence_ticks,
                     checkpoint_id.value,
                 )
-            await self._durable.resolve_tick(submissions, checkpoint_id=checkpoint_id)
+            await self._durable.resolve_tick(
+                submissions,
+                checkpoint_id=checkpoint_id,
+                scheduler_decision=scheduler_decision,
+            )
             if checkpoint_id is not None:
                 _LOG.info(
                     "runner_checkpoint_committed run_id=%s committed_ticks=%s "

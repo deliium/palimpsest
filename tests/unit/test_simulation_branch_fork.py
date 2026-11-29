@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 
 import pytest
 
@@ -11,6 +12,7 @@ from simulation.bootstrap import AgentRegistration
 from simulation.branch_service import BranchService
 from simulation.branching import BranchError
 from simulation.clock import Tick
+from simulation.hierarchical_scheduler import SchedulerTickDecision
 from simulation.journal import (
     compute_commit_hash,
     hash_snapshot,
@@ -291,6 +293,54 @@ async def test_fork_tick_ahead_of_head_rejected() -> None:
             fork_tick=1,
         )
     assert exc.value.reason_code == "fork_tick_ahead_of_head"
+    assert runs.create_calls == []
+
+
+@pytest.mark.asyncio
+async def test_scheduler_bearing_prefix_requires_parent_v67_config() -> None:
+    bootstrap = _snapshot()
+    event = make_replayable_event(
+        event_id=EventId("evt-1"),
+        run_id="parent-run",
+        world_id=WorldId("world-1"),
+        tick=0,
+        sequence=0,
+        request_id=RequestId("req-1"),
+        resulting_revision=WorldRevision(0),
+        details=Waited(),
+        actor_id=EntityId("body-1"),
+    )
+    parent_request = TickAppendRequest(
+        run_id=RunId("parent-run"),
+        tick=Tick(0),
+        expected_base_revision=WorldRevision(0),
+        expected_predecessor_commit_hash=None,
+        idempotency_key="parent-idem-0",
+        events=(event,),
+    )
+    parent_commit = replace(
+        _commit_for(parent_request, resulting_revision=WorldRevision(0)),
+        scheduler_decision=SchedulerTickDecision(
+            tick=0,
+            schedule_sha256="a" * 64,
+            analytics_due=False,
+            owners=(),
+        ),
+    )
+    runs = _FakeRuns({"parent-run": _manifest()})
+    journal = _FakeJournal(commits=[parent_commit], events=[event])
+    service = BranchService(
+        runs=runs,
+        journal=journal,
+        snapshots=_FakeSnapshots([bootstrap]),
+    )
+    with pytest.raises(BranchError) as exc:
+        await service.materialize_objective_fork(
+            parent_run_id=RunId("parent-run"),
+            child_run_id=RunId("child-run"),
+            fork_tick=1,
+        )
+    assert exc.value.reason_code == "scheduler_evidence_requires_config"
     assert runs.create_calls == []
 
 

@@ -420,8 +420,8 @@ def test_pins_are_unchanged() -> None:
     assert "v21" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert "v22" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert "v23" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []
     assert MIGRATION_DISPLACEMENT_CURSOR_PURPOSES == (
         "summary",
         "waves",

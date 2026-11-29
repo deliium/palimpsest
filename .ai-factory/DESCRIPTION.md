@@ -16,7 +16,7 @@ Palimpsest is a Python 3.12+ modular monolith for reproducible, discrete, text-b
 - Async `LLMProvider` with immutable `LLMRequest`/`LLMResult`, strict `StructuredOutput`, versioned prompt resources (including `reconstructive_memory/v1` and `reflection/v1`), a configurable OpenAI-compatible HTTP adapter (no vendor SDKs), and an optional `llm.recording` record/cache/replay layer (composition-only store settings; default remains `deterministic_fake`)
 - Deterministic seed-derived RNG streams (including explicit stochastic/comparison identity), logical clock, namespaced IDs, and live/restored observation parity
 - Configuration-driven `SimulationRunner` with staged prepare/bind/finalize cognition, versioned experiment result documents, default write `runner-config-v4` with default-off `CognitionTraceSpec`, and `V2CapabilityFlags` (all default off; owned flags `advanced_social_inference`, `predictive_world_model`, `extended_self_model`, and `short_term_emotional_state` may enable; `multi_hop_testimony_tracking` still fails closed with `capability_unimplemented`). `runner-config-v5` is consolidation-only. `runner-config-v6` is emitted only when some agent's `ReflectionMode` is not `DISABLED`; that mode defaults to `DISABLED` and is not a capability flag. `runner-config-v9` is emitted only when some agent's `CommunicationStrategyMode` is `DETERMINISTIC` and every `ReputationMode` is `DISABLED`. `runner-config-v10` is emitted only when some agent's `ReputationMode` is `DETERMINISTIC`. `runner-config-v11` is emitted only when some agent's `SkillLearningMode` is `DETERMINISTIC`. `runner-config-v12` is emitted only when some agent's `TeachingInteractionMode` is `DETERMINISTIC`. These modes default to `DISABLED` and none is a capability flag. `runner-config-v14` is emitted only when an `EnvironmentalDynamicsSpec` is set. That spec defaults to absent and is not a capability flag. `TerritorialClaimMode` defaults to `DISABLED`, and `runner-config-v15` is emitted only when some agent's mode is `DETERMINISTIC`; that mode is not a capability flag. `ArtifactInterpretationMode` defaults to `DISABLED`, and `runner-config-v19` is emitted only when some agent's mode is `DETERMINISTIC`; that mode is not a capability flag. `SemanticNamingMode` defaults to `DISABLED`, and `runner-config-v20` is emitted only when some agent's mode is `DETERMINISTIC`; Experiment AA and `emergent_semantic_naming@1` stay off the V1 gate. `CulturalNarrativeMode` defaults to `DISABLED`, and `runner-config-v21` is emitted only when some agent's mode is `DETERMINISTIC`; Experiment AB and `cultural_narrative_lineage@1` stay off the V1 gate
-- `PALIMPSEST_` settings (including disabled-by-default `PALIMPSEST_LLM_*`), structured logging (no observation/communication/memory/belief/relationship/LLM payloads), async SQLAlchemy lifecycle, Alembic + pgvector bootstrap (migration head `0017` for memory embedding HNSW; `0016` event filter indexes; `0015` research branch lineage; cognition-trace tables remain non-authoritative; V2 capability flags remain runner JSON only)
+- `PALIMPSEST_` settings (including disabled-by-default `PALIMPSEST_LLM_*`), structured logging (no observation/communication/memory/belief/relationship/LLM payloads), async SQLAlchemy lifecycle, Alembic + pgvector bootstrap (migration head `0018` for the scheduler decision receipt; `0017` memory embedding HNSW; `0016` event filter indexes; `0015` research branch lineage; cognition-trace tables remain non-authoritative; V2 capability flags remain runner JSON only)
 - FastAPI research API: `/health`, versioned `/v1` simulation control/inspection/replay, resumable WebSocket stream from durable outbox; capability credentials (`PALIMPSEST_API_*`); debug disabled by default; LLM provider lifecycle composition remains deferred
 - Optional read-only presentation client: Godot 4.7 Compatibility under `clients/godot-observer/` (not a Python package). The API serves the prebuilt file tree from `PALIMPSEST_PRESENTATION_WEB_ROOT` and does not import the client. `GET /version` reports the application version, `observer-protocol-v1`, the export engine, and the backend revision.
 - Optional researcher SPA under `clients/research-ui/` (Svelte; not a Python package), served at `/research/` from `PALIMPSEST_RESEARCH_WEB_ROOT` (mounted before Godot `/`). Inspect run index, subjective projections/graph summaries, matrix FS (`PALIMPSEST_RESEARCH_MATRIX_ROOT`), epistemic chrome, and V3-42 generational research surfaces: generation/tick navigation, population/demographic/cohort views, qualified genealogy/teaching/knowledge/technology-diffusion lineage, culture/vocabulary/semantic/narrative history, migration/society/economy/collective-project views, institution/office/lineage views, and credential-free seven-dimension Godot focus links. Read-only cultural artifact and retained semantic-history GETs add no capture channel; inferred groups/norms, semantic drift and institution lifecycle stay analytical.
@@ -29,7 +29,7 @@ Palimpsest is a Python 3.12+ modular monolith for reproducible, discrete, text-b
 - **Framework:** FastAPI + Uvicorn
 - **Validation:** Pydantic v2 + pydantic-settings (LLM structured-output contracts only; domain packages stay Pydantic-free)
 - **Database:** PostgreSQL 17 with pgvector
-- **ORM / migrations:** SQLAlchemy 2 async + Alembic + asyncpg (migration head `0017` for memory embedding HNSW; subjective/cognition-trace tables remain non-authoritative)
+- **ORM / migrations:** SQLAlchemy 2 async + Alembic + asyncpg (migration head `0018` for the scheduler decision receipt; `0017` remains memory embedding HNSW; subjective/cognition-trace tables remain non-authoritative)
 - **Logging:** structlog (infrastructure); stdlib logging inside `llm` (metadata-only)
 - **HTTP client:** httpx (runtime; OpenAI-compatible LLM transport and tests)
 - **Scientific computing (analysis metrics):** NumPy >=2, pandas >=2, SciPy >=1.11, NetworkX >=3 (canonical quantized metric output; not unconstrained BLAS/platform bit identity)
@@ -1178,3 +1178,22 @@ strategy defaults and no V2/V3/V4 flags. History is process-local and
 checkpoint-bound; cold objective history fails closed. No new capability flag,
 command, event, replay/codec pair, result schema, observer semantic, metric
 family, API route, or SQL migration is added. See `docs/routine-policies.md`.
+
+V4-52 (hierarchical scheduler, 2026-11-29) adds an opt-in, absolute-tick
+scheduler on the wire-only `runner-config-v67` envelope. It carries mandatory
+`event_driven_cognition` and `hierarchical_scheduler` plus optional
+`cognitive_lod` and `routine_policy`. Four periods drive routine cognition,
+native reflection eligibility, and coarse analytics; physical ticks, important
+event wakes, and the bounded idle backstop stay independent. Every committed
+tick records one canonical `scheduler-tick-decision-v1` receipt with closed
+reasons, actual dispatch, reflection admission, and the analytics due bit; it
+contains no observation, memory, prompt, command, or provider payload.
+Durable commits bind the receipt in the same journal transaction under tag
+`tick_commit_scheduler_v1`, and Alembic `0018` adds a nullable bounded
+`tick_commits.scheduler_decision` column. `ReplayService.scheduler_decisions`
+verifies half-open ranges against pinned journal anchors without rerunning
+cognition. Coarse analytics run only in the explicit experiment composition over
+finalized windows and never feed decisions, stop selectors, checkpoints, or
+authority. No command, event, result/pending codec, observer semantic, metric
+family, API route, or catalog entry is added; default writes remain runner
+v4/result v2. See `docs/hierarchical-scheduler.md`.

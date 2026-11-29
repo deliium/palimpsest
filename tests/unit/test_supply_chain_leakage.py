@@ -148,6 +148,6 @@ def test_pins_are_unchanged() -> None:
     assert len(SEMANTIC_EVENT_TYPES) == 73
     assert METRIC_FAMILY_COUNT == 275
     assert EVENT_SCHEMA_REPLAY_V27 == 27
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert SUPPLY_CHAIN_ROUTE_COUNT == 7
     assert len(SupplyEdgeKind) == 10

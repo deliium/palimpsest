@@ -472,6 +472,7 @@ def rematerialize_tick_append(
         idempotency_key=idempotency_key,
         events=child_events,
         snapshot=snapshot,
+        scheduler_decision=parent_commit.scheduler_decision,
     )
 
 
@@ -966,6 +967,7 @@ class BranchService:
         child_run_id: RunId,
         fork_tick: int,
         child_config: SimulationRunConfig | None = None,
+        expected_runner_config: SimulationRunnerConfig | None = None,
     ) -> ObjectiveForkMaterialization:
         """Rematerialize parent objective prefix ``event.tick < fork_tick``."""
         if type(parent_run_id) is not RunId:
@@ -1018,6 +1020,19 @@ class BranchService:
         prefix_commits = tuple(
             commit for commit in parent_commits if commit.tick.value < tick
         )
+        scheduler_bearing = any(
+            commit.scheduler_decision is not None for commit in prefix_commits
+        )
+        if scheduler_bearing and (
+            expected_runner_config is None
+            or expected_runner_config.hierarchical_scheduler is None
+        ):
+            _LOG.error(
+                "research_fork_rejected reason_code=%s parent_run_id=%s",
+                "scheduler_evidence_requires_config",
+                parent_run_id.value,
+            )
+            raise BranchError("scheduler_evidence_requires_config")
         # Capture parent commit hashes before any child writes for isolation proofs.
         parent_commit_hashes = {
             commit.tick.value: commit.commit_hash.value for commit in parent_commits
@@ -1111,6 +1126,7 @@ class BranchService:
                 resulting_revision=parent_commit.resulting_revision,
                 event_hashes=event_hashes,
                 payload_hash=payload,
+                scheduler_decision=parent_commit.scheduler_decision,
             )
             if fork_snapshot is not None:
                 fork_snapshot = rematerialize_snapshot(
@@ -1274,11 +1290,23 @@ class BranchService:
             stochastic_identity=applied.runner_config.stochastic_identity,
         )
 
+        if parent_runner_config.hierarchical_scheduler is not None:
+            from simulation.replay import ReplayService
+
+            replay = ReplayService(self._runs, self._journal, self._snapshots)
+            async for _decision in replay.scheduler_decisions(
+                validated.parent_run_id,
+                start_tick=0,
+                end_tick_exclusive=validated.fork_tick,
+                config=parent_runner_config,
+            ):
+                pass
         materialization = await self.materialize_objective_fork(
             parent_run_id=validated.parent_run_id,
             child_run_id=child_run_id,
             fork_tick=validated.fork_tick,
             child_config=child_run_config,
+            expected_runner_config=parent_runner_config,
         )
         await self.clone_subjective_state(
             parent_run_id=validated.parent_run_id,

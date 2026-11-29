@@ -16,6 +16,12 @@ from typing import Final
 
 from simulation.clock import Tick
 from simulation.engine import WorldEngine, _PreparedTickCandidate
+from simulation.hierarchical_scheduler import (
+    HierarchicalSchedulerSpec,
+    SchedulerSerializationError,
+    SchedulerTickDecision,
+    validate_scheduler_tick_decision,
+)
 from simulation.identifiers import derive_scoped_id
 from simulation.journal import (
     bind_snapshot_commit_hash,
@@ -43,6 +49,8 @@ from simulation.persistence import (
     checkpoint_schema_for_production,
 )
 from simulation.randomness import StreamScope
+from simulation.runner_models import SimulationRunnerConfig
+from simulation.runner_serialization import scheduler_schedule_fingerprint
 from world.identifiers import require_stable_id
 
 _LOGGER = logging.getLogger("simulation.service")
@@ -77,6 +85,8 @@ class PersistentSimulationService:
         "_fenced",
         "_journal",
         "_predecessor_commit_hash",
+        "_scheduler_schedule_sha256",
+        "_scheduler_spec",
     )
 
     def __init__(
@@ -85,6 +95,7 @@ class PersistentSimulationService:
         journal: TickJournalRepository,
         *,
         predecessor_commit_hash: CommitHash | None = None,
+        scheduler_config: SimulationRunnerConfig | None = None,
     ) -> None:
         if type(engine) is not WorldEngine:
             raise TypeError("PersistentSimulationService requires WorldEngine")
@@ -95,7 +106,22 @@ class PersistentSimulationService:
             and type(predecessor_commit_hash) is not CommitHash
         ):
             raise TypeError("predecessor_commit_hash must be CommitHash or None")
+        if (
+            scheduler_config is not None
+            and type(scheduler_config) is not SimulationRunnerConfig
+        ):
+            raise TypeError("scheduler_config must be SimulationRunnerConfig or None")
         self._predecessor_commit_hash = predecessor_commit_hash
+        self._scheduler_spec: HierarchicalSchedulerSpec | None = (
+            None
+            if scheduler_config is None
+            else scheduler_config.hierarchical_scheduler
+        )
+        self._scheduler_schedule_sha256: str | None = None
+        if scheduler_config is not None and self._scheduler_spec is not None:
+            self._scheduler_schedule_sha256 = scheduler_schedule_fingerprint(
+                scheduler_config
+            )
         self._fenced = False
 
     @property
@@ -556,6 +582,7 @@ class PersistentSimulationService:
         idempotency_key: str | None = None,
         snapshot: WorldSnapshot | None = None,
         checkpoint_id: SnapshotId | None = None,
+        scheduler_decision: SchedulerTickDecision | None = None,
     ) -> TickCommit:
         """Prepare, persist, then finalize one tick.
 
@@ -580,6 +607,28 @@ class PersistentSimulationService:
             raise TypeError("submissions must be an ordered sequence")
         if snapshot is not None and checkpoint_id is not None:
             raise ValueError("pass snapshot or checkpoint_id, not both")
+        if self._scheduler_spec is None and scheduler_decision is not None:
+            raise ValueError("scheduler_decision_unexpected_for_legacy_write")
+        if self._scheduler_spec is not None:
+            if scheduler_decision is None:
+                raise ValueError("scheduler_decision_required")
+            if type(scheduler_decision) is not SchedulerTickDecision:
+                raise TypeError("scheduler_decision must be SchedulerTickDecision")
+            if scheduler_decision.tick != self._engine.tick.value:
+                raise ValueError("scheduler_decision_tick_mismatch")
+            if (
+                scheduler_decision.schedule_sha256
+                != self._scheduler_schedule_sha256
+            ):
+                raise ValueError("scheduler_schedule_mismatch")
+            try:
+                validate_scheduler_tick_decision(
+                    scheduler_decision,
+                    self._scheduler_spec,
+                    expected_schedule_sha256=self._scheduler_schedule_sha256,
+                )
+            except SchedulerSerializationError as exc:
+                raise ValueError(str(exc)) from exc
 
         typed = tuple(require_action_submission(item) for item in submissions)
         live_before = self._engine._snapshot
@@ -594,6 +643,12 @@ class PersistentSimulationService:
             )
             raise RuntimeError("prepare must not mutate the live engine")
 
+        if (
+            scheduler_decision is not None
+            and scheduler_decision.tick != candidate.tick.value
+        ):
+            raise ValueError("scheduler_decision_tick_mismatch")
+
         key = self._resolve_idempotency_key(candidate.tick, idempotency_key)
         event_hashes = hash_tick_events(candidate.events)
         tick_payload = hash_tick_payload(candidate.events)
@@ -605,6 +660,7 @@ class PersistentSimulationService:
             resulting_revision=candidate.resulting_revision,
             event_hashes=event_hashes,
             payload_hash=tick_payload,
+            scheduler_decision=scheduler_decision,
         )
         bound_snapshot: WorldSnapshot | None = None
         if checkpoint_id is not None:
@@ -671,6 +727,7 @@ class PersistentSimulationService:
             idempotency_key=key,
             events=candidate.events,
             snapshot=bound_snapshot,
+            scheduler_decision=scheduler_decision,
         )
         _LOGGER.debug(
             "%s run_id=%s tick=%s events=%s hash_prefix=%s",
@@ -729,6 +786,7 @@ class PersistentSimulationService:
             or commit.payload_hash != tick_payload
             or commit.commit_hash != expected_commit
             or commit.predecessor_commit_hash != self._predecessor_commit_hash
+            or commit.scheduler_decision != scheduler_decision
         ):
             self._fence(candidate.tick, reason="divergent_commit")
             raise ValueError("durable commit content conflict")

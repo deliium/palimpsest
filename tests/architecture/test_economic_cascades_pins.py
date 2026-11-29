@@ -45,7 +45,7 @@ def test_closed_surface_pins() -> None:
 
 def test_no_new_runner_schema_or_migration() -> None:
     assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
-    assert not list((ROOT / "alembic" / "versions").glob("0018*"))
+    assert not list((ROOT / "alembic" / "versions").glob("0019*"))
 
 
 def test_write_pair_reservations_stay_unchanged() -> None:

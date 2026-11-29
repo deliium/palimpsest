@@ -59,7 +59,7 @@ def test_unchanged_surfaces_and_versions() -> None:
     assert V4_CONTEXT_MAP_VERSION == "v4-context-map-v6"
     assert EVENT_SCHEMA_REPLAY_V27 == 27
     assert EVENT_SCHEMA_REPLAY_V28 == 28
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert OBSERVER_PROTOCOL_VERSION == "observer-protocol-v1"
     assert SCIENTIFIC_MODELS_ROUTE_COUNT == 8
     assert SCIENTIFIC_MODELS_SNAPSHOT_SCHEMA == "scientific-models-snapshot-v1"
@@ -67,7 +67,7 @@ def test_unchanged_surfaces_and_versions() -> None:
 
 def test_no_new_runner_schema_or_migration() -> None:
     assert "runner-config-v60" in SUPPORTED_RUNNER_SCHEMA_VERSIONS
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []
 
 
 def test_pending_default_and_predictive_version_are_independent() -> None:

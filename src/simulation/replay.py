@@ -15,6 +15,10 @@ from typing import TYPE_CHECKING, cast
 
 from simulation.clock import Tick
 from simulation.engine import EventPrefixError, WorldEngine
+from simulation.hierarchical_scheduler import (
+    SchedulerTickDecision,
+    validate_scheduler_tick_decision,
+)
 from simulation.journal import (
     PersistenceSerializationError,
     StreamedTickCommitVerifier,
@@ -55,7 +59,11 @@ from simulation.service import PersistentSimulationService
 
 if TYPE_CHECKING:
     from simulation.new_agent_initialization import NewAgentInitializationSpec
-    from simulation.runner_models import KinshipSpec, PopulationLifecycleSpec
+    from simulation.runner_models import (
+        KinshipSpec,
+        PopulationLifecycleSpec,
+        SimulationRunnerConfig,
+    )
 
 _LOGGER = logging.getLogger("simulation.replay")
 
@@ -363,6 +371,139 @@ class ReplayService:
         self._runs = runs
         self._journal = journal
         self._snapshots = snapshots
+
+    async def scheduler_decisions(
+        self,
+        run_id: RunId,
+        *,
+        start_tick: int,
+        end_tick_exclusive: int,
+        config: SimulationRunnerConfig,
+    ) -> AsyncIterator[tuple[CommitHash, SchedulerTickDecision]]:
+        """Yield verified scheduler decisions for a half-open tick range.
+
+        The range is anchored to the verified bootstrap for tick zero or to
+        the exact same-run commit at ``start_tick - 1``. Only the requested
+        suffix is re-verified; the unrequested prefix is not reinterpreted.
+        """
+
+        from simulation.runner_models import SimulationRunnerConfig
+        from simulation.runner_serialization import scheduler_schedule_fingerprint
+
+        if type(run_id) is not RunId:
+            raise TypeError("run_id must be RunId")
+        if type(config) is not SimulationRunnerConfig:
+            raise TypeError("config must be SimulationRunnerConfig")
+        spec = config.hierarchical_scheduler
+        if spec is None:
+            raise ValueError("scheduler_config_required")
+        if type(start_tick) is not int or type(end_tick_exclusive) is not int:
+            raise TypeError("scheduler range bounds must be exact ints")
+        if start_tick < 0 or end_tick_exclusive < 0:
+            raise ValueError("scheduler_range_negative")
+        if start_tick > end_tick_exclusive:
+            raise ValueError("scheduler_range_inverted")
+        head = await resolve_durable_head(self._runs, self._journal, run_id)
+        if end_tick_exclusive > head.next_tick.value:
+            raise ValueError("scheduler_range_ahead_of_head")
+        if start_tick == end_tick_exclusive:
+            return
+
+        expected_schedule_sha256 = scheduler_schedule_fingerprint(config)
+        if start_tick == 0:
+            bootstrap_commit = await self._journal.get_tick_commit(
+                run_id, Tick(0)
+            )
+            if bootstrap_commit is None:
+                raise ValueError("scheduler_bootstrap_missing")
+            if bootstrap_commit.predecessor_commit_hash is not None:
+                raise ValueError("scheduler_bootstrap_predecessor")
+            predecessor = None
+            revision = bootstrap_commit.base_revision
+        else:
+            anchor = await self._journal.get_tick_commit(
+                run_id, Tick(start_tick - 1)
+            )
+            if anchor is None:
+                raise ValueError("scheduler_range_anchor_missing")
+            predecessor = anchor.commit_hash
+            revision = anchor.resulting_revision
+
+        counts = {"events": 0, "commits": 0, "commit_pages": 0}
+        last_commit: TickCommit | None = None
+        expected_tick = Tick(start_tick)
+        async for commit in self._iter_commit_range(
+            run_id,
+            from_tick=Tick(start_tick),
+            through_tick=Tick(end_tick_exclusive - 1),
+            counts=counts,
+            page_limit=4,
+        ):
+            if commit.tick != expected_tick:
+                raise PersistenceSerializationError("commit_chain_gap", "$.tick")
+            if commit.predecessor_commit_hash != predecessor:
+                raise PersistenceSerializationError(
+                    "predecessor_mismatch", "$.predecessor_commit_hash"
+                )
+            if commit.base_revision != revision:
+                raise PersistenceSerializationError("revision_mismatch", "$.revision")
+            verifier = StreamedTickCommitVerifier(commit)
+            async for page in self._iter_tick_event_pages(run_id, commit.tick):
+                for event in page:
+                    verifier.feed(event)
+            verifier.finish()
+            decision = commit.scheduler_decision
+            if decision is None:
+                raise PersistenceSerializationError(
+                    "scheduler_decision_missing", "$.scheduler_decision"
+                )
+            if decision.schedule_sha256 != expected_schedule_sha256:
+                raise PersistenceSerializationError(
+                    "scheduler_schedule_mismatch", "$.scheduler_decision"
+                )
+            try:
+                validate_scheduler_tick_decision(
+                    decision,
+                    spec,
+                    expected_schedule_sha256=expected_schedule_sha256,
+                )
+            except ValueError as exc:
+                raise PersistenceSerializationError(
+                    "scheduler_decision_invalid", "$.scheduler_decision"
+                ) from exc
+            predecessor = commit.commit_hash
+            revision = commit.resulting_revision
+            expected_tick = Tick(expected_tick.value + 1)
+            last_commit = commit
+            yield commit.commit_hash, decision
+
+        if last_commit is None:
+            raise PersistenceSerializationError("commit_chain_gap", "$.tick")
+        if end_tick_exclusive == head.next_tick.value:
+            if head.last_commit_hash != last_commit.commit_hash:
+                raise PersistenceSerializationError(
+                    "scheduler_head_anchor_mismatch", "$.commit_hash"
+                )
+        else:
+            successor = await self._journal.get_tick_commit(
+                run_id, Tick(end_tick_exclusive)
+            )
+            if (
+                successor is None
+                or successor.predecessor_commit_hash != last_commit.commit_hash
+                or successor.base_revision != last_commit.resulting_revision
+            ):
+                raise PersistenceSerializationError(
+                    "scheduler_successor_anchor_mismatch", "$.predecessor_commit_hash"
+                )
+        _LOGGER.debug(
+            "scheduler_decisions_verified run_id=%s start_tick=%s "
+            "end_tick_exclusive=%s commits=%s",
+            run_id.value,
+            start_tick,
+            end_tick_exclusive,
+            counts["commits"],
+        )
 
     async def replay(self, request: ReplayRequest) -> ReplayOutcome:
         if type(request) is not ReplayRequest:
@@ -1423,7 +1564,7 @@ class ReplayService:
             )
             counts["events"] += len(batch.events)
             counts["commits"] += 1
-            last_commits.append(commit)
+            last_commits[:] = [commit]
             predecessor = commit.commit_hash
             revision = commit.resulting_revision
             expected_tick = Tick(expected_tick.value + 1)
@@ -1438,6 +1579,7 @@ class ReplayService:
         from_tick: Tick,
         through_tick: Tick,
         counts: dict[str, int],
+        page_limit: int = _DEFAULT_PAGE_SIZE,
     ) -> AsyncIterator[TickCommit]:
         first = await self._journal.get_tick_commit(run_id, from_tick)
         if first is not None and first.tick.value <= through_tick.value:
@@ -1449,7 +1591,7 @@ class ReplayService:
                 run_id,
                 after_tick=cursor,
                 through_tick=through_tick,
-                limit=min(_DEFAULT_PAGE_SIZE, _MAX_PAGE_SIZE),
+                limit=min(page_limit, _MAX_PAGE_SIZE),
             )
             if not page:
                 return

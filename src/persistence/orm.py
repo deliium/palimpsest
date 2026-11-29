@@ -318,6 +318,9 @@ class TickCommitOrm(Base):
     snapshot_id: Mapped[str | None] = mapped_column(
         String(_STABLE_ID_LEN), nullable=True
     )
+    scheduler_decision: Mapped[bytes | None] = mapped_column(
+        LargeBinary, nullable=True
+    )
 
 
 class WorldEventOrm(Base):

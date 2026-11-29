@@ -83,8 +83,8 @@ def test_no_price_context_flag_or_schema_bump() -> None:
 
 
 def test_version_pins_are_unchanged() -> None:
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert not list((ROOT / "alembic" / "versions").glob("0018*"))
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert not list((ROOT / "alembic" / "versions").glob("0019*"))
     assert len(COMMAND_RULE_MATRIX) == 45
     assert len(get_args(AgentCommand)) == 45
     assert len(SEMANTIC_EVENT_TYPES) == 73

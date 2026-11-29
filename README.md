@@ -70,12 +70,12 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Architecture](docs/architecture.md) | Bounded packages, `WorldEngine` lifecycle, perception boundary, eleven invariants, V2/V3 seams + downstream plan contracts |
 | [V4 architecture](docs/v4-architecture.md) | V4 bounded contexts, four authorities, reserved wire/migration posture, scale contract, presentation policy, downstream V4 checklist |
 | [V4 versioning](docs/v4-versioning.md) | Surface pins, `runner-config-v56`, reserved write pairs, observer negotiation, deprecation |
-| [V4 migration sequence](docs/v4-migration-sequence.md) | Six ordered evidence-gated stages, head `0017`, authority impact |
+| [V4 migration sequence](docs/v4-migration-sequence.md) | Six ordered evidence-gated stages, head `0018`, authority impact |
 | [V4 scale contract](docs/v4-scale.md) | Deterministic partitioning, declarative budgets, opt-in measurement lane, no capacity claim |
 | [Simulation runner](docs/simulation-runner.md) | Config-driven `SimulationRunner`, V2/V3/V4 capability flags, fingerprint vs trajectory identity |
 | [Generational runner](docs/generational-runner.md) | `runner-config-v55`/`runner-result-v3`, cohorts, stop selectors, archives, historical inspection, CLI |
 | [Historical contingency](docs/historical-contingency.md) | Experiment BN forked replay, intervention lineage, seven outcome domains, seed-block statistics |
-| [Experiments](docs/experiments.md) | Trusted A–E catalog, `v1_regression_profile` / `v2_regression_profile` / `v3_scaffolding_profile`, coordinator, generational comparison (BM) axes and matrix factors, persistence (`0017`) |
+| [Experiments](docs/experiments.md) | Trusted A–E catalog, `v1_regression_profile` / `v2_regression_profile` / `v3_scaffolding_profile`, coordinator, generational comparison (BM) axes and matrix factors, persistence (`0018`) |
 | [V2 benchmark suite](docs/v2-benchmark-suite.md) | Sixteen composition scenarios, observer graphical fixture, zero-install + scientific gates (off V1 gate) |
 | [V3 benchmark suite](docs/v3-benchmark-suite.md) | Thirty generational civilization cases, controlled/autonomous lanes, seed-block comparison, qualification matrix, measured envelope |
 | [Analysis metrics](docs/analysis-metrics.md) | V1 metric catalog, populations/denominators, numerical policy, known-answer fixtures |
@@ -96,7 +96,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [LLM providers](docs/llm-providers.md) | Structured `LLMProvider`, modes, retries, prompts, local OpenAI-compatible config, fakes |
 | [Physical simulation](docs/physical-simulation.md) | Topology, capacities, actions, physiology, death, schema-v4, tests |
 | [Configuration](docs/configuration.md) | `PALIMPSEST_` settings (including `PALIMPSEST_LLM_*`), logging, redaction, seeds, identifiers, clocks |
-| [Development](docs/development.md) | Tests, migrations (head `0017`), local and Docker workflows, exact commands |
+| [Development](docs/development.md) | Tests, migrations (head `0018`), local and Docker workflows, exact commands |
 | [Organizations](docs/organizations.md) | Owner-scoped organization beliefs, nine aspects, operational state across eight domains, membership and identity rules, forward-only lineage, `organization-snapshot-v2`, five GET-only routes and the Research UI panel |
 | [Formal social rules](docs/formal-rules.md) | Owner-scoped formal-rule beliefs, monotone progression, recognized authority, written anchors, exceptions, competing systems, declared responses, `formal-rule-snapshot-v1`, six GET-only routes and the Research UI panel |
 | [Disputes](docs/disputes.md) | Owner-scoped claims, counterclaims, testimony, evidence and rule references, mediation links, proposed/accepted/rejected resolutions, `dispute-resolution-snapshot-v1`, six GET-only routes and the Research UI panel |
@@ -137,10 +137,11 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Economic cascades](docs/economic-cascades.md) | Five objective disruption classes, observable dependency edges, bounded `linked`/`unlinked`/`unresolved` chains, snapshot/store, seven GET routes, and Research UI panel |
 | [Civilization analytics](docs/civilization-analytics.md) | Read-only composition of macro-society, institutional, economic, cultural and demographic history; `civ-` analytical candidates, emergence/expansion/fragmentation/merger/successor lineage, regional panels, digest-pinned snapshot/store/routes and Research UI; no engine dependency |
 | [Long-horizon scalability](docs/long-horizon-scalability.md) | Measured 10k/100k lanes, historical query/latency evidence, verified envelope, retirement/archive/client limits |
-| [Persistence](docs/persistence.md) | Event store, Alembic through `0017`, subjective + scientific evidence, run control, stream outbox, replay |
+| [Persistence](docs/persistence.md) | Event store, Alembic through `0018`, subjective + scientific evidence, run control, stream outbox, replay |
 | [Cognitive level of detail](docs/cognitive-lod.md) | Opt-in `runner-config-v64` fidelity schedules, reduced recall/prospective/ToM/reflection work, continuity, and bounded finalized fidelity reports |
 | [Event-driven cognition](docs/event-driven-cognition.md) | Opt-in `runner-config-v65` wake policy, idle ticks, LOD composition, and recovery |
 | [Routine policies](docs/routine-policies.md) | Opt-in `runner-config-v66` familiar-action shortcuts, disruption escalation, bounded owner history, and checkpoint limits |
+| [Hierarchical scheduler](docs/hierarchical-scheduler.md) | Opt-in `runner-config-v67` absolute-tick lanes, decision receipts, durable replay, and detached coarse analytics |
 
 ## Invariants (summary)
 
@@ -188,4 +189,4 @@ Optional V3 civilization overlays (regions, settlements, migration, completed-ex
 - [Organization lineage](docs/organization-lineage.md)
 - [Ideology-like systems](docs/ideology-like-systems.md)
 
-Current catalog: 275 metric families (the V4-27 landing reported 250 metric families); 17 V4 contexts / `v4-context-map-v6`; 12 owned / 0 unowned; disaster replay 26/`v24`, ecology 29/`v27`, `/v1`, `observer-protocol-v1`, Alembic `0017`.
+Current catalog: 275 metric families (the V4-27 landing reported 250 metric families); 17 V4 contexts / `v4-context-map-v6`; 12 owned / 0 unowned; disaster replay 26/`v24`, ecology 29/`v27`, `/v1`, `observer-protocol-v1`, Alembic `0018`.

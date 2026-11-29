@@ -31,6 +31,7 @@ from simulation.evidence import (
     EvidenceManifest,
     GoalRevisionRecord,
 )
+from simulation.hierarchical_scheduler import SchedulerTickDecision
 from simulation.models import (
     DERIVATION_VERSION,
     RunId,
@@ -1935,6 +1936,7 @@ class TickCommit:
     event_count: int
     payload_hash: PayloadHash
     snapshot_id: SnapshotId | None = None
+    scheduler_decision: SchedulerTickDecision | None = None
 
     def __post_init__(self) -> None:
         if type(self.run_id) is not RunId:
@@ -1974,6 +1976,20 @@ class TickCommit:
             raise TypeError("TickCommit.payload_hash must be PayloadHash")
         if self.snapshot_id is not None and type(self.snapshot_id) is not SnapshotId:
             raise TypeError("TickCommit.snapshot_id must be SnapshotId or None")
+        if (
+            self.scheduler_decision is not None
+            and type(self.scheduler_decision) is not SchedulerTickDecision
+        ):
+            raise TypeError(
+                "TickCommit.scheduler_decision must be SchedulerTickDecision or None"
+            )
+        if (
+            self.scheduler_decision is not None
+            and self.scheduler_decision.tick != self.tick.value
+        ):
+            raise ValueError(
+                "TickCommit.scheduler_decision tick must match commit tick"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1987,6 +2003,7 @@ class TickAppendRequest:
     idempotency_key: str
     events: Sequence[WorldEvent] = field(default_factory=tuple)
     snapshot: WorldSnapshot | None = None
+    scheduler_decision: SchedulerTickDecision | None = None
 
     def __post_init__(self) -> None:
         if type(self.run_id) is not RunId:
@@ -2044,6 +2061,21 @@ class TickAppendRequest:
                     "TickAppendRequest.snapshot.predecessor_commit_hash must "
                     "equal this tick's commit hash"
                 )
+        if (
+            self.scheduler_decision is not None
+            and type(self.scheduler_decision) is not SchedulerTickDecision
+        ):
+            raise TypeError(
+                "TickAppendRequest.scheduler_decision must be "
+                "SchedulerTickDecision or None"
+            )
+        if (
+            self.scheduler_decision is not None
+            and self.scheduler_decision.tick != self.tick.value
+        ):
+            raise ValueError(
+                "TickAppendRequest.scheduler_decision tick must match request tick"
+            )
 
 
 class ReplayFallbackPolicy(StrEnum):

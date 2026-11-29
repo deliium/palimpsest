@@ -462,8 +462,8 @@ def test_no_new_event_command_observer_semantic_or_migration() -> None:
     assert len(SEMANTIC_EVENT_TYPES) == 73
     assert len(COMMAND_RULE_MATRIX) == 45
     assert METRIC_FAMILY_COUNT == 275
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []
     assert OBSERVER_PROTOCOL_VERSION == "observer-protocol-v1"
     assert OBSERVER_LAYOUT_SCHEMA_VERSION == "observer-layout-v1"
     assert SUPPORTED_OBSERVER_PROTOCOLS == ("observer-protocol-v1",)

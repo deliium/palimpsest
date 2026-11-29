@@ -85,7 +85,7 @@ def test_agent_command_count_unchanged() -> None:
     assert len(typing.get_args(AgentCommand)) == 45
 
 
-def test_alembic_head_stays_0017() -> None:
+def test_alembic_head_stays_0018() -> None:
     versions = _ROOT / "alembic" / "versions"
     assert (versions / "0017_memory_embedding_hnsw.py").is_file()
-    assert not any(versions.glob("*0018*"))
+    assert not any(versions.glob("*0019*"))

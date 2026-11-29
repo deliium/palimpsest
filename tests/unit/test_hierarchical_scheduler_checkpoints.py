@@ -17,20 +17,14 @@ from simulation.memory_finalization import InMemoryPendingFinalizationRepository
 from simulation.models import RunId
 from simulation.persistence import SnapshotId
 from simulation.run_control import RunnerCrashInjected, RunnerCrashPoint
-from simulation.runner import (
-    RunnerConstructionError,
-    RunnerDependencyFactories,
-    SimulationRunner,
-)
-from simulation.runner_models import RunnerPersistenceSpec, SimulationRunnerConfig
+from simulation.runner import RunnerDependencyFactories, SimulationRunner
+from simulation.runner_models import SimulationRunnerConfig
 from simulation.runner_serialization import (
     encode_runner_config,
     scheduler_schedule_fingerprint,
 )
-from tests.typecheck.persistence_contracts import _MemoryRunRepository
 from tests.unit.test_event_driven_cognition_runner import wait_planner as wait_planner
 from tests.unit.test_hierarchical_scheduler_runner import v67_config
-from tests.unit.test_persistent_simulation_service import _FakeJournal
 
 
 def _decision_bytes(receipt: object) -> bytes:
@@ -196,22 +190,6 @@ async def test_recovered_tick_reuses_exact_staged_decision(
 ) -> None:
     config = v67_config(owners=2, ticks=10, idle=64)
     pending = InMemoryPendingFinalizationRepository()
-    with pytest.raises(
-        RunnerConstructionError,
-        match="hierarchical_scheduler_durable_unbound",
-    ):
-        async with await SimulationRunner.from_config(
-            replace(
-                config,
-                persistence=RunnerPersistenceSpec(durable=True),
-            ),
-            factories=RunnerDependencyFactories(
-                run_repository=_MemoryRunRepository(),
-                journal=_FakeJournal(),
-            ),
-        ):
-            pass
-
     async with (
         await SimulationRunner.from_config(config) as twin,
         await SimulationRunner.from_config(

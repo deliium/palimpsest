@@ -89,11 +89,11 @@ def test_replay_and_codec_maxima_unchanged() -> None:
     assert "v27" in persistence.ACCEPTED_PERSISTENCE_CODEC_VERSIONS
 
 
-def test_alembic_head_is_0017() -> None:
-    assert ALEMBIC_HEAD_REVISION == "0017"
+def test_alembic_head_is_0018() -> None:
+    assert ALEMBIC_HEAD_REVISION == "0018"
     versions = sorted((ROOT / "alembic" / "versions").glob("*.py"))
     assert versions
-    assert versions[-1].name.startswith("0017_")
+    assert versions[-1].name.startswith("0018_")
 
 
 def test_metric_catalog_is_204() -> None:

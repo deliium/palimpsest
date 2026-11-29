@@ -103,5 +103,5 @@ def test_catalog_and_command_pins_move_only_by_the_append() -> None:
 
 def test_no_new_migration_or_version_surface() -> None:
     versions = SRC.parent / "alembic" / "versions"
-    assert list(versions.glob("0018_*.py")) == []
+    assert list(versions.glob("0019_*.py")) == []
     assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS

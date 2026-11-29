@@ -37,7 +37,7 @@ def test_exact_pins() -> None:
     assert EVENT_SCHEMA_REPLAY_V22 == 22
     assert len(COMMAND_RULE_MATRIX) == 45
     assert METRIC_FAMILY_COUNT == 275
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert OBSERVER_PROTOCOL_VERSION == "observer-protocol-v1"
     assert OBSERVER_LAYOUT_SCHEMA_VERSION == "observer-layout-v1"
     assert SUPPORTED_OBSERVER_PROTOCOLS == ("observer-protocol-v1",)

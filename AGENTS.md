@@ -111,3 +111,4 @@ also cover searches and shell access; they are behavioral rules for other agents
 | Cognitive LOD | `docs/cognitive-lod.md` | Opt-in `runner-config-v64` fidelity schedules, work caps, continuity, bounded finalized reports |
 | Event-driven cognition | `docs/event-driven-cognition.md` | Opt-in `runner-config-v65` wake policy, idle tick semantics, LOD composition, and recovery |
 | Routine policies | `docs/routine-policies.md` | Opt-in `runner-config-v66` familiar-action shortcuts, escalation, bounded owner history, composition, and limits |
+| Hierarchical scheduler | `docs/hierarchical-scheduler.md` | Opt-in `runner-config-v67` absolute-tick lanes, decision receipts, `0018`, verified replay, and detached analytics |

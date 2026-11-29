@@ -171,7 +171,7 @@ def test_spec_requires_exact_increasing_ranges() -> None:
         (4, 64, 64),
     ):
         with pytest.raises((TypeError, ValueError)):
-            HierarchicalSchedulerSpec(*values)  # type: ignore[arg-type]
+            HierarchicalSchedulerSpec(*values)
     with pytest.raises(ValueError, match="hierarchical_scheduler_schema_unsupported"):
         HierarchicalSchedulerSpec(4, 16, 64, schema_version="hierarchical-scheduler.v2")
 
@@ -608,9 +608,11 @@ def test_decision_semantic_validation_uses_recorded_calendar_facts() -> None:
     digest = scheduler_schedule_fingerprint(config)
     periodic = _row("agent-1", (SchedulerReason.ROUTINE_DUE,))
     valid = _decision(config, 3, (periodic,))
+    spec = config.hierarchical_scheduler
+    assert spec is not None
     validate_scheduler_tick_decision(
-        valid, config.hierarchical_scheduler, expected_schedule_sha256=digest
-    )  # type: ignore[arg-type]
+        valid, spec, expected_schedule_sha256=digest
+    )
     validate_scheduler_tick_decision_for_config(valid, config)
 
     with pytest.raises(SchedulerSerializationError, match="scheduler_digest_mismatch"):

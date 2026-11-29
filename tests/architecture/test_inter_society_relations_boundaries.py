@@ -278,9 +278,9 @@ def test_pins_and_catalog_append() -> None:
     assert len(V4_CONTEXTS) == 17
     assert len(V4_CAPABILITY_FLAGS) == 12
     assert METRIC_FAMILY_COUNT == 275
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert not any(
-        "0018" in path.name for path in (ROOT / "alembic" / "versions").glob("*.py")
+        "0019" in path.name for path in (ROOT / "alembic" / "versions").glob("*.py")
     )
     specs = all_metric_specifications()
     assert len(specs) == 275

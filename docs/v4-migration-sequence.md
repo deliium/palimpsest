@@ -1,7 +1,8 @@
 # V4 Migration Sequence
 
-V4-01 adds **no migration**. Alembic head stays `0017`, and
-`alembic/versions/0018_*.py` must not exist.
+V4-01 adds **no migration**. Alembic head is `0018`; the additive scheduler
+receipt (`0018_scheduler_tick_decision.py`) is justified by append-only
+indexed replay of committed trigger decisions, not by a capability flag.
 
 `simulation.migration_plan` publishes the order in which V4 may add persistence.
 A stage is intent plus an evidence trigger, not an approval. A stage may be
@@ -12,9 +13,9 @@ V4-01 owns none of them.
 
 | Item | Value |
 | --- | --- |
-| Alembic head | `0017` |
+| Alembic head | `0018` |
 | Applied V4 stages | none |
-| Next revision | `0018` (from `next_revision()`) |
+| Next revision | `0019` (from `next_revision()`) |
 | Future migration files | none (`future_migration_files(...) == ()`) |
 
 ## Ordered stages
@@ -44,4 +45,4 @@ stage 6 is gated by a proven read-model need rather than a flag.
 
 See [Persistence](persistence.md) for the event store, codecs, and checkpoints.
 
-Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0017`.
+Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0018`.

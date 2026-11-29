@@ -57,10 +57,10 @@ def test_experiments_feature_modules_import_no_api_or_concrete_store() -> None:
             assert root not in {"api", "persistence"}, (path, module)
 
 
-def test_no_new_domain_schema_no_0018_no_v2_and_no_godot_change() -> None:
+def test_no_new_domain_schema_no_0019_no_v2_and_no_godot_change() -> None:
     assert "runner-config-v60" in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     for path in SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         assert '"/v2' not in text, path
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []

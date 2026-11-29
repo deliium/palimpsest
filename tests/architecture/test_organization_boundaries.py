@@ -241,9 +241,9 @@ def test_compatibility_pins_are_unchanged() -> None:
     assert METRIC_FAMILY_COUNT == 275
     assert BENCHMARK_SCENARIO_COUNT == 16
     assert V3_BENCHMARK_SCENARIO_COUNT == 30
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
-    assert next_revision() == "0018"
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []
+    assert next_revision() == "0019"
     assert RUNNER_SCHEMA_VERSION == "runner-config-v4"
     assert RUNNER_SCHEMA_VERSION_V55 == "runner-config-v55"
     assert RUNNER_SCHEMA_VERSION_V56 in SUPPORTED_RUNNER_SCHEMA_VERSIONS

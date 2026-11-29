@@ -739,6 +739,18 @@ domain config and selects feature and replay versions. The envelope is valid on
 any accepted base; shortcuts execute only on the audited bases documented in
 the feature page.
 
+`runner-config-v67` is the **wire-only** envelope for the
+[hierarchical scheduler](hierarchical-scheduler.md). It carries exactly
+`schema_version`, `base_config`, `event_driven_cognition`, and
+`hierarchical_scheduler`, with optional `cognitive_lod` and `routine_policy`
+siblings. `event_driven_cognition` is mandatory; `hierarchical_scheduler` has
+exact integer `routine_interval_ticks`, `reflection_interval_ticks`, and
+`analytics_interval_ticks` satisfying
+`1 <= routine < reflection < analytics <= 65536`, plus
+`schema_version: "hierarchical-scheduler.v1"`. Additive Alembic `0018` stores
+the optional receipt on `tick_commits`; legacy selectors remain accepted. A
+scheduler-envelope config never becomes a domain base.
+
 ## Optional scientific models (V4-30)
 
 Scientific models deepen the owned `science` flag and require

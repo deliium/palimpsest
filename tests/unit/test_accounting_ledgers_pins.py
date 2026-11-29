@@ -32,7 +32,7 @@ def test_accounting_modules_do_not_encode_a_runner_schema_bump() -> None:
     offenders = [
         str(path.relative_to(ROOT))
         for path in SRC.rglob("*accounting_ledgers*.py")
-        if "runner-config-v58" in path.read_text(encoding="utf-8")
+        if "runner-config-v68" in path.read_text(encoding="utf-8")
     ]
     assert offenders == []
 
@@ -108,8 +108,8 @@ def test_final_v4_23_pins() -> None:
     assert len(V4_OWNED_CAPABILITY_FLAGS) == 12
     assert "organizations" in V4_OWNED_CAPABILITY_FLAGS
     assert "markets_credit" in V4_OWNED_CAPABILITY_FLAGS
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert not list((ROOT / "alembic" / "versions").glob("0018*"))
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert not list((ROOT / "alembic" / "versions").glob("0019*"))
     assert max(ACCEPTED_EVENT_SCHEMA_VERSIONS) == 29
     assert "v25" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert "runner-config-v60" in SUPPORTED_RUNNER_SCHEMA_VERSIONS

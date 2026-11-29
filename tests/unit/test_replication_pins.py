@@ -39,7 +39,7 @@ def test_catalog_appends_six_without_widening_truth() -> None:
 
 def test_no_new_schema_migration_flag_or_wire_version() -> None:
     root = Path(__file__).resolve().parents[2]
-    assert sorted((root / "alembic" / "versions").glob("0018_*.py")) == []
+    assert sorted((root / "alembic" / "versions").glob("0019_*.py")) == []
     assert SCIENTIFIC_REPLICATION_ROUTE_COUNT == 8
     assert REPLICATION_SNAPSHOT_VERSION == "scientific-replication-snapshot-v1"
     assert not hasattr(ReplicationLedger, "truth")
@@ -49,4 +49,4 @@ def test_no_new_schema_migration_flag_or_wire_version() -> None:
         for path in (root / "src").rglob("*.py")
         if "replication" in path.name
     )
-    assert "runner-config-v58" not in sources
+    assert "runner-config-v68" not in sources

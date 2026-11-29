@@ -79,8 +79,8 @@ def test_pins_are_unchanged() -> None:
     assert "v27" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert len(COMMAND_RULE_MATRIX) == 45
     assert len(SEMANTIC_EVENT_TYPES) == 73
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert list((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert list((ROOT / "alembic" / "versions").glob("0019_*.py")) == []
 
 
 def test_v4_contexts_and_flags_are_unchanged() -> None:

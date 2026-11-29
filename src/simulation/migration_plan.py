@@ -2,7 +2,7 @@
 
 A stage is a prerequisite record, not an approved migration. Each migrating
 stage names the evidence that must be proven first, the flags it depends on,
-its owner package, and its authority impact. Alembic head stays ``0017``.
+its owner package, and its authority impact. Alembic head is ``0018``.
 """
 
 from __future__ import annotations

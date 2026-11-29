@@ -125,12 +125,12 @@ def test_closed_pins_remain_unchanged() -> None:
     from simulation.versioning import EVENT_SCHEMA_REPLAY_V22
     from world._rules import COMMAND_RULE_MATRIX
 
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert next_revision() == "0018"
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert next_revision() == "0019"
     assert EVENT_SCHEMA_REPLAY_V22 == 22
     assert len(COMMAND_RULE_MATRIX) == 45
     assert OBSERVER_PROTOCOL_VERSION == "observer-protocol-v1"
-    assert sorted((_SRC.parent / "alembic" / "versions").glob("0018_*.py")) == []
+    assert sorted((_SRC.parent / "alembic" / "versions").glob("0019_*.py")) == []
 
 
 def test_exactly_six_conflict_routes_and_no_v2() -> None:

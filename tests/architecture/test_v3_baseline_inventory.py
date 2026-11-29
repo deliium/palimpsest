@@ -64,7 +64,7 @@ V3_BASELINE: Final[dict[str, object]] = {
     "metric_family_count": 275,
     "observer_semantic_type_count": 73,
     "observer_protocol": "observer-protocol-v1",
-    "alembic_head": "0017",
+    "alembic_head": "0018",
     "v2_benchmark_scenarios": 16,
     "v3_benchmark_scenarios": 30,
 }

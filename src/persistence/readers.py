@@ -14,6 +14,10 @@ from typing import Any
 
 from persistence.errors import PersistenceCorruptionError
 from persistence.orm import SimulationRunOrm, TickCommitOrm, WorldEventOrm
+from simulation.hierarchical_scheduler import (
+    decode_scheduler_tick_decision,
+    scheduler_tick_decision_document,
+)
 from simulation.inspection import EventKeysetCursor
 from simulation.journal import decode_persistence, encode_persistence, hash_snapshot
 from simulation.models import RunId
@@ -42,6 +46,7 @@ __all__ = [
 
 _TYPE_WORLD_EVENT = "world_event"
 _TYPE_TICK_COMMIT = "tick_commit"
+_TYPE_TICK_COMMIT_SCHEDULER = "tick_commit_scheduler_v1"
 _TYPE_RUN_MANIFEST = "run_manifest"
 
 
@@ -183,7 +188,12 @@ def tick_commit_from_orm(row: TickCommitOrm) -> TickCommit:
         "snapshot_id": row.snapshot_id,
         "tick": nonneg_int_from_numeric(row.tick, field="tick"),
     }
-    decoded = _decode_envelope(_TYPE_TICK_COMMIT, data, TickCommit)
+    type_tag = _TYPE_TICK_COMMIT
+    if row.scheduler_decision is not None:
+        decision = decode_scheduler_tick_decision(bytes(row.scheduler_decision))
+        data["scheduler_decision"] = scheduler_tick_decision_document(decision)
+        type_tag = _TYPE_TICK_COMMIT_SCHEDULER
+    decoded = _decode_envelope(type_tag, data, TickCommit)
     if type(decoded) is not TickCommit:
         raise PersistenceCorruptionError(
             "invalid_commit", operation="tick_commit_from_orm"

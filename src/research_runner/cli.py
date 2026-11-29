@@ -1956,7 +1956,7 @@ def build_parser() -> argparse.ArgumentParser:
     export_p.add_argument("--event-segment-rows", type=int, default=512)
     export_p.add_argument("--event-segment-bytes", type=int, default=524288)
     export_p.add_argument("--commit-segment-rows", type=int, default=1000)
-    export_p.add_argument("--commit-segment-bytes", type=int, default=524288)
+    export_p.add_argument("--commit-segment-bytes", type=int, default=2097152)
     export_p.add_argument("--snapshot-segment-rows", type=int, default=32)
     export_p.add_argument("--snapshot-segment-bytes", type=int, default=8388608)
     export_p.add_argument("--index-segment-rows", type=int, default=1024)

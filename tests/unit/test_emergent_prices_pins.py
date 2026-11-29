@@ -27,7 +27,7 @@ def test_price_modules_do_not_encode_a_runner_schema_bump() -> None:
         str(path.relative_to(ROOT))
         for path in SRC.rglob("*.py")
         if "emergent_prices" in path.name
-        and "runner-config-v58" in path.read_text(encoding="utf-8")
+        and "runner-config-v68" in path.read_text(encoding="utf-8")
     ]
     assert offenders == []
 
@@ -73,7 +73,7 @@ def test_final_v4_21_pins() -> None:
     assert len(V4_CONTEXTS) == 17
     assert len(V4_CAPABILITY_FLAGS) == 12
     assert len(V4_OWNED_CAPABILITY_FLAGS) == 12
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert max(ACCEPTED_EVENT_SCHEMA_VERSIONS) == 29
     assert "v25" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert OBSERVER_PROTOCOL_VERSION == "observer-protocol-v1"

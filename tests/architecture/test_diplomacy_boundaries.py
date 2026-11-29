@@ -286,8 +286,8 @@ def test_no_new_wire_surfaces() -> None:
     assert EVENT_SCHEMA_REPLAY_V22 == 22
     assert len(COMMAND_RULE_MATRIX) == 45
     assert len(SEMANTIC_EVENT_TYPES) == 73
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert not list((_SRC.parent / "alembic" / "versions").glob("0018_*.py"))
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert not list((_SRC.parent / "alembic" / "versions").glob("0019_*.py"))
     from simulation.persistence import ACCEPTED_PERSISTENCE_CODEC_VERSIONS
 
     codecs = ACCEPTED_PERSISTENCE_CODEC_VERSIONS

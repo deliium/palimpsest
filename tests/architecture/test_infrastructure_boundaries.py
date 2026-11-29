@@ -84,8 +84,8 @@ def test_wire_pins_for_infrastructure_landing() -> None:
     assert "v25" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert len(COMMAND_RULE_MATRIX) == 45
     assert len(SEMANTIC_EVENT_TYPES) == 73
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert not list((ROOT / "alembic" / "versions").glob("0018_*.py"))
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert not list((ROOT / "alembic" / "versions").glob("0019_*.py"))
 
 
 def test_forbid_list_locked_on_world_contract() -> None:

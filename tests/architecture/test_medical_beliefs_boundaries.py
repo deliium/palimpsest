@@ -62,7 +62,7 @@ def test_cognition_never_imports_objective_or_detached_authority() -> None:
 def test_no_objective_version_or_schema_change() -> None:
     assert RUNNER_SCHEMA_VERSION == RUNNER_SCHEMA_VERSION_V4
     assert RESULT_SCHEMA_VERSION == "runner-result-v2"
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
 
 
 def _field_names(path: Path) -> set[str]:

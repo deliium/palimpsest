@@ -261,5 +261,5 @@ def test_snapshot_store_and_catalog_pins() -> None:
         MetricFamilyId.REPRESENTATION_SCOPE_ALIGNMENT,
     ]
     assert EVENT_SCHEMA_REPLAY_V22 == 22
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert not list((_SRC.parent / "alembic" / "versions").glob("0018_*.py"))
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert not list((_SRC.parent / "alembic" / "versions").glob("0019_*.py"))

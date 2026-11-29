@@ -126,7 +126,7 @@ from world.events import (
 _LOG: Final[logging.Logger] = logging.getLogger("simulation.compatibility")
 
 # Mirrored literals — owning packages must keep these equal (tested).
-ALEMBIC_HEAD_REVISION: Final[str] = "0017"
+ALEMBIC_HEAD_REVISION: Final[str] = "0018"
 EXPERIMENT_DEFINITION_SCHEMA_VERSION: Final[str] = "experiment-definition-v1"
 METRIC_DOCUMENT_SCHEMA_VERSION: Final[str] = "1"
 METRIC_CATALOG_VERSION: Final[str] = "metric-catalog-v1"
@@ -744,12 +744,13 @@ _MATRIX: dict[str, CompatibilityEntry] = {
         accepted_restore=_versions(ALEMBIC_HEAD_REVISION),
         bump_trigger=(
             "New indexed SQL columns required for inspection; "
-            "V3 scaffolding: head stays 0017 (no 0018); V3 capability flags "
-            "live only in runner JSON config_payload, not Alembic columns"
+            "head 0018 adds the nullable bounded scheduler decision receipt "
+            "to tick_commits; V3 capability flags live only in runner JSON "
+            "config_payload, not Alembic columns"
         ),
         owner_package="alembic/versions",
         v1_fixture_impact=(
-            "Head pin 0017; research forks (0015) store lineage outside "
+            "Head pin 0018; research forks (0015) store lineage outside "
             "AUTHORITATIVE_TABLES; no V3 flag columns"
         ),
     ),

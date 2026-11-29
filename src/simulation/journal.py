@@ -22,6 +22,13 @@ if TYPE_CHECKING:
 from agents.models import AgentId
 from simulation.bootstrap import AgentRegistration
 from simulation.clock import Tick
+from simulation.hierarchical_scheduler import (
+    SchedulerSerializationError,
+    SchedulerTickDecision,
+    scheduler_tick_decision_document,
+    scheduler_tick_decision_from_document,
+    scheduler_tick_decision_sha256,
+)
 from simulation.models import RunId, SimulationRunConfig, StochasticIdentity
 from simulation.persistence import (
     ACCEPTED_EVENT_SCHEMA_VERSIONS,
@@ -98,6 +105,7 @@ _LOGGER: Final[logging.Logger] = logging.getLogger("simulation.journal")
 _TYPE_RUN_MANIFEST: Final[str] = "run_manifest"
 _TYPE_WORLD_SNAPSHOT: Final[str] = "world_snapshot"
 _TYPE_TICK_COMMIT: Final[str] = "tick_commit"
+_TYPE_TICK_COMMIT_SCHEDULER: Final[str] = "tick_commit_scheduler_v1"
 _TYPE_WORLD_EVENT: Final[str] = "world_event"
 
 # Body ids whose assigned_lifespan_ticks were synthesized as a provisional
@@ -109,6 +117,7 @@ _TYPE_TAGS: Final[frozenset[str]] = frozenset(
         _TYPE_RUN_MANIFEST,
         _TYPE_WORLD_SNAPSHOT,
         _TYPE_TICK_COMMIT,
+        _TYPE_TICK_COMMIT_SCHEDULER,
         _TYPE_WORLD_EVENT,
     }
 )
@@ -214,7 +223,12 @@ def decode_persistence(payload: bytes, expected_type: type | str) -> object:
     type_tag = document["type"]
     if not isinstance(type_tag, str) or type_tag not in _TYPE_TAGS:
         raise PersistenceSerializationError("invalid_type", "$.type")
-    if type_tag != expected_tag:
+    allowed_tags = (
+        {_TYPE_TICK_COMMIT, _TYPE_TICK_COMMIT_SCHEDULER}
+        if expected_tag == _TYPE_TICK_COMMIT
+        else {expected_tag}
+    )
+    if type_tag not in allowed_tags:
         raise PersistenceSerializationError("type_mismatch", "$.type")
     data_obj = document["data"]
     if not isinstance(data_obj, dict):
@@ -260,6 +274,7 @@ def compute_commit_hash(
     resulting_revision: WorldRevision,
     event_hashes: Sequence[PayloadHash],
     payload_hash: PayloadHash,
+    scheduler_decision: SchedulerTickDecision | None = None,
 ) -> CommitHash:
     """Derive the chained per-run commit digest from cursor and event hashes."""
     tick_payload_hash = payload_hash
@@ -301,6 +316,18 @@ def compute_commit_hash(
         "run_id": run_id.value,
         "tick": tick.value,
     }
+    if scheduler_decision is not None:
+        if type(scheduler_decision) is not SchedulerTickDecision:
+            raise PersistenceSerializationError(
+                "invalid_type", "$.scheduler_decision"
+            )
+        if scheduler_decision.tick != tick.value:
+            raise PersistenceSerializationError(
+                "tick_mismatch", "$.scheduler_decision.tick"
+            )
+        document["scheduler_decision_sha256"] = (
+            scheduler_tick_decision_sha256(scheduler_decision)
+        )
     digest = hashlib.sha256(_canonical_dumps(document)).hexdigest()
     return CommitHash(digest)
 
@@ -372,6 +399,7 @@ class StreamedTickCommitVerifier:
             resulting_revision=self._commit.resulting_revision,
             event_hashes=tuple(self._event_hashes),
             payload_hash=payload,
+            scheduler_decision=self._commit.scheduler_decision,
         )
         if computed != self._commit.commit_hash:
             raise PersistenceSerializationError("commit_hash_mismatch", "$.commit_hash")
@@ -540,7 +568,13 @@ def _encode_top(value: object, *, path: str) -> tuple[str, dict[str, Any]]:
             value, include_integrity_hash=True
         )
     if type(value) is TickCommit:
-        return _TYPE_TICK_COMMIT, _encode_tick_commit(value)
+        data = _encode_tick_commit(value)
+        if value.scheduler_decision is not None:
+            data["scheduler_decision"] = scheduler_tick_decision_document(
+                value.scheduler_decision
+            )
+            return _TYPE_TICK_COMMIT_SCHEDULER, data
+        return _TYPE_TICK_COMMIT, data
     if type(value) is WorldEvent:
         return _TYPE_WORLD_EVENT, _encode_world_event(value, path=path)
     raise PersistenceSerializationError("unsupported_type", path)
@@ -552,7 +586,9 @@ def _decode_top(tag: str, data: dict[str, Any], *, path: str) -> object:
     if tag == _TYPE_WORLD_SNAPSHOT:
         return _decode_world_snapshot(data, path=path)
     if tag == _TYPE_TICK_COMMIT:
-        return _decode_tick_commit(data, path=path)
+        return _decode_tick_commit(data, path=path, scheduler_tag=False)
+    if tag == _TYPE_TICK_COMMIT_SCHEDULER:
+        return _decode_tick_commit(data, path=path, scheduler_tag=True)
     if tag == _TYPE_WORLD_EVENT:
         return _decode_world_event(data, path=path)
     raise PersistenceSerializationError("invalid_type", "$.type")
@@ -2848,24 +2884,25 @@ def _encode_tick_commit(value: TickCommit) -> dict[str, Any]:
     }
 
 
-def _decode_tick_commit(data: dict[str, Any], *, path: str) -> TickCommit:
-    _require_keys(
-        data,
-        {
-            "run_id",
-            "tick",
-            "resulting_tick",
-            "base_revision",
-            "resulting_revision",
-            "predecessor_commit_hash",
-            "commit_hash",
-            "idempotency_key",
-            "event_count",
-            "payload_hash",
-            "snapshot_id",
-        },
-        path=path,
-    )
+def _decode_tick_commit(
+    data: dict[str, Any], *, path: str, scheduler_tag: bool
+) -> TickCommit:
+    required = {
+        "run_id",
+        "tick",
+        "resulting_tick",
+        "base_revision",
+        "resulting_revision",
+        "predecessor_commit_hash",
+        "commit_hash",
+        "idempotency_key",
+        "event_count",
+        "payload_hash",
+        "snapshot_id",
+    }
+    if scheduler_tag:
+        required.add("scheduler_decision")
+    _require_keys(data, required, path=path)
     try:
         predecessor_raw = data["predecessor_commit_hash"]
         if predecessor_raw is None:
@@ -2883,6 +2920,11 @@ def _decode_tick_commit(data: dict[str, Any], *, path: str) -> TickCommit:
             snapshot_id = SnapshotId(snapshot_raw)
         else:
             raise PersistenceSerializationError("invalid_string", f"{path}.snapshot_id")
+        scheduler_decision = (
+            scheduler_tick_decision_from_document(data["scheduler_decision"])
+            if scheduler_tag
+            else None
+        )
         return TickCommit(
             run_id=RunId(_str_field(data, "run_id", path=path)),
             tick=Tick(_nonneg_int_field(data, "tick", path=path)),
@@ -2899,9 +2941,14 @@ def _decode_tick_commit(data: dict[str, Any], *, path: str) -> TickCommit:
             event_count=_nonneg_int_field(data, "event_count", path=path),
             payload_hash=PayloadHash(_str_field(data, "payload_hash", path=path)),
             snapshot_id=snapshot_id,
+            scheduler_decision=scheduler_decision,
         )
     except PersistenceSerializationError:
         raise
+    except SchedulerSerializationError as exc:
+        raise PersistenceSerializationError(
+            "invalid_scheduler_decision", f"{path}.scheduler_decision"
+        ) from exc
     except (TypeError, ValueError) as exc:
         raise PersistenceSerializationError("malformed_id", path) from exc
 

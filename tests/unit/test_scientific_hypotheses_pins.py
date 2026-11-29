@@ -74,7 +74,7 @@ def test_catalog_and_wire_pins() -> None:
     assert len(SEMANTIC_EVENT_TYPES) == 73
     assert EVENT_SCHEMA_REPLAY_V27 == 27
     assert TRAVEL_NETWORK_WRITE_PAIR_CODEC == "v25"
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert OBSERVER_PROTOCOL_VERSION == "observer-protocol-v1"
 
 
@@ -83,7 +83,7 @@ def test_science_adds_no_write_pair_or_migration() -> None:
     deepening = {item.context_id for item in V4_DEEPENING_WRITE_PAIRS}
     assert V4ContextId.SCIENCE not in reserved
     assert V4ContextId.SCIENCE in deepening
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []
 
 
 def test_no_v57_or_v2_route_exists() -> None:
@@ -92,7 +92,7 @@ def test_no_v57_or_v2_route_exists() -> None:
     assert "runner-config-v60" in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     for path in (ROOT / "src").rglob("*.py"):
         text = path.read_text(encoding="utf-8")
-        assert "runner-config-v64" not in text, path
+        assert "runner-config-v68" not in text, path
         assert '"/v2' not in text, path
 
 

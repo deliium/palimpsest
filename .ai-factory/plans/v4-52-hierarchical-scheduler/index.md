@@ -97,13 +97,13 @@ Authority: the original request defines scope; root rules and `.ai-factory/ARCHI
 
 ### Phase 3: Durable decision replay and archives
 
-- [ ] Task 4: Commit scheduler decisions atomically ([details](phase-03-replay.md#task-4-commit-scheduler-decisions-atomically)) (depends on 1–3)
-- [ ] Task 5: Read exact decisions through replay and forks ([details](phase-03-replay.md#task-5-read-exact-decisions-through-replay-and-forks)) (depends on 4)
+- [x] Task 4: Commit scheduler decisions atomically ([details](phase-03-replay.md#task-4-commit-scheduler-decisions-atomically)) (depends on 1–3)
+- [x] Task 5: Read exact decisions through replay and forks ([details](phase-03-replay.md#task-5-read-exact-decisions-through-replay-and-forks)) (depends on 4)
 
 ### Phase 4: Detached analytics and qualification
 
-- [ ] Task 6: Run coarse analytics outside simulation ([details](phase-04-analytics-and-verification.md#task-6-run-coarse-analytics-outside-simulation)) (depends on 3)
-- [ ] Task 7: Qualify and document the scheduler ([details](phase-04-analytics-and-verification.md#task-7-qualify-and-document-the-scheduler)) (depends on 5, 6)
+- [x] Task 6: Run coarse analytics outside simulation ([details](phase-04-analytics-and-verification.md#task-6-run-coarse-analytics-outside-simulation)) (depends on 3)
+- [x] Task 7: Qualify and document the scheduler ([details](phase-04-analytics-and-verification.md#task-7-qualify-and-document-the-scheduler)) (depends on 5, 6)
 
 ## Commit Plan
 

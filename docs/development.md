@@ -177,6 +177,30 @@ external-LLM reproduction needs deterministic fakes or validated recordings;
 source revision plus a clean assertion/digest and the registered execution
 recipe are archive inputs. See [Generational runner](generational-runner.md).
 
+## Hierarchical scheduler verification
+
+Focused live, contract, replay, analytics, and architecture gates (no
+PostgreSQL):
+
+```bash
+uv run --frozen --python 3.12.14 pytest \
+  tests/unit/test_hierarchical_scheduler_*.py \
+  tests/architecture/test_hierarchical_scheduler_boundaries.py -q
+uv run --frozen --python 3.12.14 lint-imports
+```
+
+Durable decision persistence and the `0017` → `0018` migration require a
+validated disposable `palimpsest_test` database:
+
+```bash
+PALIMPSEST_TEST_DATABASE_URL=... uv run --frozen --python 3.12.14 pytest \
+  -m integration tests/integration/test_hierarchical_scheduler_journal.py \
+  tests/integration/test_tick_journal.py tests/integration/test_migrations.py -q
+```
+
+A skipped database lane is unexecuted, not a durability pass. See
+[Hierarchical scheduler](hierarchical-scheduler.md).
+
 ## Generational observer verification
 
 Focused Python gates for the demographic/lineage projections:

@@ -51,10 +51,10 @@ def test_metric_family_count_includes_durable_and_repository() -> None:
     )
 
 
-def test_alembic_head_stays_0017() -> None:
+def test_alembic_head_stays_0018() -> None:
     versions = _ROOT / "alembic" / "versions"
     assert (versions / "0017_memory_embedding_hnsw.py").is_file()
-    assert not any(versions.glob("*0018*"))
+    assert not any(versions.glob("*0019*"))
 
 
 def test_authoritative_tables_remain_append_only_surface() -> None:

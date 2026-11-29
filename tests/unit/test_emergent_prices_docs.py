@@ -81,5 +81,5 @@ def test_no_stale_current_state_catalog_count() -> None:
 def test_no_schema_or_v2_route_drift() -> None:
     text = _read("docs/emergent-prices.md")
     assert "runner-config-" + "v57" not in text
-    assert "0018" not in text
+    assert "0019" not in text
     assert "/v2" not in text

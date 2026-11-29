@@ -68,7 +68,7 @@ def test_pins_are_unchanged() -> None:
     assert METRIC_FAMILY_COUNT == 275
     assert len(SEMANTIC_EVENT_TYPES) == 73
     assert SUPPLY_CHAIN_ROUTE_COUNT == 7
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
 
 
 def test_analysis_and_snapshot_types_have_no_score_fields() -> None:

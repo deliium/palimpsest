@@ -298,4 +298,4 @@ def test_current_catalog_and_default_versions_are_pinned() -> None:
 
     validate_metric_catalog()
     assert METRIC_FAMILY_COUNT == 275
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"

@@ -46,6 +46,7 @@ from persistence.readers import (
     tick_commit_from_orm,
 )
 from simulation.clock import Tick
+from simulation.hierarchical_scheduler import encode_scheduler_tick_decision
 from simulation.journal import (
     compute_commit_hash,
     hash_snapshot,
@@ -816,6 +817,7 @@ def _build_tick_commit(request: TickAppendRequest) -> TickCommit:
         resulting_revision=resulting_revision,
         event_hashes=event_hashes,
         payload_hash=payload,
+        scheduler_decision=request.scheduler_decision,
     )
     return TickCommit(
         run_id=request.run_id,
@@ -831,6 +833,7 @@ def _build_tick_commit(request: TickAppendRequest) -> TickCommit:
         snapshot_id=(
             None if request.snapshot is None else request.snapshot.snapshot_id
         ),
+        scheduler_decision=request.scheduler_decision,
     )
 
 
@@ -847,6 +850,7 @@ def _commits_equivalent(existing: TickCommit, candidate: TickCommit) -> bool:
         and existing.event_count == candidate.event_count
         and existing.payload_hash == candidate.payload_hash
         and existing.snapshot_id == candidate.snapshot_id
+        and existing.scheduler_decision == candidate.scheduler_decision
     )
 
 
@@ -867,6 +871,11 @@ def _tick_commit_orm(commit: TickCommit) -> TickCommitOrm:
         event_count=commit.event_count,
         payload_hash=commit.payload_hash.value,
         snapshot_id=None if commit.snapshot_id is None else commit.snapshot_id.value,
+        scheduler_decision=(
+            None
+            if commit.scheduler_decision is None
+            else encode_scheduler_tick_decision(commit.scheduler_decision)
+        ),
     )
 
 

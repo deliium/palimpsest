@@ -139,7 +139,7 @@ def test_eight_get_only_organization_routes() -> None:
 
 def test_alembic_head_has_no_v4_05_migration() -> None:
     versions = sorted(
-        path.name for path in (ROOT / "alembic" / "versions").glob("0018_*.py")
+        path.name for path in (ROOT / "alembic" / "versions").glob("0019_*.py")
     )
     assert versions == []
 
@@ -219,8 +219,8 @@ def test_v4_reservations_observer_and_migration_are_unchanged() -> None:
     assert "v22" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert "v23" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert max(ACCEPTED_EVENT_SCHEMA_VERSIONS) == 29
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert next_revision() == "0018"
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert next_revision() == "0019"
 
 
 def test_prepare_parallel_is_still_disabled() -> None:

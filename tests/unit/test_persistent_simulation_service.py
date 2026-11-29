@@ -83,6 +83,7 @@ def _commit_for(request: TickAppendRequest) -> TickCommit:
         resulting_revision=resulting_revision,
         event_hashes=event_hashes,
         payload_hash=payload,
+        scheduler_decision=request.scheduler_decision,
     )
     return TickCommit(
         run_id=request.run_id,
@@ -96,6 +97,7 @@ def _commit_for(request: TickAppendRequest) -> TickCommit:
         event_count=len(request.events),
         payload_hash=payload,
         snapshot_id=None if request.snapshot is None else request.snapshot.snapshot_id,
+        scheduler_decision=request.scheduler_decision,
     )
 
 

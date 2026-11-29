@@ -151,4 +151,4 @@ def test_baseline_pins_unchanged_for_ideology_like_systems() -> None:
     assert 26 in ACCEPTED_EVENT_SCHEMA_VERSIONS
     assert "v24" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert BENCHMARK_SCENARIO_COUNT == 16
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []

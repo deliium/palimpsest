@@ -84,7 +84,7 @@ def test_v3_38_preserves_current_contract_pins() -> None:
     assert METRIC_FAMILY_COUNT == 275
     assert len(SEMANTIC_EVENT_TYPES) == 73
     assert len(set(SEMANTIC_TYPE_BY_KIND.values())) == 73
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert RUNNER_SCHEMA_VERSION_V4 == "runner-config-v4"
     assert RUNNER_SCHEMA_VERSION_V55 == "runner-config-v55"
 

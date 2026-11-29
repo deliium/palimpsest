@@ -1,4 +1,4 @@
-"""Ordered V4 migration intent: no revision applied, head pinned at 0017."""
+"""Ordered V4 migration intent: head pinned at 0018."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _mutated(index: int, **changes: Any) -> tuple[MigrationStage, ...]:
 
 def test_sequence_validates_and_starts_at_the_next_revision() -> None:
     validate_migration_sequence()
-    assert next_revision() == "0018"
+    assert next_revision() == "0019"
     assert len(V4_MIGRATION_SEQUENCE) == 6
     assert V4_MIGRATION_SEQUENCE[0].requires_migration is False
     assert all(stage.requires_migration for stage in V4_MIGRATION_SEQUENCE[1:])
@@ -42,14 +42,14 @@ def test_sequence_validates_and_starts_at_the_next_revision() -> None:
 
 def test_no_future_migration_file_exists() -> None:
     assert future_migration_files(ROOT / "alembic" / "versions") == ()
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
 
 
 def test_unapplied_stages_are_the_migrating_tail() -> None:
     stages = unapplied_stages()
     assert [stage.order for stage in stages] == [2, 3, 4, 5, 6]
     assert all(stage.requires_migration for stage in stages)
-    assert unapplied_stages("0018") == ()
+    assert unapplied_stages("0019") == ()
 
 
 def test_only_known_flags_and_no_resilience_flag() -> None:
@@ -82,17 +82,17 @@ def test_unknown_flag_and_post_migration_false_are_rejected() -> None:
 
 def test_head_mismatch_is_rejected() -> None:
     with pytest.raises(ValueError, match="v4_migration_head_mismatch"):
-        validate_migration_sequence("0018")
+        validate_migration_sequence("0019")
 
 
 def test_future_migration_files_detects_only_later_revisions(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "0017_memory_embedding_hnsw.py").write_text("revision = '0017'\n")
-    (tmp_path / "0018_example.py").write_text("revision = '0018'\n")
+    (tmp_path / "0019_example.py").write_text("revision = '0019'\n")
     (tmp_path / "not_a_revision.py").write_text("x = 1\n")
     assert [path.name for path in future_migration_files(tmp_path)] == [
-        "0018_example.py"
+        "0019_example.py"
     ]
 
 

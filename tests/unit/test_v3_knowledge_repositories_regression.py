@@ -63,10 +63,10 @@ def test_metric_family_count_is_62() -> None:
     )
 
 
-def test_alembic_head_stays_0017() -> None:
+def test_alembic_head_stays_0018() -> None:
     versions = _ROOT / "alembic" / "versions"
     assert (versions / "0017_memory_embedding_hnsw.py").is_file()
-    assert not any(versions.glob("*0018*"))
+    assert not any(versions.glob("*0019*"))
 
 
 def test_experiment_ao_off_gate_and_schema_pin() -> None:

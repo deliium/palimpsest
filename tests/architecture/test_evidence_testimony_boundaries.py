@@ -306,7 +306,7 @@ def test_compatibility_pins_are_exact() -> None:
     assert "v21" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert "v22" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
     assert "v23" in ACCEPTED_PERSISTENCE_CODEC_VERSIONS
-    assert ALEMBIC_HEAD_REVISION == "0017"
+    assert ALEMBIC_HEAD_REVISION == "0018"
     assert len(COMMAND_RULE_MATRIX) == 45
     assert len(SEMANTIC_EVENT_TYPES) == 73
     assert len(V4_CONTEXTS) == 17
@@ -328,7 +328,7 @@ def test_compatibility_pins_are_exact() -> None:
         }
     )
     assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
-    assert not list((ROOT / "alembic" / "versions").glob("0018_*.py"))
+    assert not list((ROOT / "alembic" / "versions").glob("0019_*.py"))
 
 
 def test_evidence_analysis_mints_no_foreign_candidate_id() -> None:

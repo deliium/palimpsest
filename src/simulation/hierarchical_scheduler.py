@@ -49,6 +49,8 @@ __all__ = [
     "encode_scheduler_tick_decision",
     "observation_slot_due",
     "routine_wake_reason",
+    "scheduler_tick_decision_document",
+    "scheduler_tick_decision_from_document",
     "scheduler_tick_decision_sha256",
     "validate_scheduler_tick_decision",
     "validate_scheduler_tick_decision_for_config",
@@ -496,7 +498,15 @@ def _require_keys(data: Mapping[str, object], required: set[str], *, path: str) 
         raise SchedulerSerializationError("invalid_fields", path)
 
 
-def _decision_document(decision: SchedulerTickDecision) -> dict[str, object]:
+def scheduler_tick_decision_document(
+    decision: SchedulerTickDecision,
+) -> dict[str, object]:
+    """Structured canonical document used by the journal tag."""
+
+    if type(decision) is not SchedulerTickDecision:
+        raise TypeError(
+            "scheduler_tick_decision_document requires SchedulerTickDecision"
+        )
     return {
         "schema_version": decision.schema_version,
         "tick": decision.tick,
@@ -514,12 +524,26 @@ def _decision_document(decision: SchedulerTickDecision) -> dict[str, object]:
     }
 
 
+def scheduler_tick_decision_from_document(
+    data: object,
+) -> SchedulerTickDecision:
+    """Decode a structured canonical document back into a verified decision."""
+
+    if not isinstance(data, Mapping):
+        raise SchedulerSerializationError("invalid_object", "$")
+    try:
+        payload = _canonical_dumps(dict(data))
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise SchedulerSerializationError("invalid_json", "$") from exc
+    return decode_scheduler_tick_decision(payload)
+
+
 def encode_scheduler_tick_decision(decision: SchedulerTickDecision) -> bytes:
     """Encode one decision as strict canonical UTF-8 JSON bytes."""
 
     if type(decision) is not SchedulerTickDecision:
         raise TypeError("encode_scheduler_tick_decision requires SchedulerTickDecision")
-    payload = _canonical_dumps(_decision_document(decision))
+    payload = _canonical_dumps(scheduler_tick_decision_document(decision))
     if len(payload) > MAX_SCHEDULER_DECISION_BYTES:
         raise SchedulerSerializationError("decision_too_large", "$")
     return payload

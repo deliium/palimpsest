@@ -74,7 +74,7 @@ def test_no_new_write_pair_is_claimed() -> None:
 def test_no_runner_schema_or_migration_is_added() -> None:
     assert "runner-config-v60" in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert "runner-config-v65" not in SUPPORTED_RUNNER_SCHEMA_VERSIONS
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []
 
 
 def test_analysis_modules_never_import_owner_cognition_or_private_rules() -> None:

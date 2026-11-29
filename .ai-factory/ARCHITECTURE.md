@@ -174,17 +174,17 @@ are presentation only; neither client advances the simulation.
 
 ## Versioned Extension Contract
 
-### Current baseline through V4-49
+### Current baseline through V4-52
 
 | Surface | Current contract |
 | --- | --- |
 | Default runner write | `runner-config-v4`; newer writes selected by enabled features |
-| Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags; `runner-config-v64` is an accepted wire-only outer envelope for opt-in cognitive LOD; `runner-config-v65` adds event-driven scheduling; `runner-config-v66` adds routine policies |
+| Latest feature runner | `runner-config-v63` for disasters (ecology family plus mandatory `disasters`); `runner-config-v62` remains commons governance; `runner-config-v61` remains overexploitation; `runner-config-v60` remains ecological resources; `runner-config-v59` remains medical beliefs; accepted `runner-config-v56` carries V4 capability flags; `runner-config-v64` is an accepted wire-only outer envelope for opt-in cognitive LOD; `runner-config-v65` adds event-driven scheduling; `runner-config-v66` adds routine policies; `runner-config-v67` adds the hierarchical scheduler with mandatory wake policy and optional LOD/routine siblings |
 | Closed commands / observer semantic types | 45 / 73 |
 | Metric families | 275 (unchanged by V4-36–V4-44; programmatic commons/resilience/collapse/institution-network/organization-politics reports and organization-lineage snapshots only) |
 | Latest replay / codec pair | Disaster-active runs use reserved event 26 / codec `v24`; active ecology / overexploitation keep event 29 / codec `v27` / projector `v2`; disease-active runs use reserved event 24 / codec `v22`; measurement instruments still select `EVENT_SCHEMA_REPLAY_V28` / `v26`; travel-network runs use replay-v27 / `v25`; infrastructure-only runs keep replay-v23 / `v21`; prior maxima remain accepted |
 | Subjective pending codec | `finalization-command-v7` adds `commons-governance-state-v1` to the v6 medical/science/measurement state; `finalization-command-v6` remains medical beliefs; default is `finalization-command-v1`; this is not a world replay codec |
-| Alembic head | `0017` |
+| Alembic head | `0018` (nullable bounded scheduler decision receipt on `tick_commits`) |
 | Stable API / observer protocol | `/v1` / `observer-protocol-v1` |
 
 These are a dated baseline, not grounds to rewrite legacy runs. The executable
@@ -1747,3 +1747,24 @@ only in complete process-local runtime and fork checkpoints; cold objective
 history fails closed rather than inventing subjective scheduling. No command,
 event, replay/codec pair, result schema, observer semantic, metric family,
 API version, or migration is added.
+
+### V4-52 hierarchical-scheduler seam
+
+`simulation.hierarchical_scheduler` owns the immutable
+`hierarchical-scheduler.v1` cadence document, closed scheduler reasons and
+dispatch classes, and the canonical `scheduler-tick-decision-v1` receipt.
+`SimulationRunner` computes absolute routine/reflection/analytics slots and
+stages one receipt before the existing single commit path; `WorldEngine` keeps
+physical authority and commits every tick, including idle ticks.
+`runner-config-v67` is a wire-only envelope around an accepted domain base with
+mandatory `event_driven_cognition` and `hierarchical_scheduler`, plus optional
+`cognitive_lod` and `routine_policy`. Reflection is a calendar opportunity
+intersected with native mode, elapsed/contextual checks, and LOD; off-slot
+events cannot run it. Durable commits bind the canonical receipt in the same
+journal transaction under tag `tick_commit_scheduler_v1` and Alembic `0018`.
+`ReplayService.scheduler_decisions` verifies a half-open range against pinned
+journal anchors without rerunning cognition or analytics. Detached coarse work
+lives only in `experiments.hierarchical_scheduler_capture` and
+`analysis.hierarchical_scheduler`; it never feeds decisions, stop selectors,
+checkpoints, or authority. No command, event, result/pending codec, observer
+semantic, metric family, HTTP surface, or catalog entry is added.

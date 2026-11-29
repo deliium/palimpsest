@@ -184,18 +184,19 @@ def test_v3_scaffolding_matrix_rows() -> None:
     assert research.write_version == RESEARCH_UI_MOUNT == "/research/"
 
     alembic = compatibility_entry("alembic_head")
-    assert alembic.write_version == "0017"
-    assert "no 0018" in alembic.bump_trigger
-    assert "0017" in alembic.v1_fixture_impact
+    assert alembic.write_version == "0018"
+    assert "scheduler decision receipt" in alembic.bump_trigger
+    assert "0018" in alembic.v1_fixture_impact
 
 
-def test_alembic_head_pin_and_0017_exists() -> None:
+def test_alembic_head_pin_and_0018_exists() -> None:
     entry = compatibility_entry("alembic_head")
-    assert entry.write_version == ALEMBIC_HEAD_REVISION == "0017"
+    assert entry.write_version == ALEMBIC_HEAD_REVISION == "0018"
     versions = ROOT / "alembic" / "versions"
     assert (versions / "0016_long_run_event_indexes.py").is_file()
     assert (versions / "0017_memory_embedding_hnsw.py").is_file()
-    assert sorted(versions.glob("0018_*.py")) == []
+    assert (versions / "0018_scheduler_tick_decision.py").is_file()
+    assert sorted(versions.glob("0019_*.py")) == []
 
 
 def test_cross_package_mirrors_stay_in_sync() -> None:

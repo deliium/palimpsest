@@ -73,5 +73,5 @@ def test_no_v2_route_is_added() -> None:
         assert pattern.search(path.read_text(encoding="utf-8")) is None, path
 
 
-def test_no_0018_migration_exists() -> None:
-    assert not list((ROOT / "alembic" / "versions").glob("0018*"))
+def test_no_0019_migration_exists() -> None:
+    assert not list((ROOT / "alembic" / "versions").glob("0019*"))

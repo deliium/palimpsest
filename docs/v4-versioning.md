@@ -10,19 +10,19 @@ number below is an executable pin in `simulation.compatibility`,
 | Surface | Current value | Owner |
 | --- | --- | --- |
 | Default runner write | `runner-config-v4` | `simulation.runner_models` |
-| Latest feature runner | `runner-config-v55` | `simulation.runner_models` |
-| Accepted runner range | `runner-config-v1` … `runner-config-v56` | `simulation.runner_serialization` |
+| Latest feature runner | `runner-config-v67` | `simulation.runner_models` |
+| Accepted runner range | `runner-config-v1` … `runner-config-v67` | `simulation.runner_serialization` |
 | Accepted scaffolding runner | `runner-config-v56` (never emitted) | `simulation.runner_models` |
 | Default result write | `runner-result-v2` | `simulation.runner_models` |
 | Generational result | `runner-result-v3` | `simulation.runner_models` |
 | Event schema | `EVENT_SCHEMA_REPLAY_V22` (22) | `world.events` |
 | Persistence codec | `v20` | `simulation.persistence` |
-| Alembic head | `0017` | `alembic/versions` |
-| Commands | 43 | `world._rules` |
+| Alembic head | `0018` | `alembic/versions` |
+| Commands | 45 | `world._rules` |
 | Observer protocol | `observer-protocol-v1` | `observer.version` |
 | Observer layout | `observer-layout-v1` | `observer.version` |
 | Observer semantic types | 73 | `observer.version` |
-| Metric catalog | 136 families | `analysis.specifications` |
+| Metric catalog | 275 families | `analysis.specifications` |
 | HTTP API | `/v1` | `api` |
 
 ## Rules
@@ -111,7 +111,7 @@ be served only after a plan lands its frames, mirror pins, and client support.
 - Removing an accepted version is a compatibility break and needs an explicit,
   scoped architectural decision.
 
-Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0017`.
+Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0018`.
 
 
 V4-27 owns `science` on `runner-config-v56` and adds no `runner-config-v57`. It appends six scientific-hypothesis families (244 -> 250) and uses existing events only.

@@ -196,9 +196,9 @@ def test_observer_pins_and_facade_identity() -> None:
 
 
 def test_migration_head_stays_at_0017() -> None:
-    assert ALEMBIC_HEAD_REVISION == "0017"
-    assert sorted((ROOT / "alembic" / "versions").glob("0018_*.py")) == []
-    assert next_revision() == "0018"
+    assert ALEMBIC_HEAD_REVISION == "0018"
+    assert sorted((ROOT / "alembic" / "versions").glob("0019_*.py")) == []
+    assert next_revision() == "0019"
     validate_migration_sequence()
 
 
