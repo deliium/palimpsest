@@ -1273,6 +1273,7 @@ class CognitiveLoopInput:
     snapshot: SubjectiveSnapshot | None = None
     fidelity_directive: CognitiveFidelityDirective | None = None
     routine_directive: RoutineDirective | None = None
+    reflection_allowed: bool = True
 
     def __post_init__(self) -> None:
         if type(self.agent_id) is not AgentId:
@@ -1308,6 +1309,8 @@ class CognitiveLoopInput:
                 )
             if self.routine_directive.state.owner_id != self.agent_id:
                 raise ValueError("RoutineDirective.state.owner_id must match agent_id")
+        if type(self.reflection_allowed) is not bool:
+            raise TypeError("CognitiveLoopInput.reflection_allowed must be bool")
 
     def __repr__(self) -> str:
         snap_rev = None if self.snapshot is None else self.snapshot.revision

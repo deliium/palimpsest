@@ -111,6 +111,7 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V64,
     RUNNER_SCHEMA_VERSION_V65,
     RUNNER_SCHEMA_VERSION_V66,
+    RUNNER_SCHEMA_VERSION_V67,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
 )
@@ -599,8 +600,11 @@ _MATRIX: dict[str, CompatibilityEntry] = {
             "event_driven_cognition and optional cognitive_lod; "
             f"{RUNNER_SCHEMA_VERSION_V66} wraps the same domain base with "
             "mandatory routine_policy and independently optional "
-            "cognitive_lod and event_driven_cognition. None of the wrappers "
-            "is a domain base)."
+            "cognitive_lod and event_driven_cognition; "
+            f"{RUNNER_SCHEMA_VERSION_V67} wraps the same domain base with "
+            "mandatory event_driven_cognition and hierarchical_scheduler plus "
+            "independently optional cognitive_lod and routine_policy. None of "
+            "the wrappers is a domain base)."
         ),
         owner_package="simulation.runner_models / simulation.runner_serialization",
         v1_fixture_impact=(

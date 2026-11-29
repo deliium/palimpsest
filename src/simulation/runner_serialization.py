@@ -68,6 +68,7 @@ from simulation.generational_serialization import (
     encode_population_progress,
     encode_stop_evidence,
 )
+from simulation.hierarchical_scheduler import HierarchicalSchedulerSpec
 from simulation.measurement_config import (
     MeasurementConfigError,
     decode_measurement_instruments,
@@ -171,6 +172,7 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V64,
     RUNNER_SCHEMA_VERSION_V65,
     RUNNER_SCHEMA_VERSION_V66,
+    RUNNER_SCHEMA_VERSION_V67,
     SUPPORTED_RESULT_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_SCHEMA_VERSIONS,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
@@ -326,6 +328,7 @@ __all__ = [
     "runner_config_fingerprint",
     "runner_result_fingerprint",
     "scenario_fingerprint",
+    "scheduler_schedule_fingerprint",
 ]
 
 _LOG: Final[logging.Logger] = logging.getLogger("simulation.runner_serialization")
@@ -9974,6 +9977,49 @@ def _encode_routine_policy(spec: RoutinePolicySpec) -> dict[str, str]:
     return {"policy_id": spec.policy_id}
 
 
+def _encode_hierarchical_scheduler(
+    spec: HierarchicalSchedulerSpec,
+) -> dict[str, object]:
+    return {
+        "schema_version": spec.schema_version,
+        "routine_interval_ticks": spec.routine_interval_ticks,
+        "reflection_interval_ticks": spec.reflection_interval_ticks,
+        "analytics_interval_ticks": spec.analytics_interval_ticks,
+    }
+
+
+def _decode_hierarchical_scheduler(data: object) -> HierarchicalSchedulerSpec:
+    path = "$.hierarchical_scheduler"
+    if not isinstance(data, dict):
+        raise RunnerSerializationError("invalid_object", path)
+    _require_keys(
+        data,
+        {
+            "schema_version",
+            "routine_interval_ticks",
+            "reflection_interval_ticks",
+            "analytics_interval_ticks",
+        },
+        path=path,
+    )
+    schema_version = _str_field(data, "schema_version", path=path)
+    try:
+        return HierarchicalSchedulerSpec(
+            schema_version=schema_version,
+            routine_interval_ticks=_positive_int_field(
+                data, "routine_interval_ticks", path=path
+            ),
+            reflection_interval_ticks=_positive_int_field(
+                data, "reflection_interval_ticks", path=path
+            ),
+            analytics_interval_ticks=_positive_int_field(
+                data, "analytics_interval_ticks", path=path
+            ),
+        )
+    except (TypeError, ValueError) as exc:
+        raise RunnerSerializationError("invalid_model", path) from exc
+
+
 def _decode_event_driven(data: object) -> EventDrivenCognitionSpec:
     path = "$.event_driven_cognition"
     if not isinstance(data, dict):
@@ -10009,6 +10055,7 @@ def encode_runner_config(config: SimulationRunnerConfig) -> bytes:
         config.cognitive_lod is None
         and config.event_driven_cognition is None
         and config.routine_policy is None
+        and config.hierarchical_scheduler is None
     ):
         return _canonical_dumps(base_document)
     envelope: dict[str, object] = {
@@ -10023,6 +10070,15 @@ def encode_runner_config(config: SimulationRunnerConfig) -> bytes:
         )
     if config.routine_policy is not None:
         envelope["routine_policy"] = _encode_routine_policy(config.routine_policy)
+    if config.hierarchical_scheduler is not None:
+        if config.event_driven_cognition is None:
+            raise RunnerSerializationError(
+                "hierarchical_scheduler_requires_wake_policy",
+                "$.event_driven_cognition",
+            )
+        envelope["hierarchical_scheduler"] = _encode_hierarchical_scheduler(
+            config.hierarchical_scheduler
+        )
     return _canonical_dumps(envelope)
 
 
@@ -10198,9 +10254,21 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
         RUNNER_SCHEMA_VERSION_V64,
         RUNNER_SCHEMA_VERSION_V65,
         RUNNER_SCHEMA_VERSION_V66,
+        RUNNER_SCHEMA_VERSION_V67,
     }:
         keys = {"schema_version", "base_config"}
-        if schema_version == RUNNER_SCHEMA_VERSION_V66:
+        if schema_version == RUNNER_SCHEMA_VERSION_V67:
+            keys.update(
+                {
+                    "event_driven_cognition",
+                    "hierarchical_scheduler",
+                }
+            )
+            if "cognitive_lod" in data:
+                keys.add("cognitive_lod")
+            if "routine_policy" in data:
+                keys.add("routine_policy")
+        elif schema_version == RUNNER_SCHEMA_VERSION_V66:
             keys.add("routine_policy")
             if "cognitive_lod" in data:
                 keys.add("cognitive_lod")
@@ -10225,6 +10293,7 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
             RUNNER_SCHEMA_VERSION_V64,
             RUNNER_SCHEMA_VERSION_V65,
             RUNNER_SCHEMA_VERSION_V66,
+            RUNNER_SCHEMA_VERSION_V67,
         }:
             raise RunnerSerializationError(
                 "nested_wire_envelope", "$.base_config.schema_version"
@@ -10245,7 +10314,12 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
         )
         routine = (
             _decode_routine_policy(data["routine_policy"])
-            if schema_version == RUNNER_SCHEMA_VERSION_V66
+            if "routine_policy" in data
+            else None
+        )
+        hierarchical = (
+            _decode_hierarchical_scheduler(data["hierarchical_scheduler"])
+            if "hierarchical_scheduler" in data
             else None
         )
         try:
@@ -10265,8 +10339,14 @@ def decode_runner_config(payload: bytes) -> SimulationRunnerConfig:
                 cognitive_lod=lod,
                 event_driven_cognition=scheduler,
                 routine_policy=routine,
+                hierarchical_scheduler=hierarchical,
             )
         except ValueError as exc:
+            if hierarchical is not None:
+                raise RunnerSerializationError(
+                    "invalid_hierarchical_scheduler",
+                    "$.hierarchical_scheduler",
+                ) from exc
             if routine is not None:
                 raise RunnerSerializationError(
                     "invalid_routine_policy", "$.routine_policy"
@@ -13239,6 +13319,44 @@ def cognition_fingerprint(config: SimulationRunnerConfig) -> str:
             "schema_version": RUNNER_SCHEMA_VERSION_V66,
             **_encode_routine_policy(config.routine_policy),
         }
+    if config.hierarchical_scheduler is not None:
+        document["hierarchical_scheduler"] = _encode_hierarchical_scheduler(
+            config.hierarchical_scheduler
+        )
+    return _sha256_hex(_canonical_dumps(document))
+
+
+def scheduler_schedule_fingerprint(config: SimulationRunnerConfig) -> str:
+    """Bind the canonical scheduler, wake policy, and optional treatments.
+
+    The digest deliberately excludes run identity and every objective or
+    subjective fact. The containing journal commit carries run identity.
+    """
+
+    if type(config) is not SimulationRunnerConfig:
+        raise TypeError(
+            "scheduler_schedule_fingerprint requires SimulationRunnerConfig"
+        )
+    spec = config.hierarchical_scheduler
+    if spec is None:
+        raise ValueError(
+            "scheduler fingerprint requires hierarchical_scheduler "
+            "(code=hierarchical_scheduler_missing)"
+        )
+    wake = config.event_driven_cognition
+    if wake is None:
+        raise ValueError(
+            "scheduler fingerprint requires event_driven_cognition "
+            "(code=hierarchical_scheduler_requires_wake_policy)"
+        )
+    document: dict[str, object] = {
+        "hierarchical_scheduler": _encode_hierarchical_scheduler(spec),
+        "event_driven_cognition": _encode_event_driven(wake),
+    }
+    if config.cognitive_lod is not None:
+        document["cognitive_lod"] = _encode_cognitive_lod(config.cognitive_lod)
+    if config.routine_policy is not None:
+        document["routine_policy"] = _encode_routine_policy(config.routine_policy)
     return _sha256_hex(_canonical_dumps(document))
 
 

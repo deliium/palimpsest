@@ -431,6 +431,7 @@ class RoutineDirective:
     previous_focus_id: str | None = None
     reflection_due: bool = False
     previous_result_signal: bool = False
+    shortcut_allowed: bool = True
 
     def __post_init__(self) -> None:
         if type(self.state) is not RoutineOwnerState:
@@ -443,6 +444,8 @@ class RoutineDirective:
             raise TypeError("RoutineDirective.reflection_due must be bool")
         if type(self.previous_result_signal) is not bool:
             raise TypeError("RoutineDirective.previous_result_signal must be bool")
+        if type(self.shortcut_allowed) is not bool:
+            raise TypeError("RoutineDirective.shortcut_allowed must be bool")
 
 
 def attempt_for_command(

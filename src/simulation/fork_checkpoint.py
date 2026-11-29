@@ -672,6 +672,57 @@ def _routine_checkpoint_payload(checkpoint: object) -> object:
     }
 
 
+def _event_driven_checkpoint_payload(checkpoint: object) -> object:
+    state = getattr(checkpoint, "event_driven_cognition_state", None)
+    if state is None or getattr(state, "schedule_sha256", None) is None:
+        return None
+    rows = []
+    for owner, wake in state.rows:
+        body = wake.body
+        rows.append(
+            [
+                owner.value,
+                {
+                    "last_screened_tick": wake.last_screened_tick,
+                    "last_invocation_tick": wake.last_invocation_tick,
+                    "last_scheduled_reflection_probe_tick": (
+                        wake.last_scheduled_reflection_probe_tick
+                    ),
+                    "body": (
+                        None
+                        if body is None
+                        else [
+                            body.location.value,
+                            body.health,
+                            body.stage,
+                            body.unwell,
+                        ]
+                    ),
+                    "goals": [
+                        [goal_id.value, status.value] for goal_id, status in wake.goals
+                    ],
+                    "weather": (None if wake.weather is None else wake.weather.value),
+                    "season": None if wake.season is None else wake.season.value,
+                    "temperature": (
+                        None if wake.temperature is None else wake.temperature.value
+                    ),
+                    "hazards": (
+                        None
+                        if wake.hazards is None
+                        else sorted(kind.value for kind in wake.hazards)
+                    ),
+                    "resources": sorted(kind.value for kind in wake.resources),
+                },
+            ]
+        )
+    return {
+        "boundary_tick": state.boundary_tick,
+        "schedule_sha256": state.schedule_sha256,
+        "newly_bound": [owner.value for owner in state.newly_bound],
+        "rows": rows,
+    }
+
+
 def fork_state_digest(checkpoint: RunnerForkCheckpoint) -> str:
     """Canonical scientific digest of explicit complete fork state values."""
     if type(checkpoint) is not RunnerForkCheckpoint:
@@ -868,6 +919,9 @@ def fork_state_digest(checkpoint: RunnerForkCheckpoint) -> str:
     routine_payload = _routine_checkpoint_payload(checkpoint.runner_control)
     if routine_payload is not None:
         document["routine_policy"] = routine_payload
+    scheduler_payload = _event_driven_checkpoint_payload(checkpoint.runner_control)
+    if scheduler_payload is not None:
+        document["hierarchical_scheduler"] = scheduler_payload
     encoded = json.dumps(
         document,
         ensure_ascii=False,

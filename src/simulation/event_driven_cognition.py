@@ -118,6 +118,7 @@ class EventDrivenCognitionCheckpoint:
     spec: EventDrivenCognitionSpec
     rows: tuple[tuple[AgentId, OwnerWakeState], ...]
     newly_bound: tuple[AgentId, ...]
+    schedule_sha256: str | None = None
 
 
 def plan_owner_wake(

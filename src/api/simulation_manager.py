@@ -48,6 +48,7 @@ from simulation.runner import RunnerConstructionError, RunnerConstructionErrorCo
 from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V65,
     RUNNER_SCHEMA_VERSION_V66,
+    RUNNER_SCHEMA_VERSION_V67,
     SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS,
 )
 from simulation.runner_serialization import decode_runner_config
@@ -60,7 +61,11 @@ MetricLifecycleHook = Callable[[str, str], Awaitable[None]]
 
 
 _STATEFUL_WIRE_VERSIONS = frozenset(
-    {RUNNER_SCHEMA_VERSION_V65, RUNNER_SCHEMA_VERSION_V66}
+    {
+        RUNNER_SCHEMA_VERSION_V65,
+        RUNNER_SCHEMA_VERSION_V66,
+        RUNNER_SCHEMA_VERSION_V67,
+    }
 )
 
 

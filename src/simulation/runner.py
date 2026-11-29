@@ -189,6 +189,15 @@ from simulation.generational_progress import (
     build_population_progress,
     evaluate_generational_stops,
 )
+from simulation.hierarchical_scheduler import (
+    MAX_SCHEDULER_DECISION_ROWS,
+    SchedulerDispatchClass,
+    SchedulerOwnerDecision,
+    SchedulerReason,
+    SchedulerTickDecision,
+    routine_wake_reason,
+    validate_scheduler_tick_decision,
+)
 from simulation.identifiers import derive_run_id
 from simulation.journal import hash_snapshot
 from simulation.lifecycle import (
@@ -279,6 +288,7 @@ from simulation.runner_serialization import (
     finalization_command_to_mapping,
     objective_projection_hash,
     runner_config_fingerprint,
+    scheduler_schedule_fingerprint,
 )
 from simulation.service import DurableCommitAmbiguity, PersistentSimulationService
 from simulation.subjective_state import (
@@ -2294,6 +2304,13 @@ def _validate_event_driven_checkpoint(
         return None
     if spec is None or type(sidecar) is not EventDrivenCognitionCheckpoint:
         raise ValueError(mismatch)
+    expected_schedule_sha256 = (
+        None
+        if config.hierarchical_scheduler is None
+        else scheduler_schedule_fingerprint(config)
+    )
+    if sidecar.schedule_sha256 != expected_schedule_sha256:
+        raise ValueError(mismatch)
     boundary = sidecar.boundary_tick
     roster = {item.agent_id for item in engine.ordered_registrations}
     states = {state.agent_id: state for state in checkpoint.runtime_states}
@@ -2390,6 +2407,7 @@ class _EventDrivenAttempt:
     pendings: list[PendingRuntimeFinalization]
     commands: list[FinalizationCommand]
     lod_rows: list[CognitiveLodOwnerRow]
+    scheduler_decision: SchedulerTickDecision | None = None
     wake_counts: Counter[WakeReason] = field(default_factory=Counter)
     terminal_owners: list[AgentId] = field(default_factory=list)
     idle_count: int = 0
@@ -2492,6 +2510,7 @@ class SimulationRunner:
         "_run_config",
         "_run_id",
         "_runtimes",
+        "_scheduler_schedule_sha256",
         "_started",
         "_stop_evidence",
         "_terminal_receipt",
@@ -2540,6 +2559,11 @@ class SimulationRunner:
         self._event_driven_newly_bound: tuple[AgentId, ...] = ()
         self._routine_enabled = routine_policy_eligible(config)
         self._routine_states: dict[AgentId, RoutineOwnerState] = {}
+        self._scheduler_schedule_sha256 = (
+            None
+            if config.hierarchical_scheduler is None
+            else scheduler_schedule_fingerprint(config)
+        )
         self._runtimes = tuple(runtimes)
         self._agents = tuple(agents)
         self._active_ordinals = self._build_active_ordinals()
@@ -2790,6 +2814,13 @@ class SimulationRunner:
             raise RunnerConstructionError(
                 RunnerConstructionErrorCode.DURABLE_UNSUPPORTED,
                 stage="persistence",
+            )
+        if config.persistence.durable and config.hierarchical_scheduler is not None:
+            # Durable v67 opens only after the scheduler decision is bound to
+            # the journal append in the same transaction.
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.INVALID_CONFIG,
+                stage="hierarchical_scheduler_durable_unbound",
             )
 
         resolved_criteria: tuple[object, ...] = ()
@@ -4066,13 +4097,42 @@ class SimulationRunner:
 
         if self._event_driven_attempt is not None:
             return self._event_driven_attempt.recovery_required()
+        hierarchical = self._config.hierarchical_scheduler
+        if (
+            hierarchical is not None
+            and len(self._active_ordinals) > MAX_SCHEDULER_DECISION_ROWS
+        ):
+            _LOG.error(
+                "hierarchical_scheduler_owner_limit run_id=%s live_owner_count=%s "
+                "reason_code=scheduler_decision_too_many_rows",
+                self._run_id.value,
+                len(self._active_ordinals),
+            )
+            raise RunnerConstructionError(
+                RunnerConstructionErrorCode.INVALID_CONFIG,
+                stage="hierarchical_scheduler_owner_limit",
+            )
         batch = self._engine.observe()
         tick_value = batch.tick.value
+        routine_slot = hierarchical is not None and hierarchical.routine_slot_due(
+            tick_value
+        )
+        reflection_slot = hierarchical is not None and hierarchical.reflection_slot_due(
+            tick_value
+        )
+        analytics_due = hierarchical is not None and hierarchical.analytics_due(
+            tick_value
+        )
+        scheduler_rows: list[SchedulerOwnerDecision] = []
         _LOG.debug(
-            "runner_tick_observe run_id=%s tick=%s registration_count=%s",
+            "runner_tick_observe run_id=%s tick=%s registration_count=%s "
+            "routine_slot=%s reflection_slot=%s analytics_due=%s",
             self._run_id.value,
             tick_value,
             len(self._runtimes),
+            routine_slot,
+            reflection_slot,
+            analytics_due,
         )
         self._bind_developmental_entity_learning_rates(tick_value)
 
@@ -4129,9 +4189,12 @@ class SimulationRunner:
                 routine_queued_veto = False
                 routine_relevant = False
                 routine_cues: tuple[RoutineWakeCue, ...] = ()
-                due_interval = runtime.scheduled_reflection_interval_if_due(
-                    tick_value, directive
-                )
+                if hierarchical is not None and not reflection_slot:
+                    due_interval = None
+                else:
+                    due_interval = runtime.scheduled_reflection_interval_if_due(
+                        tick_value, directive
+                    )
                 reflection_due = due_interval is not None
                 if routine_enabled and attempt is not None:
                     routine_state = attempt.routine_states.get(owner)
@@ -4186,7 +4249,43 @@ class SimulationRunner:
                     routine_cues = escalation.wake_cues
                     for reason in escalation.reasons:
                         attempt.routine_reasons[reason.value] += 1
-                if scheduler is not None and not reasons and not routine_cues:
+                reflection_admitted = True
+                shortcut_allowed = True
+                merged_reasons: tuple[SchedulerReason, ...] = ()
+                if hierarchical is not None:
+                    reason_rows = [SchedulerReason(reason.value) for reason in reasons]
+                    if routine_slot:
+                        reason_rows.append(SchedulerReason.ROUTINE_DUE)
+                    reason_rows.extend(routine_wake_reason(cue) for cue in routine_cues)
+                    merged_reasons = tuple(reason_rows)
+                    if not merged_reasons:
+                        if attempt is not None:
+                            attempt.idle_count += 1
+                        scheduler_rows.append(
+                            SchedulerOwnerDecision(
+                                owner_id=owner,
+                                reasons=(),
+                                dispatch=SchedulerDispatchClass.IDLE,
+                                reflection_allowed=False,
+                            )
+                        )
+                        continue
+                    if attempt is not None:
+                        wake_state = attempt.wake_states.get(owner)
+                        if wake_state is not None:
+                            # Every real invocation advances the combined cursor,
+                            # even when only a periodic or routine cue woke it.
+                            attempt.wake_states[owner] = replace(
+                                wake_state,
+                                last_invocation_tick=tick_value,
+                            )
+                    reflection_admitted = bool(
+                        reflection_slot and runtime.reflection_allowed(directive)
+                    )
+                    shortcut_allowed = not (
+                        bool(reasons) or bool(routine_cues) or reflection_admitted
+                    )
+                elif scheduler is not None and not reasons and not routine_cues:
                     if attempt is not None:
                         attempt.idle_count += 1
                     continue
@@ -4196,6 +4295,7 @@ class SimulationRunner:
                         routine_state,
                         reflection_due=reflection_due,
                         previous_result_signal=routine_queued_veto,
+                        shortcut_allowed=shortcut_allowed,
                     )
                     if attempt is not None:
                         attempt.routine_eligible += 1
@@ -4205,22 +4305,27 @@ class SimulationRunner:
                         token=batch.token,
                         fidelity_directive=directive,
                         routine_directive=routine_directive,
+                        reflection_allowed=reflection_admitted,
                     )
                 elif routine_directive is not None:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
                         routine_directive=routine_directive,
+                        reflection_allowed=reflection_admitted,
                     )
                 elif directive is not None:
                     prepared = await runtime.prepare_observation(
                         observation,
                         token=batch.token,
                         fidelity_directive=directive,
+                        reflection_allowed=reflection_admitted,
                     )
                 else:
                     prepared = await runtime.prepare_observation(
-                        observation, token=batch.token
+                        observation,
+                        token=batch.token,
+                        reflection_allowed=reflection_admitted,
                     )
                 if type(prepared) is not PreparedObservation:
                     _LOG.debug(
@@ -4246,6 +4351,25 @@ class SimulationRunner:
                     prepared, effective_command=effective
                 )
                 proposal = prepared.proposal
+                if hierarchical is not None:
+                    if proposal.routine_policy:
+                        scheduler_rows.append(
+                            SchedulerOwnerDecision(
+                                owner_id=owner,
+                                reasons=(SchedulerReason.ROUTINE_DUE,),
+                                dispatch=SchedulerDispatchClass.ROUTINE_SHORTCUT,
+                                reflection_allowed=False,
+                            )
+                        )
+                    else:
+                        scheduler_rows.append(
+                            SchedulerOwnerDecision(
+                                owner_id=owner,
+                                reasons=merged_reasons,
+                                dispatch=SchedulerDispatchClass.ORDINARY,
+                                reflection_allowed=reflection_admitted,
+                            )
+                        )
                 if (
                     routine_enabled
                     and attempt is not None
@@ -4285,6 +4409,35 @@ class SimulationRunner:
                 submissions.append(pending.submission)
             if stage_grounding and civilization is not None:
                 civilization.complete_staging()
+
+            if hierarchical is not None and attempt is not None:
+                schedule_sha256 = self._scheduler_schedule_sha256
+                if schedule_sha256 is None:
+                    raise RunnerConstructionError(
+                        RunnerConstructionErrorCode.INVALID_CONFIG,
+                        stage="hierarchical_scheduler_digest_missing",
+                    )
+                decision = SchedulerTickDecision(
+                    tick=tick_value,
+                    schedule_sha256=schedule_sha256,
+                    analytics_due=analytics_due,
+                    owners=tuple(scheduler_rows),
+                )
+                validate_scheduler_tick_decision(
+                    decision,
+                    hierarchical,
+                    expected_schedule_sha256=schedule_sha256,
+                )
+                attempt.scheduler_decision = decision
+                _LOG.debug(
+                    "hierarchical_scheduler_decision_staged run_id=%s tick=%s "
+                    "rows=%s idle=%s analytics_due=%s",
+                    self._run_id.value,
+                    tick_value,
+                    len(decision.owners),
+                    attempt.idle_count,
+                    analytics_due,
+                )
 
             if self._pending_finalizations is not None:
                 for command in commands:
@@ -4494,7 +4647,12 @@ class SimulationRunner:
         await self._publish_civilization_boundary_if_complete(boundary, result=result)
 
     async def _finish_tick_boundary(
-        self, tick: int, *, submission_count: int, finalized_count: int
+        self,
+        tick: int,
+        *,
+        submission_count: int,
+        finalized_count: int,
+        scheduler_decision: SchedulerTickDecision | None = None,
     ) -> RunnerAttemptReceipt:
         try:
             stop_reason = await self._evaluate_stop()
@@ -4526,6 +4684,7 @@ class SimulationRunner:
             submission_count=submission_count,
             finalized_count=finalized_count,
             stop_reason=stop_reason,
+            scheduler_decision=scheduler_decision,
         )
         self._attempt_receipts.append(receipt)
         if stop_reason is not None:
@@ -4860,6 +5019,7 @@ class SimulationRunner:
                 tick,
                 submission_count=len(attempt.commands),
                 finalized_count=attempt.owner_index,
+                scheduler_decision=attempt.scheduler_decision,
             )
         except (Exception, asyncio.CancelledError):
             # An interrupted generational stop can have published externally.
@@ -7749,6 +7909,7 @@ class SimulationRunner:
                         )
                     ),
                     self._event_driven_newly_bound,
+                    self._scheduler_schedule_sha256,
                 )
             ),
             routine_policy_state=routine_checkpoint,

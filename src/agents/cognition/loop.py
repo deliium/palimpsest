@@ -7248,7 +7248,7 @@ class CognitiveLoop:
             goal_board.foci_ids[0] if len(goal_board.foci_ids) == 1 else None
         )
         routine_selected: RoutineCandidate | None = None
-        if routine_directive is not None:
+        if routine_directive is not None and routine_directive.shortcut_allowed:
             candidate = resolve_routine_candidate(
                 routine_directive.state,
                 loop_input.observation,
@@ -8782,6 +8782,19 @@ class CognitiveLoop:
             policy = replace(policy, interval_ticks=interval, min_gap_ticks=interval)
         return policy
 
+    def reflection_allowed(
+        self, *, fidelity_directive: CognitiveFidelityDirective | None
+    ) -> bool:
+        """Whether native reflection mode and fidelity admit this owner tick."""
+
+        from agents.cognition.configuration import CognitionReflectionMode
+
+        if self._reflection_mode is CognitionReflectionMode.DISABLED:
+            return False
+        return not (
+            fidelity_directive is not None and fidelity_directive.reflection_suppressed
+        )
+
     def scheduled_reflection_interval_if_due(
         self,
         *,
@@ -8789,15 +8802,12 @@ class CognitiveLoop:
         reflection_cursor: object | None,
         fidelity_directive: CognitiveFidelityDirective | None,
     ) -> int | None:
-        from agents.cognition.configuration import CognitionReflectionMode
         from agents.cognition.reflection import (
             ReflectionCursor,
             scheduled_reflection_due,
         )
 
-        if self._reflection_mode is CognitionReflectionMode.DISABLED or (
-            fidelity_directive is not None and fidelity_directive.reflection_suppressed
-        ):
+        if not self.reflection_allowed(fidelity_directive=fidelity_directive):
             return None
         if (
             reflection_cursor is not None
@@ -8837,6 +8847,8 @@ class CognitiveLoop:
         from memory.models import MemoryTrace
         from social.relationships import DirectedRelationshipProfile
 
+        if not proposal.loop_input.reflection_allowed:
+            return None
         mode = self._reflection_mode
         if mode is CognitionReflectionMode.DISABLED:
             return None

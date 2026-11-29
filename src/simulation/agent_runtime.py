@@ -2674,6 +2674,11 @@ class AgentRuntime:
             fidelity_directive=directive,
         )
 
+    def reflection_allowed(self, directive: CognitiveFidelityDirective | None) -> bool:
+        """Whether native reflection mode and fidelity admit this owner tick."""
+
+        return self._loop.reflection_allowed(fidelity_directive=directive)
+
     async def prepare_observation(
         self,
         observation: Observation,
@@ -2681,6 +2686,7 @@ class AgentRuntime:
         token: TickToken,
         fidelity_directive: CognitiveFidelityDirective | None = None,
         routine_directive: RoutineDirective | None = None,
+        reflection_allowed: bool = True,
     ) -> PreparedObservation | AgentStepResult:
         """Deliberate only. Does not mutate subjective or internal state."""
         if type(observation) is not Observation:
@@ -2703,6 +2709,8 @@ class AgentRuntime:
             and routine_directive.state.owner_id != self._agent.agent_id
         ):
             raise ValueError("routine_directive owner mismatch")
+        if type(reflection_allowed) is not bool:
+            raise TypeError("reflection_allowed must be bool")
 
         agent_id = self._agent.agent_id
         tick = observation.tick
@@ -2926,6 +2934,7 @@ class AgentRuntime:
             snapshot=snapshot,
             fidelity_directive=fidelity_directive,
             routine_directive=routine_directive,
+            reflection_allowed=reflection_allowed,
         )
         try:
             proposal = await self._loop.prepare(

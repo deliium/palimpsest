@@ -49,6 +49,10 @@ from simulation.generational_models import (
     PopulationProgress,
     StopEvidence,
 )
+from simulation.hierarchical_scheduler import (
+    HierarchicalSchedulerSpec,
+    SchedulerTickDecision,
+)
 from simulation.lifecycle import (
     ActionResolution,
     ActionResolutionReason,
@@ -173,6 +177,7 @@ RUNNER_SCHEMA_VERSION_V63: Final[str] = "runner-config-v63"
 RUNNER_SCHEMA_VERSION_V64: Final[str] = "runner-config-v64"
 RUNNER_SCHEMA_VERSION_V65: Final[str] = "runner-config-v65"
 RUNNER_SCHEMA_VERSION_V66: Final[str] = "runner-config-v66"
+RUNNER_SCHEMA_VERSION_V67: Final[str] = "runner-config-v67"
 # Ecology/overexploitation family membership (inherited by later exact roots).
 ECOLOGY_FAMILY_RUNNER_SCHEMA_VERSIONS: Final[frozenset[str]] = frozenset(
     {
@@ -289,6 +294,7 @@ SUPPORTED_RUNNER_WIRE_SCHEMA_VERSIONS: Final[frozenset[str]] = (
             RUNNER_SCHEMA_VERSION_V64,
             RUNNER_SCHEMA_VERSION_V65,
             RUNNER_SCHEMA_VERSION_V66,
+            RUNNER_SCHEMA_VERSION_V67,
         }
     )
 )
@@ -6142,6 +6148,7 @@ class RunnerAttemptReceipt:
     submission_count: int
     finalized_count: int
     stop_reason: RunnerStopReasonCode | None = None
+    scheduler_decision: SchedulerTickDecision | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -6170,6 +6177,11 @@ class RunnerAttemptReceipt:
             and type(self.stop_reason) is not RunnerStopReasonCode
         ):
             raise TypeError("stop_reason must be RunnerStopReasonCode or None")
+        if (
+            self.scheduler_decision is not None
+            and type(self.scheduler_decision) is not SchedulerTickDecision
+        ):
+            raise TypeError("scheduler_decision must be SchedulerTickDecision or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -8115,10 +8127,13 @@ class SimulationRunnerConfig:
     cognitive_lod: CognitiveLodSpec | None = None
     event_driven_cognition: EventDrivenCognitionSpec | None = None
     routine_policy: RoutinePolicySpec | None = None
+    hierarchical_scheduler: HierarchicalSchedulerSpec | None = None
 
     @property
     def wire_schema_version(self) -> str:
         """Version used on the wire and in child run-control metadata."""
+        if self.hierarchical_scheduler is not None:
+            return RUNNER_SCHEMA_VERSION_V67
         if self.routine_policy is not None:
             return RUNNER_SCHEMA_VERSION_V66
         if self.event_driven_cognition is not None:
@@ -8468,6 +8483,7 @@ class SimulationRunnerConfig:
             RUNNER_SCHEMA_VERSION_V64,
             RUNNER_SCHEMA_VERSION_V65,
             RUNNER_SCHEMA_VERSION_V66,
+            RUNNER_SCHEMA_VERSION_V67,
         }:
             _LOGGER.error(
                 "wire_schema_version_is_not_a_domain_base schema_version=%s "
@@ -8475,8 +8491,8 @@ class SimulationRunnerConfig:
                 self.schema_version,
             )
             raise ValueError(
-                "runner-config-v64/v65/v66 are wire envelopes, not domain bases "
-                "(code=wire_schema_version_requires_envelope)"
+                "runner-config-v64/v65/v66/v67 are wire envelopes, not domain "
+                "bases (code=wire_schema_version_requires_envelope)"
             )
         if self.schema_version not in SUPPORTED_RUNNER_SCHEMA_VERSIONS:
             logging.getLogger("simulation.runner").error(
@@ -8502,6 +8518,26 @@ class SimulationRunnerConfig:
             and type(self.routine_policy) is not RoutinePolicySpec
         ):
             raise TypeError("routine_policy must be RoutinePolicySpec or None")
+        if (
+            self.hierarchical_scheduler is not None
+            and type(self.hierarchical_scheduler) is not HierarchicalSchedulerSpec
+        ):
+            raise TypeError(
+                "hierarchical_scheduler must be HierarchicalSchedulerSpec or None"
+            )
+        if (
+            self.hierarchical_scheduler is not None
+            and self.event_driven_cognition is None
+        ):
+            _LOGGER.error(
+                "hierarchical_scheduler_requires_wake_policy schema_version=%s "
+                "reason_code=hierarchical_scheduler_requires_wake_policy",
+                self.schema_version,
+            )
+            raise ValueError(
+                "hierarchical_scheduler requires event_driven_cognition "
+                "(code=hierarchical_scheduler_requires_wake_policy)"
+            )
         if self.cognitive_lod is not None:
             founder_ids = {agent.agent_id for agent in self.agents}
             max_ticks = self.stop_policy.max_ticks
