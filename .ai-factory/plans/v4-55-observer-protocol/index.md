@@ -115,7 +115,7 @@ Authority: Original Request governs scope and naming; `AGENTS.md`, `.ai-factory/
 
 ### Phase 3: Retained subjective and analytical representations
 
-- [ ] Task 5: Project the eight research families at proved boundaries ([details](phase-03-retained-evidence.md#task-5-project-the-eight-research-families-at-proved-boundaries)) (depends on 1, 3).
+- [x] Task 5: Project the eight research families at proved boundaries ([details](phase-03-retained-evidence.md#task-5-project-the-eight-research-families-at-proved-boundaries)) (depends on 1, 3).
 
 ### Phase 4: Read-only API composition and access gates
 

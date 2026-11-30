@@ -6,7 +6,7 @@ import hashlib
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Final, Protocol, runtime_checkable
 
 from simulation.diplomacy_models import (
     DIPLOMACY_CURSOR_PURPOSES,
@@ -28,6 +28,7 @@ __all__ = [
     "DiplomacyPublisherPort",
     "DiplomacyReadPort",
     "DiplomacyRelationDetail",
+    "DiplomacySnapshotReadPort",
     "DiplomacySummary",
     "DiplomacyTreatyDetail",
     "bounded_detail_rows",
@@ -238,3 +239,12 @@ class DiplomacyPublicationPort(Protocol):
     def publish(self, publication: DiplomacyPublication) -> None: ...
 
     def read_publication(self, publication_id: str) -> DiplomacyPublication | None: ...
+
+
+@runtime_checkable
+class DiplomacySnapshotReadPort(Protocol):
+    """Verified one-read snapshot surface for the V4 observer extension."""
+
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> DiplomacySnapshot: ...

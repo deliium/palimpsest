@@ -6,7 +6,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Final, Protocol, runtime_checkable
 
 from simulation.organization_models import (
     MAX_RESPONSE_BYTES,
@@ -28,6 +28,7 @@ __all__ = [
     "OrganizationPublicationPort",
     "OrganizationReadPort",
     "OrganizationReadSession",
+    "OrganizationSnapshotReadPort",
     "OrganizationSummary",
     "organization_query_fingerprint",
     "require_known_organization",
@@ -255,3 +256,12 @@ def require_known_organization(
         if candidate.organization_id == organization_id:
             return candidate
     raise OrganizationArtifactError("organization_unknown_candidate")
+
+
+@runtime_checkable
+class OrganizationSnapshotReadPort(Protocol):
+    """Verified one-read snapshot surface for the V4 observer extension."""
+
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> OrganizationSnapshot: ...

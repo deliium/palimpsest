@@ -301,3 +301,15 @@ completed-run boundary and predecessor commit. Legacy publications without an
 anchor remain available through their existing endpoints but are
 `outside_coverage/unprovable_as_of` here. Anchors and source digests never enter
 the wire.
+
+### Trusted anchor publication
+
+`experiments.observer_v4_anchor_publication` exposes programmatic completed-run
+entry points for trade networks, supply chains, and scientific models. Each one
+accepts the native `SimulationRunnerResult`, the run-control repository, a
+read-only `ReplayService`, the existing opt-in publisher, and the store root. It
+requires a `COMPLETED` run with no lease, matching terminal `ticks_committed`,
+and a pinned contiguous commit chain ending at the journal head. It then reads
+the committed event range in bounded pages, publishes through the native
+composer, and writes the anchor after the publication commit. A zero-tick
+bootstrap remains seekable but cannot supply an anchor.

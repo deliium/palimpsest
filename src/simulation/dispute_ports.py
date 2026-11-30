@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Final, Protocol, runtime_checkable
 
 from simulation.dispute_models import (
     MAX_DISPUTE_SNAPSHOT_BYTES,
@@ -23,6 +23,7 @@ from simulation.dispute_models import (
     DisputePortError,
     DisputeResolutionResponseRecord,
     DisputeRuleReferenceRecord,
+    DisputeSnapshot,
     DisputeTestimonyRecord,
     require_dispute_candidate_id,
     require_dispute_publication_id,
@@ -39,6 +40,7 @@ __all__ = [
     "DisputePublication",
     "DisputePublicationPort",
     "DisputeReadPort",
+    "DisputeSnapshotReadPort",
     "DisputeSummary",
     "dispute_cursor_matches",
     "dispute_query_fingerprint",
@@ -322,3 +324,12 @@ def require_known_dispute_candidate(value: object | None, field_name: str) -> ob
 def require_known_dispute_candidate_id(value: object) -> str:
     """Require one syntactically valid published candidate id."""
     return require_dispute_candidate_id(value)
+
+
+@runtime_checkable
+class DisputeSnapshotReadPort(Protocol):
+    """Verified one-read snapshot surface for the V4 observer extension."""
+
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> DisputeSnapshot: ...

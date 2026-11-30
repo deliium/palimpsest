@@ -27,6 +27,7 @@ __all__ = [
     "MacroSocietyPublicationPort",
     "MacroSocietyReadPort",
     "MacroSocietyReadSession",
+    "MacroSocietySnapshotReadPort",
     "macro_society_query_fingerprint",
 ]
 
@@ -199,3 +200,12 @@ def require_known_candidate(
         if candidate.macro_society_id == wanted:
             return candidate
     raise MacroSocietyArtifactError("macro_society_unknown_society")
+
+
+@runtime_checkable
+class MacroSocietySnapshotReadPort(Protocol):
+    """Verified one-read snapshot surface for the V4 observer extension."""
+
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> MacroSocietySnapshot: ...

@@ -7,7 +7,7 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Final, Protocol, runtime_checkable
 
 from simulation.delegation_representation_models import (
     DELEGATION_REPRESENTATION_PAGE_MAX_ROWS,
@@ -23,6 +23,7 @@ __all__ = [
     "DelegationRepresentationPublication",
     "DelegationRepresentationPublicationPort",
     "DelegationRepresentationReadPort",
+    "DelegationRepresentationSnapshotReadPort",
     "DelegationRepresentationSummary",
     "bounded_detail_rows",
     "delegation_representation_cursor_matches",
@@ -230,3 +231,12 @@ def require_known_mandate(
         if mandate.mandate_id == mandate_id:
             return mandate
     raise DelegationRepresentationArtifactError("delegation_representation_not_found")
+
+
+@runtime_checkable
+class DelegationRepresentationSnapshotReadPort(Protocol):
+    """Verified one-read snapshot surface for the V4 observer extension."""
+
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> DelegationRepresentationSnapshot: ...
