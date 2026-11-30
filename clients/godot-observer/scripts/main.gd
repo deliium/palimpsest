@@ -6,12 +6,19 @@ const Bookmarks := preload("res://scripts/protocol/bookmarks.gd")
 const ResearchUiLink := preload("res://scripts/protocol/research_ui_link.gd")
 const Origin := preload("res://scripts/net/origin.gd")
 const V4ObjectivePanel := preload("res://scripts/ui/v4_objective_panel.gd")
+const MultiscaleNavigation := preload("res://scripts/presentation/multiscale_navigation.gd")
 
 @onready var _world: Node2D = $WorldView
 @onready var _ui: CanvasLayer = $UILayer
 @onready var _session: Node = $Session
 
 var _v4_panel: PanelContainer
+var _navigation = MultiscaleNavigation.new()
+var _navigation_waiting := false
+var _navigation_offline := false
+var _navigation_scope: Dictionary = {}
+var _resolved_scope: Dictionary = {}
+var _settlement_rows: Array = []
 
 
 func _ready() -> void:
@@ -73,6 +80,9 @@ func _ready() -> void:
 		var entity_id := str(snapshot.get("entity_id", ""))
 		_ui.note_selection(entity_id)
 		_session.set_agent_focus(entity_id)
+		if _navigation.lens in ["agent", "location", "settlement"]:
+			_navigation.select_entity(entity_id, _world.displayed_world())
+			_refresh_multiscale(false)
 		var logical_agent := _agent_id_for_entity(entity_id)
 		if logical_agent != "":
 			_selected_agent_id = logical_agent
@@ -156,6 +166,17 @@ func _ready() -> void:
 	_ui.lineage_back_requested.connect(_on_lineage_back)
 	if _ui.has_signal("generation_seek_requested"):
 		_ui.generation_seek_requested.connect(_session.seek_tick)
+	_ui.multiscale_lens_requested.connect(_on_multiscale_lens)
+	_ui.multiscale_scope_requested.connect(_on_multiscale_scope)
+	_ui.multiscale_reframe_requested.connect(_on_multiscale_reframe)
+	_session.world_replaced.connect(_on_multiscale_world_applied)
+	_session.frame_sought.connect(_on_multiscale_frame_sought)
+	_session.playback_bundle_ready.connect(_on_multiscale_playback_bundle)
+	_session.source_cleared.connect(_on_multiscale_source_cleared)
+	_session.live_event.connect(_on_multiscale_live_event)
+	_session.v4_scope_changed.connect(_on_multiscale_scope_changed)
+	_session.run_id_applied.connect(_on_multiscale_run_changed)
+	_refresh_multiscale(false)
 	_session.run_id_applied.connect(_reload_bookmarks)
 	_session.begin()
 
@@ -230,6 +251,9 @@ func _on_location_focus(location_id: String) -> void:
 	_session.set_location_focus(location_id)
 	_ui.note_location_focus(location_id)
 	_ui.set_filters_from_focus(_session.focus_agent_id, location_id)
+	if _navigation.lens in ["agent", "location", "settlement"]:
+		_navigation.select_location(location_id, _world.displayed_world())
+		_refresh_multiscale(true)
 
 
 func _on_follow_agent(enabled: bool) -> void:
@@ -264,6 +288,8 @@ func _on_live_for_follow(event: Variant) -> void:
 
 
 func _apply_follow_camera() -> void:
+	if _navigation.lens not in ["agent", "location"]:
+		return
 	if _session.follow_mode == "agent" and _session.focus_agent_id != "":
 		_world.focus_agent(_session.focus_agent_id)
 	elif _session.follow_mode == "location" and _session.focus_location_id != "":
@@ -423,7 +449,14 @@ func _on_control(action: String) -> void:
 
 
 func _play_fixture() -> void:
-	FixturePlayer.play_into(_world, _ui.get_node("EventLog"))
+	var context: Dictionary = FixturePlayer.play_into(_world, _ui.get_node("EventLog"))
+	if not bool(context.get("ok", false)):
+		return
+	_navigation_offline = true
+	_navigation_waiting = false
+	_navigation.reset_selections()
+	_refresh_multiscale(false)
+	ObserverLog.debug("main", "multiscale_offline_fixture events=%s" % str(context.get("events", []).size()))
 
 
 func _perspective_agent_id() -> String:
@@ -1109,3 +1142,131 @@ func _on_research_focus_open() -> void:
 		view,
 		options,
 	)
+
+
+func _on_multiscale_lens(lens: String) -> void:
+	if not _navigation.set_lens(lens):
+		ObserverLog.debug("main", "multiscale_lens lens=%s code=rejected" % lens)
+		return
+	var moved := _refresh_multiscale(true)
+	ObserverLog.debug(
+		"main",
+		"multiscale_lens lens=%s code=%s" % [lens, "framed" if moved else "state_only"],
+	)
+
+
+func _on_multiscale_scope(kind: String, scope_id: String) -> void:
+	if kind not in MultiscaleNavigation.LENSES:
+		ObserverLog.debug("main", "multiscale_scope code=rejected")
+		return
+	_navigation.set_lens(kind)
+	var world: Variant = _world.displayed_world()
+	match kind:
+		"agent":
+			_navigation.select_entity(scope_id, world)
+		"location":
+			_navigation.select_location(scope_id, world)
+		"settlement":
+			_navigation.select_settlement_candidate(scope_id)
+		"region":
+			var value: Variant = null if scope_id == MultiscaleNavigation.UNASSIGNED else scope_id
+			_navigation.select_region(value, world)
+		"world":
+			_navigation.select_world()
+	var moved := _refresh_multiscale(true)
+	ObserverLog.debug(
+		"main",
+		"multiscale_scope kind=%s code=%s" % [kind, "framed" if moved else "state_only"],
+	)
+
+
+func _on_multiscale_reframe() -> void:
+	if not _world.has_method("reframe_current"):
+		return
+	var applied := bool(_world.reframe_current())
+	ObserverLog.debug("main", "multiscale_reframe code=%s" % ("applied" if applied else "unavailable"))
+
+
+func _on_multiscale_world_applied(_world_state: Variant) -> void:
+	_navigation_offline = false
+	_navigation_waiting = false
+	_refresh_multiscale(false)
+
+
+func _on_multiscale_frame_sought(_frame: Variant, _event: Variant, _forward: bool) -> void:
+	_navigation_offline = false
+	_navigation_waiting = false
+	_refresh_multiscale(false)
+
+
+func _on_multiscale_playback_bundle(_frame: Variant, _cursor: Dictionary, _states: Dictionary) -> void:
+	_navigation_offline = false
+	_navigation_waiting = false
+	_refresh_multiscale(false)
+
+
+func _on_multiscale_source_cleared() -> void:
+	_navigation_offline = false
+	_navigation_waiting = false
+	_navigation_scope.clear()
+	_settlement_rows = []
+	_navigation.reset_selections()
+	_refresh_multiscale(false)
+	ObserverLog.debug("main", "multiscale_source_cleared")
+
+
+func _on_multiscale_live_event(_event: Variant) -> void:
+	if _navigation_offline:
+		return
+	_navigation_waiting = true
+	_ui.set_multiscale_waiting(true)
+	ObserverLog.debug("main", "multiscale_cursor_pending code=awaiting_full_frame")
+
+
+func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: Variant, generation: int) -> void:
+	_navigation_scope = {
+		"run_id": run_id,
+		"tick": tick,
+		"through_sequence": through_sequence,
+		"generation": generation,
+	}
+	if _navigation_offline or _navigation_waiting:
+		return
+	if _world.displayed_world() == null:
+		return
+	_refresh_multiscale(false)
+
+
+func _on_multiscale_run_changed(_run_id: String) -> void:
+	_navigation.reset_selections()
+	_refresh_multiscale(false)
+	ObserverLog.debug("main", "multiscale_run_reset")
+
+
+func _refresh_multiscale(move_camera: bool) -> bool:
+	var world: Variant = _world.displayed_world()
+	var resolved: Dictionary = _navigation.resolve(world, _settlement_rows)
+	_resolved_scope = resolved
+	_ui.set_multiscale_available(world != null, "" if world != null else "missing_world")
+	_ui.set_multiscale_state(resolved)
+	_ui.set_multiscale_waiting(_navigation_waiting)
+	_world.set_navigation_lens(_navigation.lens)
+	if not move_camera or not _camera_scope_ready(resolved):
+		return false
+	return bool(_world.apply_scope_camera(_navigation.lens, resolved, true))
+
+
+func _camera_scope_ready(resolved: Dictionary) -> bool:
+	if not bool(resolved.get("has_scope", false)):
+		return false
+	var anchors: Dictionary = resolved.get("anchors", {})
+	match str(resolved.get("lens", "")):
+		"agent":
+			return str(anchors.get("entity_id", "")) != ""
+		"location", "settlement":
+			return str(anchors.get("location_id", "")) != ""
+		"region":
+			return str(resolved.get("scope_id", "")) != ""
+		"world":
+			return true
+	return false

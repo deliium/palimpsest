@@ -11,7 +11,10 @@ const InfrastructureOverlay := preload("res://scripts/view/infrastructure_overla
 const TradeOverlay := preload("res://scripts/view/trade_overlay.gd")
 
 var playback_speed := 1.0
+var navigation_lens := "location"
 
+var _last_scope: Dictionary = {}
+var _last_camera_target: Dictionary = {}
 var _world_state: Variant = null
 var _centers := {}
 var _reducer = ReducerScript.new()
@@ -422,6 +425,8 @@ func clear_world() -> void:
 		set_metric_overlay_enabled(kind, false)
 	_centers = {}
 	_world_state = null
+	_last_scope = {}
+	_last_camera_target = {}
 	_reducer.clear()
 	_civilization_states.clear()
 	_civilization_cursor.clear()
@@ -780,6 +785,151 @@ func zoom_in() -> void:
 
 func zoom_out() -> void:
 	_camera.zoom_step(0.9)
+
+func set_navigation_lens(value: String) -> void:
+	navigation_lens = value
+
+func displayed_world() -> Variant:
+	return _world_state
+
+func camera_target_for(lens: String, scope: Dictionary) -> Dictionary:
+	var anchors: Dictionary = scope.get("anchors", {})
+	match lens:
+		"agent":
+			var entity_id := str(anchors.get("entity_id", ""))
+			if entity_id == "":
+				return _camera_target_error("missing_entity")
+			var point: Variant = _agents.token_position(entity_id)
+			if point == null:
+				return _camera_target_error("missing_entity")
+			var agent_point: Vector2 = point
+			if not agent_point.is_finite():
+				return _camera_target_error("invalid_geometry")
+			return _camera_target(agent_point, 2.0, Rect2(agent_point, Vector2.ONE), "agent")
+		"location", "settlement":
+			var location_id := str(anchors.get("location_id", ""))
+			if location_id == "" or _world_state == null:
+				return _camera_target_error("missing_location")
+			if not _centers.has(location_id):
+				return _camera_target_error("missing_location")
+			var bounds: Rect2 = _locations.zone_rect(location_id)
+			if not _rect_finite(bounds):
+				return _camera_target_error("invalid_geometry")
+			if bounds.size.x <= 0.0 or bounds.size.y <= 0.0:
+				var anchor: Vector2 = _centers[location_id]
+				return _camera_target(anchor, 1.0, Rect2(anchor, Vector2.ONE), lens)
+			var fit := _fit_zoom(bounds)
+			if not bool(fit.get("ok", false)):
+				return fit
+			var zoom := minf(1.0, float(fit["zoom"]))
+			return _camera_target(bounds.get_center(), zoom, bounds, lens)
+		"region":
+			var region_id: Variant = anchors.get("region_id", null)
+			if _world_state == null:
+				return _camera_target_error("missing_world")
+			var member_points: Array[Vector2] = []
+			for location in _world_state.locations:
+				var key: Variant = location.region_id
+				var matches := false
+				if region_id == null:
+					matches = key == null
+				else:
+					var region_text := str(region_id)
+					if region_text == "" or region_text == "__unassigned__":
+						matches = key == null or str(key) == ""
+					else:
+						matches = key != null and str(key) == region_text
+				if not matches:
+					continue
+				var location_id := str(location.location_id)
+				if _centers.has(location_id):
+					var center: Vector2 = _centers[location_id]
+					if center.is_finite():
+						member_points.append(center)
+			if member_points.is_empty():
+				return _camera_target_error("missing_region")
+			return _camera_target_for_points(member_points, "region")
+		"world":
+			var centers: Array[Vector2] = []
+			for location_id in _centers.keys():
+				var center: Vector2 = _centers[location_id]
+				if center.is_finite():
+					centers.append(center)
+			if centers.is_empty():
+				return _camera_target_error("missing_world")
+			return _camera_target_for_points(centers, "world")
+		_:
+			return _camera_target_error("unknown_lens")
+
+func reframe_current() -> bool:
+	if _last_scope.is_empty():
+		return false
+	var target := camera_target_for(navigation_lens, _last_scope)
+	if not bool(target.get("ok", false)):
+		return false
+	return _apply_camera_target(target, true)
+
+func apply_scope_camera(lens: String, scope: Dictionary, animate: bool = true) -> bool:
+	navigation_lens = lens
+	_last_scope = scope.duplicate(true)
+	var target := camera_target_for(lens, scope)
+	if not bool(target.get("ok", false)):
+		return false
+	return _apply_camera_target(target, animate)
+
+func _apply_camera_target(target: Dictionary, animate: bool) -> bool:
+	_last_camera_target = target.duplicate(true)
+	var center: Vector2 = target.get("center", Vector2.ZERO)
+	var zoom := float(target.get("zoom", 1.0))
+	ObserverLog.debug(
+		"camera",
+		"scope_target lens=%s zoom=%s animate=%s" % [navigation_lens, zoom, animate],
+	)
+	return _camera.transition_to(center, zoom, animate)
+
+func _camera_target(center: Vector2, zoom: float, bounds: Rect2, lens: String) -> Dictionary:
+	return {
+		"ok": true,
+		"lens": lens,
+		"center": center,
+		"zoom": clampf(zoom, 0.05, 2.5),
+		"bounds": bounds,
+		"reason_code": "",
+	}
+
+func _camera_target_for_points(points: Array[Vector2], lens: String) -> Dictionary:
+	var bounds := Rect2(points[0], Vector2.ZERO)
+	for index in range(1, points.size()):
+		bounds = bounds.expand(points[index])
+	var fit := _fit_zoom(bounds)
+	if not bool(fit.get("ok", false)):
+		return fit
+	var zoom := minf(1.0, float(fit["zoom"])) if points.size() > 1 else 1.0
+	return _camera_target(bounds.get_center(), zoom, bounds, lens)
+
+func _fit_zoom(bounds: Rect2) -> Dictionary:
+	var viewport := get_viewport_rect().size
+	if viewport.x <= 0.0 or viewport.y <= 0.0:
+		return _camera_target_error("zero_viewport")
+	var extent := Vector2(maxf(viewport.x - 96.0, 1.0), maxf(viewport.y - 96.0, 1.0))
+	var size := Vector2(maxf(bounds.size.x, 1.0), maxf(bounds.size.y, 1.0))
+	var zoom := minf(extent.x / size.x, extent.y / size.y)
+	if not is_finite(zoom):
+		return _camera_target_error("invalid_geometry")
+	return {"ok": true, "zoom": clampf(zoom, 0.05, 2.5), "reason_code": ""}
+
+func _camera_target_error(reason_code: String) -> Dictionary:
+	return {
+		"ok": false,
+		"lens": "",
+		"center": Vector2.ZERO,
+		"zoom": 1.0,
+		"bounds": Rect2(),
+		"reason_code": reason_code,
+	}
+
+func _rect_finite(rect: Rect2) -> bool:
+	return rect.position.is_finite() and rect.size.is_finite()
 
 func reset_view() -> void:
 	var selected: Variant = _agents.selected_position()

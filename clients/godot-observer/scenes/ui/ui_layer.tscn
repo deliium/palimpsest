@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/ui_layer.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://scenes/ui/status_bar.tscn" id="2_status"]
@@ -16,6 +16,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/civilization_panel.tscn" id="14_civilization"]
 [ext_resource type="PackedScene" path="res://scenes/ui/civilization_timeline.tscn" id="15_civ_timeline"]
 [ext_resource type="PackedScene" path="res://scenes/ui/research_focus_panel.tscn" id="16_research_focus"]
+[ext_resource type="PackedScene" path="res://scenes/ui/multiscale_panel.tscn" id="17_multiscale"]
 
 [node name="UILayer" type="CanvasLayer"]
 script = ExtResource("1_ui")
@@ -153,6 +154,12 @@ offset_left = 16.0
 offset_top = 216.0
 offset_right = 520.0
 offset_bottom = 248.0
+
+[node name="MultiscalePanel" parent="." instance=ExtResource("17_multiscale")]
+offset_left = 16.0
+offset_top = 288.0
+offset_right = 560.0
+offset_bottom = 452.0
 
 [node name="NarrativeSelector" parent="." instance=ExtResource("8_narrative")]
 offset_left = 16.0

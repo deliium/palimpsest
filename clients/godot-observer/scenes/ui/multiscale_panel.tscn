@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/multiscale_panel.gd" id="1_multiscale"]
+
+[node name="MultiscalePanel" type="PanelContainer"]
+script = ExtResource("1_multiscale")

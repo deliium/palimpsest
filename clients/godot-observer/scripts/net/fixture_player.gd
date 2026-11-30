@@ -91,7 +91,7 @@ static func playback_result(speed: float, event_log: Node = null, path: String =
 	}
 
 
-static func play_into(world_view: Node, event_log: Node, path: String = PATH) -> void:
+static func play_into(world_view: Node, event_log: Node, path: String = PATH) -> Dictionary:
 	var document := load_document(path)
 	var pack := str(document.get("pack", "reference_session"))
 	var events: Array = _resolve_events(document)
@@ -102,11 +102,12 @@ static func play_into(world_view: Node, event_log: Node, path: String = PATH) ->
 	var frame = _resolve_frame(document)
 	if frame == null or not frame.ok:
 		ObserverLog.error("fixture", "playback_finished last_tick=0 last_sequence=0")
-		return
+		return {"ok": false, "world": null, "cursor": {"tick": 0, "sequence": null}, "events": []}
 	world_view.show_world(frame.value.world)
-	var last_tick := 0
-	var last_sequence := 0
+	var last_tick := int(frame.value.world.tick)
+	var last_sequence: Variant = null
 	var type_counts := {}
+	var local_rows: Array = []
 	for raw in events:
 		var parsed = Protocol.parse_event(raw)
 		if parsed == null or not parsed.ok:
@@ -117,12 +118,24 @@ static func play_into(world_view: Node, event_log: Node, path: String = PATH) ->
 		world_view.play_event(parsed.value)
 		last_tick = int(parsed.value.tick)
 		last_sequence = int(parsed.value.sequence)
+		if local_rows.size() < 200:
+			local_rows.append({
+				"type": type_name,
+				"tick": last_tick,
+				"sequence": last_sequence,
+			})
 	ObserverLog.debug("fixture", "event_counts pack=%s counts=%s" % [pack, str(type_counts)])
 	ObserverLog.info(
 		"fixture",
 		"playback_finished last_tick=%s last_sequence=%s" % [last_tick, last_sequence],
 	)
+	return {
+		"ok": true,
+		"world": frame.value.world,
+		"cursor": {"tick": last_tick, "sequence": last_sequence},
+		"events": local_rows,
+	}
 
 
-static func play_v2_into(world_view: Node, event_log: Node) -> void:
-	play_into(world_view, event_log, V2_PATH)
+static func play_v2_into(world_view: Node, event_log: Node) -> Dictionary:
+	return play_into(world_view, event_log, V2_PATH)

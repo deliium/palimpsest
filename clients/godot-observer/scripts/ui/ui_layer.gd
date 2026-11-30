@@ -60,6 +60,9 @@ signal civilization_recorded_mode_changed(enabled: bool)
 signal research_focus_open_requested
 signal research_focus_back_requested
 signal research_focus_share_requested
+signal multiscale_lens_requested(lens: String)
+signal multiscale_scope_requested(kind: String, scope_id: String)
+signal multiscale_reframe_requested
 
 var _live_tick := 0
 var _selected_id := ""
@@ -79,6 +82,17 @@ func _ready() -> void:
 		focus_panel.open_research_requested.connect(func() -> void: research_focus_open_requested.emit())
 		focus_panel.back_requested.connect(func() -> void: research_focus_back_requested.emit())
 		focus_panel.share_requested.connect(func() -> void: research_focus_share_requested.emit())
+	var multiscale = get_node_or_null("MultiscalePanel")
+	if multiscale != null:
+		multiscale.lens_requested.connect(func(lens: String) -> void:
+			multiscale_lens_requested.emit(lens)
+		)
+		multiscale.scope_requested.connect(func(kind: String, scope_id: String) -> void:
+			multiscale_scope_requested.emit(kind, scope_id)
+		)
+		multiscale.reframe_requested.connect(func() -> void:
+			multiscale_reframe_requested.emit()
+		)
 	$PerspectiveControl.labels_cleared.connect(func() -> void:
 		labels_cleared.emit()
 	)
@@ -643,3 +657,28 @@ func research_focus_state() -> Dictionary:
 	if panel != null and panel.has_method("focus_state"):
 		return panel.focus_state()
 	return {}
+
+
+func set_multiscale_state(resolved: Dictionary) -> void:
+	var panel = get_node_or_null("MultiscalePanel")
+	if panel != null:
+		panel.set_state(resolved)
+
+
+func set_multiscale_available(available: bool, reason_code: String = "") -> void:
+	var panel = get_node_or_null("MultiscalePanel")
+	if panel != null:
+		panel.set_available(available, reason_code)
+
+
+func set_multiscale_waiting(waiting: bool) -> void:
+	var panel = get_node_or_null("MultiscalePanel")
+	if panel != null:
+		panel.set_waiting_for_frame(waiting)
+
+
+func multiscale_lens() -> String:
+	var panel = get_node_or_null("MultiscalePanel")
+	if panel != null and panel.has_method("current_lens"):
+		return str(panel.current_lens())
+	return ""
