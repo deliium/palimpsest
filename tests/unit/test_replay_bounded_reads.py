@@ -680,6 +680,11 @@ class _SyntheticJournal:
 
 
 class _SyntheticBoundedJournal(_SyntheticJournal):
+    def __init__(self, commits: Sequence[TickCommit], events: Sequence[Any]) -> None:
+        super().__init__(commits, events)
+        self.event_page_calls = 0
+        self.commit_page_calls = 0
+
     async def get_latest_tick_commit(
         self, run_id: RunId, *, through_tick: Tick | None = None
     ) -> Any:
@@ -700,6 +705,7 @@ class _SyntheticBoundedJournal(_SyntheticJournal):
         limit: int,
     ) -> tuple[TickCommit, ...]:
         del run_id
+        self.commit_page_calls += 1
         return tuple(
             commit
             for commit in self.commits
@@ -719,6 +725,7 @@ class _SyntheticBoundedJournal(_SyntheticJournal):
         event_type: str | None = None,
     ) -> tuple[Any, ...]:
         del actor_id, event_type
+        self.event_page_calls += 1
         selected = tuple(
             event
             for event in self.events
@@ -820,3 +827,88 @@ async def test_bounded_replay_rejects_reordered_events() -> None:
 
 
 __all__: tuple[str, ...] = ()
+
+
+@pytest.mark.asyncio
+async def test_bounded_replay_merges_event_pages_across_commit_pages() -> None:
+    """Bounded verification reads one event stream per commit page, not per tick."""
+    from simulation.persistence import ReplayRequest, ReplayStatus
+    from simulation.replay import ReplayService
+    from tests.unit.test_observer_replay import (
+        FakeRuns,
+        FakeSnapshots,
+        _manifest,
+        _snapshot,
+    )
+
+    commits, events = _eventless_journal()
+    journal = _SyntheticBoundedJournal(commits, events)
+    service = ReplayService(
+        FakeRuns(_manifest()),
+        cast(Any, journal),
+        FakeSnapshots(_snapshot()),
+    )
+    outcome = await service.replay(
+        ReplayRequest(run_id=RunId("run-observer"), target_tick=Tick(3))
+    )
+    assert outcome.result.status is ReplayStatus.OK
+    # One event page per bounded commit page; eventless ticks within a page
+    # trigger no extra event queries.
+    assert journal.event_page_calls == 2
+    assert journal.commit_page_calls >= 1
+
+
+class _OverreachingJournal(_SyntheticBoundedJournal):
+    async def list_events_keyset(
+        self,
+        run_id: RunId,
+        *,
+        after_tick: int,
+        after_sequence: int,
+        to_tick: Tick | None,
+        limit: int,
+        actor_id: str | None = None,
+        event_type: str | None = None,
+    ) -> tuple[Any, ...]:
+        del to_tick, actor_id, event_type
+        return tuple(
+            event
+            for event in self.events
+            if event.run_id == run_id.value
+            and (event.tick, event.sequence) > (after_tick, after_sequence)
+        )[:limit]
+
+
+@pytest.mark.asyncio
+async def test_bounded_replay_rejects_events_outside_verified_coverage() -> None:
+    from simulation.persistence import ReplayRequest, ReplayStatus
+    from simulation.replay import ReplayService
+    from tests.unit.test_observer_replay import (
+        FakeRuns,
+        FakeSnapshots,
+        _manifest,
+        _snapshot,
+    )
+
+    commits, events = _eventless_journal()
+    corrupted = _eventless_extra_event(events[-1])
+    service = ReplayService(
+        FakeRuns(_manifest()),
+        cast(Any, _OverreachingJournal(commits, (*events, corrupted))),
+        FakeSnapshots(_snapshot()),
+    )
+    outcome = await service.replay(
+        ReplayRequest(run_id=RunId("run-observer"), target_tick=Tick(3))
+    )
+    assert outcome.result.status is ReplayStatus.STREAM_DISCONTINUITY
+
+
+def _eventless_extra_event(template: Any) -> Any:
+    from dataclasses import replace
+
+    return replace(
+        template,
+        event_id=type(template.event_id)("evt-extra"),
+        tick=5,
+        sequence=0,
+    )

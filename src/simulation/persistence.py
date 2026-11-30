@@ -215,6 +215,7 @@ __all__ = [
     "BoundedTickJournalRepository",
     "BranchLineageRepository",
     "CommitHash",
+    "DurableCommitAmbiguity",
     "DurableHead",
     "ExperimentId",
     "ExperimentMetadata",
@@ -256,6 +257,16 @@ __all__ = [
     "resolve_durable_head",
     "schema_projector_compatible",
 ]
+
+
+class DurableCommitAmbiguity(RuntimeError):
+    """Commit outcome is unknown; the durable writer must fence and reload.
+
+    Raised when an append was dispatched but the driver did not positively
+    report a server-side rejection. A rolled-back local transaction cannot
+    prove the database did not commit, so callers fence instead of advancing
+    or blindly retrying.
+    """
 
 
 def require_commit_hash(name: str, value: object) -> str:

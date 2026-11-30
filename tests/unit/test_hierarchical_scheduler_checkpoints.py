@@ -8,12 +8,12 @@ import pytest
 
 from api.errors import ApiError
 from api.simulation_manager import _validate_event_driven_wire
+from llm.routing import CognitiveModelTask, ModelRoutingSpec
 from simulation.branch_service import rematerialize_snapshot
 from simulation.engine import WorldEngine
 from simulation.event_driven_cognition import EventDrivenCognitionSpec
 from simulation.fork_checkpoint import RunnerForkCheckpoint, fork_state_digest
 from simulation.hierarchical_scheduler import encode_scheduler_tick_decision
-from llm.routing import CognitiveModelTask, ModelRoutingSpec
 from simulation.memory_finalization import InMemoryPendingFinalizationRepository
 from simulation.models import RunId
 from simulation.persistence import SnapshotId

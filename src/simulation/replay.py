@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
@@ -1532,6 +1532,105 @@ class ReplayService:
         expected_tick = from_tick
         predecessor = expected_predecessor
         revision = expected_revision
+        if not (
+            hasattr(self._journal, "list_tick_commits_keyset")
+            and hasattr(self._journal, "list_events_keyset")
+        ):
+            async for batch in self._iter_verified_batches_per_tick(
+                run_id,
+                from_tick=from_tick,
+                through_tick=through_tick,
+                expected_predecessor=expected_predecessor,
+                expected_revision=expected_revision,
+                counts=counts,
+                last_commits=last_commits,
+            ):
+                yield batch
+            return
+
+        commit_pages = self._iter_commit_pages(
+            run_id,
+            from_tick=from_tick,
+            through_tick=through_tick,
+            counts=counts,
+        )
+        async for commit_page in commit_pages:
+            page_from = commit_page[0].tick
+            page_through = commit_page[-1].tick
+            event_iter = self._iter_event_range(
+                run_id, from_tick=page_from, through_tick=page_through
+            )
+            current = await anext(event_iter, None)
+            try:
+                for commit in commit_page:
+                    if commit.run_id != run_id:
+                        raise PersistenceSerializationError(
+                            "run_id_mismatch", "$.run_id"
+                        )
+                    if commit.tick != expected_tick:
+                        raise PersistenceSerializationError(
+                            "commit_chain_gap", "$.tick"
+                        )
+                    if commit.predecessor_commit_hash != predecessor:
+                        raise PersistenceSerializationError(
+                            "predecessor_mismatch", "$.predecessor_commit_hash"
+                        )
+                    if commit.base_revision != revision:
+                        raise PersistenceSerializationError(
+                            "revision_mismatch", "$.revision"
+                        )
+                    verifier = StreamedTickCommitVerifier(commit)
+                    events: list[WorldEvent] = []
+                    while (
+                        current is not None
+                        and current.tick <= commit.tick.value
+                    ):
+                        if current.tick != commit.tick.value:
+                            raise PersistenceSerializationError(
+                                "event_tick_mismatch", "$.events"
+                            )
+                        verifier.feed(current)
+                        events.append(current)
+                        current = await anext(event_iter, None)
+                    verifier.finish()
+                    batch = VerifiedReplayBatch(
+                        run_id=run_id,
+                        tick=commit.tick,
+                        commit=commit,
+                        events=tuple(events),
+                        tick_complete=True,
+                    )
+                    counts["events"] += len(batch.events)
+                    counts["commits"] += 1
+                    last_commits[:] = [commit]
+                    predecessor = commit.commit_hash
+                    revision = commit.resulting_revision
+                    expected_tick = Tick(expected_tick.value + 1)
+                    yield batch
+                if current is not None:
+                    raise PersistenceSerializationError(
+                        "event_outside_coverage", "$.events"
+                    )
+            finally:
+                await event_iter.aclose()
+        if expected_tick != Tick(through_tick.value + 1):
+            raise PersistenceSerializationError("commit_chain_gap", "$.tick")
+
+    async def _iter_verified_batches_per_tick(
+        self,
+        run_id: RunId,
+        *,
+        from_tick: Tick,
+        through_tick: Tick,
+        expected_predecessor: CommitHash | None,
+        expected_revision: object,
+        counts: dict[str, int],
+        last_commits: list[TickCommit],
+    ) -> AsyncIterator[VerifiedReplayBatch]:
+        """Legacy adapter path: one event page stream per tick."""
+        expected_tick = from_tick
+        predecessor = expected_predecessor
+        revision = expected_revision
         async for commit in self._iter_commit_range(
             run_id,
             from_tick=from_tick,
@@ -1571,6 +1670,73 @@ class ReplayService:
             yield batch
         if expected_tick != Tick(through_tick.value + 1):
             raise PersistenceSerializationError("commit_chain_gap", "$.tick")
+
+    async def _iter_commit_pages(
+        self,
+        run_id: RunId,
+        *,
+        from_tick: Tick,
+        through_tick: Tick,
+        counts: dict[str, int],
+        page_limit: int = _DEFAULT_PAGE_SIZE,
+    ) -> AsyncIterator[tuple[TickCommit, ...]]:
+        """Yield bounded ascending commit pages, including the first commit."""
+        first = await self._journal.get_tick_commit(run_id, from_tick)
+        if first is not None and first.tick.value <= through_tick.value:
+            yield (first,)
+            cursor = first.tick
+        else:
+            cursor = from_tick
+        while cursor.value < through_tick.value:
+            counts["commit_pages"] += 1
+            page = await self._journal.list_tick_commits_keyset(  # type: ignore[attr-defined]
+                run_id,
+                after_tick=cursor,
+                through_tick=through_tick,
+                limit=min(page_limit, _MAX_PAGE_SIZE),
+            )
+            if not page:
+                return
+            yield tuple(page)
+            cursor = page[-1].tick
+
+    async def _iter_event_range(
+        self, run_id: RunId, *, from_tick: Tick, through_tick: Tick
+    ) -> AsyncGenerator[WorldEvent, None]:
+        """Stream the ordered events inside one inclusive commit-page range."""
+        keyset = getattr(self._journal, "list_events_keyset", None)
+        if keyset is None:
+            raise PersistenceSerializationError(
+                "keyset_unavailable", "$.events"
+            )
+        limit = min(_DEFAULT_PAGE_SIZE, _MAX_PAGE_SIZE)
+        after_tick = from_tick.value
+        after_sequence = -1
+        while True:
+            page = await keyset(
+                run_id,
+                after_tick=after_tick,
+                after_sequence=after_sequence,
+                to_tick=through_tick,
+                limit=limit,
+            )
+            if not page:
+                return
+            for event in page:
+                if not from_tick.value <= event.tick <= through_tick.value:
+                    raise PersistenceSerializationError(
+                        "event_outside_coverage", "$.events"
+                    )
+                yield event
+            last = page[-1]
+            if last.tick == after_tick and last.sequence == after_sequence:
+                raise PersistenceSerializationError(
+                    "nonprogressing_event_cursor", "$.events"
+                )
+            after_tick = last.tick
+            after_sequence = last.sequence
+            if len(page) < limit:
+                return
 
     async def _iter_commit_range(
         self,

@@ -9,6 +9,7 @@ public facade.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Sequence
@@ -28,7 +29,7 @@ from simulation.journal import (
     compute_commit_hash,
     hash_snapshot,
     hash_tick_events,
-    hash_tick_payload,
+    hash_tick_payload_from_event_hashes,
 )
 from simulation.lifecycle import (
     ActionSubmission,
@@ -39,6 +40,7 @@ from simulation.models import DERIVATION_VERSION
 from simulation.persistence import (
     PROJECTOR_VERSION,
     CommitHash,
+    DurableCommitAmbiguity,
     PayloadHash,
     SnapshotExtensions,
     SnapshotId,
@@ -59,10 +61,6 @@ __all__ = [
     "DurableCommitAmbiguity",
     "PersistentSimulationService",
 ]
-
-
-class DurableCommitAmbiguity(RuntimeError):
-    """Commit outcome is unknown; the durable service must fence and reload."""
 
 
 def _snapshot_content_equal(left: WorldSnapshot, right: WorldSnapshot) -> bool:
@@ -651,7 +649,7 @@ class PersistentSimulationService:
 
         key = self._resolve_idempotency_key(candidate.tick, idempotency_key)
         event_hashes = hash_tick_events(candidate.events)
-        tick_payload = hash_tick_payload(candidate.events)
+        tick_payload = hash_tick_payload_from_event_hashes(event_hashes)
         expected_commit = compute_commit_hash(
             predecessor_commit_hash=self._predecessor_commit_hash,
             run_id=self._engine.run_id,
@@ -739,11 +737,19 @@ class PersistentSimulationService:
         )
         existing: TickCommit | None = None
         append_started = time.perf_counter()
+        append_entered = False
         try:
             existing = await self._journal.get_tick_commit(
                 self._engine.run_id, candidate.tick
             )
+            append_entered = True
             commit = await self._journal.append_tick(request)
+        except asyncio.CancelledError:
+            if self._engine._snapshot is not live_before:
+                self._engine._snapshot = live_before
+            if append_entered:
+                self._fence(candidate.tick, reason="cancelled_during_append")
+            raise
         except DurableCommitAmbiguity:
             self._fence(candidate.tick, reason="ambiguous_commit")
             raise

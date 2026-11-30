@@ -144,6 +144,7 @@ __all__ = [
     "hash_snapshot",
     "hash_tick_events",
     "hash_tick_payload",
+    "hash_tick_payload_from_event_hashes",
     "hash_world_event",
     "payload_hash",
     "verify_commit_chain",
@@ -259,8 +260,29 @@ def hash_tick_events(events: Sequence[WorldEvent]) -> tuple[PayloadHash, ...]:
 
 
 def hash_tick_payload(events: Sequence[WorldEvent]) -> PayloadHash:
-    """Canonical tick payload hash from ordered objective event hashes."""
-    event_hashes = hash_tick_events(events)
+    """Canonical tick payload hash from ordered objective event hashes.
+
+    Golden-vector callers keep using this raw-event form. Callers that already
+    computed ordered event hashes should use the helper below and reuse them.
+    """
+    return hash_tick_payload_from_event_hashes(hash_tick_events(events))
+
+
+def hash_tick_payload_from_event_hashes(
+    event_hashes: Sequence[PayloadHash],
+) -> PayloadHash:
+    """Canonical tick payload hash from already computed ordered event hashes."""
+    if isinstance(event_hashes, (set, frozenset, Mapping)):
+        raise PersistenceSerializationError("invalid_sequence", "$")
+    if isinstance(event_hashes, (str, bytes, bytearray)) or not isinstance(
+        event_hashes, Sequence
+    ):
+        raise PersistenceSerializationError("invalid_sequence", "$")
+    for index, item in enumerate(event_hashes):
+        if type(item) is not PayloadHash:
+            raise PersistenceSerializationError(
+                "invalid_type", f"$.event_hashes[{index}]"
+            )
     document = {"event_hashes": [item.value for item in event_hashes]}
     return payload_hash(_canonical_dumps(document))
 

@@ -5,6 +5,7 @@ Write paths are append-only: no UPDATE/DELETE on authoritative history.
 
 from __future__ import annotations
 
+import asyncio
 from decimal import Decimal
 
 from sqlalchemy import null, select, text
@@ -51,7 +52,7 @@ from simulation.journal import (
     compute_commit_hash,
     hash_snapshot,
     hash_tick_events,
-    hash_tick_payload,
+    hash_tick_payload_from_event_hashes,
     hash_world_event,
 )
 from simulation.models import (
@@ -60,6 +61,7 @@ from simulation.models import (
     fingerprint_physical_rules,
 )
 from simulation.persistence import (
+    DurableCommitAmbiguity,
     ExperimentId,
     ExperimentMetadata,
     ExperimentRepository,
@@ -78,6 +80,37 @@ from simulation.persistence import (
 )
 
 _LOGGER = get_logger("persistence.sqlalchemy")
+
+# Connection-class SQLSTATEs never prove a server rejected the statement.
+_CONNECTION_SQLSTATES = frozenset(
+    {
+        "53300",
+        "57P01",
+        "57P02",
+        "57P03",
+        "57P04",
+        "08000",
+        "08001",
+        "08003",
+        "08004",
+        "08006",
+    }
+)
+
+
+def _definite_server_rejection(exc: DBAPIError) -> bool:
+    """Return True only when the driver positively reports a server rejection.
+
+    Invalidated connections, transport failures and unknown driver errors
+    cannot prove the transaction did not commit, so callers fence instead.
+    """
+    if getattr(exc, "connection_invalidated", False):
+        return False
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if not isinstance(sqlstate, str) or not sqlstate:
+        return False
+    return not sqlstate.startswith("08") and sqlstate not in _CONNECTION_SQLSTATES
 
 __all__ = [
     "SqlAlchemyExperimentRepository",
@@ -243,6 +276,7 @@ class SqlAlchemyTickJournalRepository:
         )
         _LOGGER.debug("tick_append_started", **fields)
         candidate: TickCommit | None = None
+        dispatched = False
         try:
             async with session_scope(self._session_factory) as session:
                 await _acquire_run_lock(session, request.run_id.value)
@@ -307,6 +341,10 @@ class SqlAlchemyTickJournalRepository:
                 session.add(_tick_commit_orm(candidate))
                 for event in request.events:
                     session.add(_event_orm(event))
+                # Stage every row before dispatch so pre-dispatch failures keep
+                # their definite error paths and never look like lost replies.
+                await session.flush()
+                dispatched = True
                 await session.commit()
         except PersistenceAdapterError:
             raise
@@ -320,6 +358,13 @@ class SqlAlchemyTickJournalRepository:
                 "integrity_conflict", operation="append_tick"
             ) from exc
         except DBAPIError as exc:
+            if dispatched and not _definite_server_rejection(exc):
+                _LOGGER.error(
+                    "tick_append_ambiguous",
+                    error=type(exc).__name__,
+                    **fields,
+                )
+                raise DurableCommitAmbiguity("commit_outcome_unknown") from exc
             _LOGGER.error(
                 "tick_append_db_error",
                 error=type(exc).__name__,
@@ -328,7 +373,18 @@ class SqlAlchemyTickJournalRepository:
             raise PersistenceAdapterError(
                 "database_error", operation="append_tick"
             ) from exc
+        except asyncio.CancelledError:
+            # The durable service fences once append was entered; a local
+            # rollback cannot prove the database did not commit.
+            raise
         except Exception as exc:
+            if dispatched:
+                _LOGGER.error(
+                    "tick_append_ambiguous",
+                    error=type(exc).__name__,
+                    **fields,
+                )
+                raise DurableCommitAmbiguity("commit_outcome_unknown") from exc
             _LOGGER.error(
                 "tick_append_failed",
                 error=type(exc).__name__,
@@ -799,8 +855,8 @@ def _build_tick_commit(request: TickAppendRequest) -> TickCommit:
     for index, event in enumerate(events):
         if event.sequence != index:
             raise PersistenceConflictError("sequence_gap", operation="append_tick")
-    payload = hash_tick_payload(events)
     event_hashes = hash_tick_events(events)
+    payload = hash_tick_payload_from_event_hashes(event_hashes)
     if events:
         resulting_revision = events[-1].resulting_revision
     else:

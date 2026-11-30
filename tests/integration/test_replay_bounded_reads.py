@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, cast
 
 import pytest
@@ -12,6 +13,7 @@ from tests.benchmarks.harness import (
     unique_run_id,
 )
 
+from agents.models import AgentId
 from infrastructure.database import DatabaseResources, session_scope
 from persistence import (
     create_run_repository,
@@ -194,3 +196,258 @@ async def test_bounded_reads_and_manifest_anchor(
 
 
 __all__: tuple[str, ...] = ()
+
+
+def _durable_engine(resources: DatabaseResources) -> tuple[Any, Any, Any, RunId]:
+    import uuid
+
+    from tests.simulation_helpers import make_location, weather_for_locations
+
+    from simulation.bootstrap import AgentRegistration, WorldBootstrap
+    from simulation.engine import WorldEngine
+    from simulation.journal import hash_snapshot
+    from simulation.models import SimulationRunConfig
+    from simulation.persistence import (
+        EVENT_SCHEMA_VERSION,
+        PERSISTENCE_CODEC_VERSION,
+        PROJECTOR_VERSION,
+        PayloadHash,
+        SnapshotId,
+        WorldSnapshot,
+    )
+    from world.identifiers import EntityId, WorldId, WorldRevision
+    from world.models import AgentBody, LifeStatus
+    from world.values import (
+        CarryCapacity,
+        Fatigue,
+        Health,
+        Hunger,
+        TemperatureCelsius,
+        Thirst,
+    )
+
+    run_id = RunId(f"v454-fault-{uuid.uuid4().hex[:12]}")
+    config = SimulationRunConfig(seed=7)
+    location = make_location("loc-1", name="Camp")
+    body = AgentBody(
+        entity_id=EntityId("body-1"),
+        location_id=EntityId("loc-1"),
+        health=Health(100),
+        hunger=Hunger(0),
+        thirst=Thirst(0),
+        fatigue=Fatigue(0),
+        temperature=TemperatureCelsius(36.5),
+        inventory=(),
+        life_status=LifeStatus.ALIVE,
+        carry_capacity=CarryCapacity(10),
+    )
+    engine = WorldEngine(
+        config=config,
+        bootstrap=WorldBootstrap(
+            world_id=WorldId("world-1"),
+            revision=WorldRevision(0),
+            locations=(location,),
+            bodies=(body,),
+            items=(),
+            resources=(),
+            weather=weather_for_locations((location,)),
+            registrations=(
+                AgentRegistration(AgentId("agent-1"), EntityId("body-1")),
+            ),
+        ),
+        run_id=run_id,
+    )
+    draft = WorldSnapshot(
+        snapshot_id=SnapshotId(f"snap-{run_id.value}"),
+        run_id=run_id,
+        world_id=WorldId("world-1"),
+        seed=7,
+        config=config,
+        registrations=engine._registrations,
+        locations=(location,),
+        bodies=(body,),
+        items=(),
+        resources=(),
+        weather=weather_for_locations((location,)),
+        next_tick=Tick(0),
+        revision=WorldRevision(0),
+        event_schema_version=EVENT_SCHEMA_VERSION,
+        projector_version=PROJECTOR_VERSION,
+        persistence_codec_version=PERSISTENCE_CODEC_VERSION,
+        derivation_version="v2",
+        integrity_hash=PayloadHash("a" * 64),
+        predecessor_commit_hash=None,
+    )
+    bootstrap = WorldSnapshot(
+        snapshot_id=draft.snapshot_id,
+        run_id=draft.run_id,
+        world_id=draft.world_id,
+        seed=draft.seed,
+        config=draft.config,
+        registrations=draft.registrations,
+        locations=draft.locations,
+        bodies=draft.bodies,
+        items=draft.items,
+        resources=draft.resources,
+        weather=draft.weather,
+        next_tick=draft.next_tick,
+        revision=draft.revision,
+        event_schema_version=draft.event_schema_version,
+        projector_version=draft.projector_version,
+        persistence_codec_version=draft.persistence_codec_version,
+        derivation_version=draft.derivation_version,
+        integrity_hash=hash_snapshot(draft),
+        predecessor_commit_hash=None,
+    )
+    runs = create_run_repository(resources.session_factory)
+    return runs, engine, bootstrap, run_id
+
+
+@pytest.mark.asyncio
+async def test_append_failure_before_flush_stays_definite(
+    database_resources: DatabaseResources, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import persistence.sqlalchemy as adapter
+    from simulation.models import RunId
+    from simulation.persistence import RunCreateRequest
+    from simulation.service import PersistentSimulationService
+
+    runs = create_run_repository(database_resources.session_factory)
+    journal = create_tick_journal_repository(database_resources.session_factory)
+    from tests.integration.test_scaled_world_persistence import (
+        _snapshot as _bootstrap_snapshot,
+    )
+    from tests.simulation_helpers import make_location, weather_for_locations
+
+    # Build a minimal run whose bootstrap is validated by the repository.
+    from simulation.bootstrap import AgentRegistration, WorldBootstrap
+    from simulation.engine import WorldEngine
+    from simulation.models import SimulationRunConfig
+    from world.identifiers import EntityId, WorldId, WorldRevision
+    from world.models import AgentBody, LifeStatus
+    from world.values import (
+        CarryCapacity,
+        Fatigue,
+        Health,
+        Hunger,
+        TemperatureCelsius,
+        Thirst,
+    )
+
+    run_id = RunId(f"v454-preflush-{uuid.uuid4().hex[:10]}")
+    config = SimulationRunConfig(seed=8)
+    location = make_location("loc-1", name="Camp")
+    body = AgentBody(
+        entity_id=EntityId("body-1"),
+        location_id=EntityId("loc-1"),
+        health=Health(100),
+        hunger=Hunger(0),
+        thirst=Thirst(0),
+        fatigue=Fatigue(0),
+        temperature=TemperatureCelsius(36.5),
+        inventory=(),
+        life_status=LifeStatus.ALIVE,
+        carry_capacity=CarryCapacity(10),
+    )
+    engine = WorldEngine(
+        config=config,
+        bootstrap=WorldBootstrap(
+            world_id=WorldId("world-1"),
+            revision=WorldRevision(0),
+            locations=(location,),
+            bodies=(body,),
+            items=(),
+            resources=(),
+            weather=weather_for_locations((location,)),
+            registrations=(
+                AgentRegistration(AgentId("agent-1"), EntityId("body-1")),
+            ),
+        ),
+        run_id=run_id,
+    )
+    bootstrap = _bootstrap_snapshot(
+        engine, snapshot_id=f"snap-{run_id.value}"
+    )
+    await runs.create_run(
+        RunCreateRequest(
+            run_id=run_id,
+            world_id=WorldId("world-1"),
+            seed=8,
+            config=config,
+            bootstrap=bootstrap,
+            derivation_version=bootstrap.derivation_version,
+        )
+    )
+    engine.observe()
+    service = PersistentSimulationService(engine, journal)
+
+    def _boom(commit: object) -> object:
+        del commit
+        raise RuntimeError("pre_flush_failure")
+
+    monkeypatch.setattr(adapter, "_tick_commit_orm", _boom)
+    with pytest.raises(RuntimeError, match="pre_flush_failure"):
+        await service.resolve_tick(())
+    assert service.fenced is False
+    assert await journal.get_tick_commit(run_id, Tick(0)) is None
+
+    monkeypatch.undo()
+    commit = await service.resolve_tick(())
+    assert commit.tick == Tick(0)
+    assert await journal.get_tick_commit(run_id, Tick(0)) is not None
+
+
+class _LostReplyJournal:
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.receipt: Any = None
+
+    async def append_tick(self, request: Any) -> Any:
+        self.receipt = await self._inner.append_tick(request)
+        from simulation.persistence import DurableCommitAmbiguity
+
+        raise DurableCommitAmbiguity("lost_commit_reply")
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+@pytest.mark.asyncio
+async def test_lost_commit_reply_persists_exactly_once_and_fences(
+    database_resources: DatabaseResources,
+) -> None:
+    from simulation.persistence import DurableCommitAmbiguity
+    from simulation.runner_models import SimulationRunnerConfig  # noqa: F401
+    from simulation.service import PersistentSimulationService
+
+    runs, engine, bootstrap, run_id = _durable_engine(database_resources)
+    from simulation.persistence import RunCreateRequest
+    from world.identifiers import WorldId
+
+    await runs.create_run(
+        RunCreateRequest(
+            run_id=run_id,
+            world_id=WorldId("world-1"),
+            seed=7,
+            config=engine._config,
+            bootstrap=bootstrap,
+            derivation_version=bootstrap.derivation_version,
+        )
+    )
+    engine.observe()
+    inner = create_tick_journal_repository(database_resources.session_factory)
+    lost = _LostReplyJournal(inner)
+    service = PersistentSimulationService(engine, lost)
+    with pytest.raises(DurableCommitAmbiguity):
+        await service.resolve_tick(())
+    assert service.fenced is True
+    assert lost.receipt is not None
+    stored = await inner.get_tick_commit(run_id, Tick(0))
+    assert stored is not None and stored.commit_hash == lost.receipt.commit_hash
+    async with session_scope(database_resources.session_factory) as session:
+        rows = (
+            await session.execute(
+                select(TickCommitOrm).where(TickCommitOrm.run_id == run_id.value)
+            )
+        ).scalars().all()
+    assert len(rows) == 1

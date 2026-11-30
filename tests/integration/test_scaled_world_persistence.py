@@ -32,6 +32,7 @@ from simulation.persistence import (
     ReplayStatus,
     RunCreateRequest,
     SnapshotId,
+    TickAppendRequest,
     WorldSnapshot,
 )
 from simulation.replay import ReplayService
@@ -142,3 +143,93 @@ async def test_scaled_world_postgres_round_trip(
     assert outcome.result.status is ReplayStatus.OK
     assert outcome.engine is not None
     assert objective_fingerprint(outcome.engine) == live_fp
+
+
+@pytest.mark.asyncio
+async def test_eventless_history_replays_across_two_snapshot_boundaries(
+    database_resources: DatabaseResources,
+) -> None:
+    """A real SQL history with an eventless commit and two checkpoints replays."""
+    factory = database_resources.session_factory
+    runs = create_run_repository(factory)
+    journal = create_tick_journal_repository(factory)
+    snapshots = create_snapshot_repository(factory)
+    run_id = _unique("scale-eventless")
+    fixture = scaled_fixture(agents=0, locations=2, seed_tag=run_id)
+    config = physical_config(2026)
+    engine = WorldEngine(
+        config=config,
+        bootstrap=fixture.as_bootstrap(),
+        run_id=RunId(run_id),
+    )
+    bootstrap = _snapshot(engine, snapshot_id=_unique("snap"))
+    await runs.create_run(
+        RunCreateRequest(
+            run_id=RunId(run_id),
+            world_id=fixture.world_id,
+            seed=2026,
+            config=config,
+            bootstrap=bootstrap,
+            derivation_version=config.derivation_version or "v2",
+        )
+    )
+    service = PersistentSimulationService(engine, journal)
+    live_observation_ticks: dict[int, int] = {}
+    live_commit_hashes: list[str] = []
+    live_fingerprints: dict[int, object] = {0: objective_fingerprint(engine)}
+    for tick in range(6):
+        batch = engine.observe()
+        live_observation_ticks[tick] = batch.tick.value
+        checkpoint = SnapshotId(_unique("ckpt")) if tick in (2, 4) else None
+        commit = await service.resolve_tick((), checkpoint_id=checkpoint)
+        assert commit.tick == Tick(tick)
+        live_commit_hashes.append(commit.commit_hash.value)
+        live_fingerprints[tick + 1] = objective_fingerprint(engine)
+
+    # A zero-event tick is a legal committed boundary; append one through the
+    # real repository so the verifier must prove an empty range, not infer it.
+    typed_run_id = RunId(run_id)
+    last_commit = await journal.get_tick_commit(typed_run_id, Tick(5))
+    assert last_commit is not None
+    eventless = await journal.append_tick(
+        TickAppendRequest(
+            run_id=typed_run_id,
+            tick=Tick(6),
+            expected_base_revision=engine.revision,
+            expected_predecessor_commit_hash=last_commit.commit_hash,
+            idempotency_key="eventless-tick-6",
+        )
+    )
+    assert eventless.event_count == 0
+    live_commit_hashes.append(eventless.commit_hash.value)
+
+    stored = await journal.list_tick_commits(
+        typed_run_id, from_tick=Tick(0), to_tick=None
+    )
+    assert [commit.commit_hash.value for commit in stored] == live_commit_hashes
+    events = await journal.list_events(
+        typed_run_id, from_tick=Tick(0), to_tick=None, limit=1000, offset=0
+    )
+    assert events
+    assert all(event.tick != 6 for event in events)
+
+    replay = ReplayService(runs, journal, snapshots)
+    snapshot_ticks: list[int] = []
+    for target in (2, 3, 4, 5, 6, 7):
+        outcome = await replay.replay(
+            ReplayRequest(run_id=typed_run_id, target_tick=Tick(target))
+        )
+        assert outcome.result.status is ReplayStatus.OK
+        assert outcome.engine is not None
+        if target <= 6:
+            assert (
+                objective_fingerprint(outcome.engine)
+                == live_fingerprints[target]
+            )
+        if outcome.result.snapshot_id is not None:
+            assert outcome.result.snapshot_next_tick is not None
+            snapshot_ticks.append(outcome.result.snapshot_next_tick.value)
+        if target < 6:
+            restored = outcome.engine.observe()
+            assert restored.tick.value == live_observation_ticks[target]
+    assert len(set(snapshot_ticks)) >= 2

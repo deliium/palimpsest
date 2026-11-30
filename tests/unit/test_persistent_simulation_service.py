@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import pytest
@@ -307,3 +308,72 @@ async def test_durable_logs_omit_payloads(
     assert "Camp" not in joined
     assert "Wait" not in joined
     assert str(engine._config.seed) not in joined
+
+
+class _CancellingJournal(_FakeJournal):
+    def __init__(self, *, where: str) -> None:
+        super().__init__()
+        self._where = where
+
+    async def get_tick_commit(self, run_id: RunId, tick: Tick) -> TickCommit | None:
+        if self._where == "read":
+            raise asyncio.CancelledError()
+        return await super().get_tick_commit(run_id, tick)
+
+    async def append_tick(self, request: TickAppendRequest) -> TickCommit:
+        if self._where == "append":
+            raise asyncio.CancelledError()
+        return await super().append_tick(request)
+
+
+@pytest.mark.asyncio
+async def test_cancellation_during_preliminary_read_does_not_fence() -> None:
+    engine = _engine()
+    engine.observe()
+    journal = _CancellingJournal(where="read")
+    service = PersistentSimulationService(engine, journal)
+    with pytest.raises(asyncio.CancelledError):
+        await service.resolve_tick(())
+    assert service.fenced is False
+    assert engine.tick == Tick(0)
+    assert engine.phase is EnginePhase.AWAITING_SUBMISSIONS
+
+
+@pytest.mark.asyncio
+async def test_cancellation_after_append_entry_fences() -> None:
+    engine = _engine()
+    engine.observe()
+    journal = _CancellingJournal(where="append")
+    service = PersistentSimulationService(engine, journal)
+    with pytest.raises(asyncio.CancelledError):
+        await service.resolve_tick(())
+    assert service.fenced is True
+    assert engine.tick == Tick(0)
+    assert engine.phase is EnginePhase.AWAITING_SUBMISSIONS
+    with pytest.raises(RuntimeError, match="fenced"):
+        await service.resolve_tick(())
+
+
+def test_payload_hash_helper_matches_raw_event_form() -> None:
+    from simulation.journal import (
+        hash_tick_events,
+        hash_tick_payload,
+        hash_tick_payload_from_event_hashes,
+    )
+
+    engine = _engine()
+    batch = engine.observe()
+    engine.resolve_tick(
+        (
+            ActionSubmission(
+                agent_id=AgentId("agent-1"),
+                command=Wait(),
+                token=batch.token,
+            ),
+        )
+    )
+    events = tuple(engine.export_events().events)
+    assert events
+    assert hash_tick_payload_from_event_hashes(
+        hash_tick_events(events)
+    ) == hash_tick_payload(events)
