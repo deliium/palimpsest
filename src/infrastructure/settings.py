@@ -40,6 +40,8 @@ _DEFAULT_API_MAX_PAGE_SIZE: Final[int] = 100
 _DEFAULT_API_STREAM_QUEUE_SIZE: Final[int] = 64
 _DEFAULT_OBSERVER_STREAM_QUEUE_SIZE: Final[int] = 64
 _DEFAULT_OBSERVER_CATCHUP_PAGE_SIZE: Final[int] = 50
+_DEFAULT_OBSERVER_MAX_STREAM_SESSIONS: Final[int] = 16
+_DEFAULT_OBSERVER_MAX_CONCURRENT_READS: Final[int] = 2
 _DEFAULT_MEMORY_RETRIEVE_MAX_CANDIDATES: Final[int] = 4_096
 _DEFAULT_LLM_MAX_CONCURRENCY: Final[int] = 1
 _DEFAULT_API_STREAM_HEARTBEAT_SECONDS: Final[float] = 15.0
@@ -199,6 +201,12 @@ class Settings(BaseSettings):
     )
     observer_catchup_page_size: Annotated[int, Field(ge=1, le=1000)] = (
         _DEFAULT_OBSERVER_CATCHUP_PAGE_SIZE
+    )
+    observer_max_stream_sessions: Annotated[int, Field(ge=1, le=10_000)] = (
+        _DEFAULT_OBSERVER_MAX_STREAM_SESSIONS
+    )
+    observer_max_concurrent_reads: Annotated[int, Field(ge=1, le=1_000)] = (
+        _DEFAULT_OBSERVER_MAX_CONCURRENT_READS
     )
     memory_retrieve_max_candidates: Annotated[
         int, Field(ge=1, le=_MAX_MEMORY_RETRIEVE_MAX_CANDIDATES)
@@ -953,6 +961,8 @@ class Settings(BaseSettings):
             "api_stream_queue_size": self.api_stream_queue_size,
             "observer_stream_queue_size": self.observer_stream_queue_size,
             "observer_catchup_page_size": self.observer_catchup_page_size,
+            "observer_max_stream_sessions": self.observer_max_stream_sessions,
+            "observer_max_concurrent_reads": self.observer_max_concurrent_reads,
             "memory_retrieve_max_candidates": self.memory_retrieve_max_candidates,
             "llm_max_concurrency": self.llm_max_concurrency,
             "cognition_trace_soft_cap_invocations_enabled": (
@@ -1204,6 +1214,8 @@ class Settings(BaseSettings):
             "api_stream_queue_size": self.api_stream_queue_size,
             "observer_stream_queue_size": self.observer_stream_queue_size,
             "observer_catchup_page_size": self.observer_catchup_page_size,
+            "observer_max_stream_sessions": self.observer_max_stream_sessions,
+            "observer_max_concurrent_reads": self.observer_max_concurrent_reads,
             "memory_retrieve_max_candidates": self.memory_retrieve_max_candidates,
             "llm_max_concurrency": self.llm_max_concurrency,
             "cognition_trace_soft_cap_invocations": (

@@ -302,11 +302,19 @@ class ObserverManifestOut(StrictModel):
     branch_id: str | None = None
 
 
+class ObserverScanCursorOut(StrictModel):
+    """Last examined visible-source key, distinct from a delivered cursor."""
+
+    after_tick: int = Field(ge=0)
+    after_sequence: int = Field(ge=0)
+
+
 class ObserverEventPageOut(StrictModel):
     run_id: str
     count: int
     events: tuple[ObserverEventOut, ...]
     limit: int = Field(ge=1)
+    scan_cursor: ObserverScanCursorOut | None = None
 
 
 class ObserverTickSummaryOut(StrictModel):

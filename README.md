@@ -137,6 +137,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Economic cascades](docs/economic-cascades.md) | Five objective disruption classes, observable dependency edges, bounded `linked`/`unlinked`/`unresolved` chains, snapshot/store, seven GET routes, and Research UI panel |
 | [Civilization analytics](docs/civilization-analytics.md) | Read-only composition of macro-society, institutional, economic, cultural and demographic history; `civ-` analytical candidates, emergence/expansion/fragmentation/merger/successor lineage, regional panels, digest-pinned snapshot/store/routes and Research UI; no engine dependency |
 | [Long-horizon scalability](docs/long-horizon-scalability.md) | Measured 10k/100k lanes, historical query/latency evidence, verified envelope, retirement/archive/client limits |
+| [Large-scale persistence](docs/large-scale-persistence.md) | V4-54 measured journal, snapshot, memory, cold-history, social-graph, institution, matrix and Observer outcomes; bounded backpressure, keep-local decision, explicit limits |
 | [Persistence](docs/persistence.md) | Event store, Alembic through `0018`, subjective + scientific evidence, run control, stream outbox, replay |
 | [Cognitive level of detail](docs/cognitive-lod.md) | Opt-in `runner-config-v64` fidelity schedules, reduced recall/prospective/ToM/reflection work, continuity, and bounded finalized fidelity reports |
 | [Event-driven cognition](docs/event-driven-cognition.md) | Opt-in `runner-config-v65` wake policy, idle ticks, LOD composition, and recovery |

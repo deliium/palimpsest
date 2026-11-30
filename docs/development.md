@@ -307,6 +307,32 @@ evidence-rich 100k completion is not claimed; the generational 100k lane can
 complete ticks with an extinct final population, which is a throughput result
 only.
 
+## Large-scale persistence (V4-54)
+
+The [large-scale persistence qualification](large-scale-persistence.md)
+documents the eight measured surfaces, matched baseline/candidate gates,
+snapshot cadence evidence, backpressure/retry semantics, rollback and the
+explicit one-seed limits.
+
+```bash
+PALIMPSEST_TEST_DATABASE_URL=postgresql+asyncpg://…/palimpsest_test \
+PALIMPSEST_V4_PERSISTENCE_BENCH=1 \
+PALIMPSEST_V4_PERSISTENCE_VARIANT=baseline \
+PALIMPSEST_V4_PERSISTENCE_SEEDS=23 \
+PALIMPSEST_V4_PERSISTENCE_REPETITIONS=3 \
+PALIMPSEST_SCALE_BENCH_OUTPUT=/tmp/opencode/v4-54-baseline \
+uv run pytest -m 'integration and scale' \
+  tests/benchmarks/test_v4_large_scale_persistence.py -q
+```
+
+Run the same command with `VARIANT=candidate` in a second worktree, then:
+
+```bash
+uv run python -m tests.benchmarks.v4_large_scale_persistence compare \
+  /tmp/opencode/v4-54-baseline/baseline.json \
+  /tmp/opencode/v4-54-candidate/candidate.json
+```
+
 ## Live-population scale (V4-48)
 
 The [live-population baseline](v4-population-scale.md) documents the opt-in
@@ -401,6 +427,7 @@ the receipt. No capacity claim is made.
 ## See also
 
 - [Long-horizon scalability](long-horizon-scalability.md)
+- [Large-scale persistence](large-scale-persistence.md)
 
 - [Architecture](architecture.md)
 - [V2 benchmark suite](v2-benchmark-suite.md)

@@ -14,6 +14,7 @@ from api.civilization_cursor import CivilizationCursorCodec
 from api.durable_runner import make_durable_runner_factory
 from api.errors import ApiError, api_error_handler
 from api.middleware import RequestIdMiddleware
+from api.observer_admission import ObserverAdmission
 from api.observer_replay_context import PersistenceObserverReplayContextSource
 from api.observer_service import ObserverReadService
 from api.persistence_services import (
@@ -190,6 +191,17 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
             "observer_service_attached",
             service="ObserverReadService",
         )
+    if getattr(app.state, "observer_admission", None) is None:
+        active_settings = settings
+        if active_settings is None:
+            active_settings = getattr(app.state, "settings", None)
+        if active_settings is not None:
+            app.state.observer_admission = ObserverAdmission(
+                max_sessions=active_settings.observer_max_stream_sessions,
+                max_concurrent_reads=(
+                    active_settings.observer_max_concurrent_reads
+                ),
+            )
     if getattr(app.state, "debugger_service", None) is None:
 
         def _checkpoint_lookup(run_id: str, owner_id: str) -> object | None:

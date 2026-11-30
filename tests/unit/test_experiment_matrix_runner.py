@@ -265,3 +265,98 @@ async def test_cultural_artifact_write_fault_blocks_completion(tmp_path: Path) -
     assert not any(
         name.endswith(".completion.json") for name in os.listdir(tmp_path / "cells")
     )
+
+
+@pytest.mark.asyncio
+async def test_worker_pool_bounds_tasks_and_preserves_completion_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    import experiments.matrix_runner as matrix_runner
+
+    spec = _spec(
+        seed_matrix=ExperimentSeedMatrix(seeds=(11, 13, 17, 19)),
+        execution=MatrixExecutionPolicy(max_concurrency=3),
+    )
+    store = FilesystemMatrixManifestStore(tmp_path)
+    original_assignment = matrix_runner._assignment_for_cell
+    original_run = matrix_runner.run_one_assignment
+    dispatch_order: list[str] = []
+    delays: dict[str, float] = {}
+    active = 0
+    peak = 0
+
+    def tracking_assignment(**kwargs: object) -> object:
+        assignment = original_assignment(**kwargs)  # type: ignore[arg-type]
+        dispatch_order.append(assignment.run_id.value)
+        delays[assignment.run_id.value] = (
+            0.05 if len(dispatch_order) == 1 else 0.001
+        )
+        return assignment
+
+    async def delayed_run(assignment: object, **kwargs: object) -> object:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(delays[assignment.run_id.value])  # type: ignore[attr-defined]
+            return await original_run(assignment, **kwargs)  # type: ignore[arg-type]
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(matrix_runner, "_assignment_for_cell", tracking_assignment)
+    monkeypatch.setattr(matrix_runner, "run_one_assignment", delayed_run)
+    result = await MatrixBatchRunner(
+        MatrixBatchDependencies(package_version="0.0.0-test")
+    ).run(spec, store)
+    assert result.completed == 16
+    assert peak <= 3
+    assert peak == 3
+    completion_order = [
+        arm.assignment.run_id.value for arm in result.arm_results
+    ]
+    assert len(completion_order) == 16
+    assert completion_order != dispatch_order
+    assert set(completion_order) == set(dispatch_order)
+
+
+class _WorkerBoom(RuntimeError):
+    pass
+
+
+@pytest.mark.asyncio
+async def test_worker_failure_keeps_error_type_and_leaves_no_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    import experiments.matrix_runner as matrix_runner
+
+    spec = _spec(
+        seed_matrix=ExperimentSeedMatrix(seeds=(11, 13)),
+        execution=MatrixExecutionPolicy(max_concurrency=2),
+    )
+    store = FilesystemMatrixManifestStore(tmp_path)
+    original_assignment = matrix_runner._assignment_for_cell
+    calls = 0
+
+    def failing_assignment(**kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise _WorkerBoom("worker_broke")
+        return original_assignment(**kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(matrix_runner, "_assignment_for_cell", failing_assignment)
+    baseline = asyncio.all_tasks()
+    with pytest.raises(_WorkerBoom):
+        await MatrixBatchRunner(
+            MatrixBatchDependencies(package_version="0.0.0-test")
+        ).run(spec, store)
+    leaked = [
+        task
+        for task in asyncio.all_tasks()
+        if task not in baseline and not task.done()
+    ]
+    assert leaked == []

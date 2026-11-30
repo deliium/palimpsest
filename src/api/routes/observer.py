@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from api.dependencies import get_observer_service, get_settings
 from api.errors import bad_request, not_found, service_unavailable
+from api.observer_admission import ObserverAdmission
 from api.observer_demographic_schemas import (
     ObserverDemographicsOut,
     ObserverGenerationMarkersOut,
@@ -260,7 +261,11 @@ async def get_observer_generation_markers(
     return result
 
 
-@router.get("/{run_id}/observer/events", response_model=ObserverEventPageOut)
+@router.get(
+    "/{run_id}/observer/events",
+    response_model=ObserverEventPageOut,
+    response_model_exclude_unset=True,
+)
 async def list_observer_events(
     run_id: str,
     request: Request,
@@ -276,6 +281,7 @@ async def list_observer_events(
     event_type: str | None = Query(default=None, min_length=1, max_length=128),
     location_id: str | None = Query(default=None, min_length=1, max_length=128),
     catch_up: bool = Query(default=False),
+    include_scan_cursor: bool = Query(default=False),
 ) -> ObserverEventPageOut:
     """List observer events. ``agent_id`` matches actor_id or target_id."""
     page_limit = limit if limit is not None else settings.api_max_page_size
@@ -284,17 +290,30 @@ async def list_observer_events(
     if (after_tick is None) != (after_sequence is None):
         raise bad_request(code="incomplete_event_cursor")
     started = time.perf_counter()
-    result = await service.events(
-        run_id,
-        after_tick=after_tick,
-        after_sequence=after_sequence,
-        limit=page_limit,
-        layout_id=layout_id,
-        agent_id=agent_id,
-        event_type=event_type,
-        location_id=location_id,
-        catch_up=catch_up,
-    )
+    admission = getattr(request.app.state, "observer_admission", None)
+    if admission is None:
+        admission = ObserverAdmission(
+            max_sessions=settings.observer_max_stream_sessions,
+            max_concurrent_reads=settings.observer_max_concurrent_reads,
+        )
+        request.app.state.observer_admission = admission
+    if not admission.try_acquire_read():
+        raise service_unavailable(code="observer_overloaded")
+    try:
+        result = await service.events(
+            run_id,
+            after_tick=after_tick,
+            after_sequence=after_sequence,
+            limit=page_limit,
+            layout_id=layout_id,
+            agent_id=agent_id,
+            event_type=event_type,
+            location_id=location_id,
+            catch_up=catch_up,
+            include_scan_cursor=include_scan_cursor,
+        )
+    finally:
+        admission.release_read()
     _LOGGER.info(
         "route_observer_events",
         route_template="GET /v1/simulations/{run_id}/observer/events",

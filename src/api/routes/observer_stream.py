@@ -11,6 +11,7 @@ from typing import cast
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from api.errors import ApiError
+from api.observer_admission import ObserverAdmission, ObserverOverloaded
 from api.observer_service import ObserverReadService
 from api.security import ApiCapability, require_websocket_capability
 from api.streaming import SlowConsumerError
@@ -74,11 +75,13 @@ class ObserverStreamSession:
         self._head_tick = head_tick
         self._completed = completed
         self._closed = False
+        self.terminal_reason: str | None = None
 
     async def subscribe(
         self, config: ObserverStreamConfig
     ) -> AsyncIterator[dict[str, object]]:
         self._closed = False
+        self.terminal_reason = None
         queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue(
             maxsize=config.queue_size
         )
@@ -172,14 +175,21 @@ class ObserverStreamSession:
                     run_id=config.run_id,
                     reason_code="slow_consumer",
                 )
-                await _offer(queue, None)
+                raise
+            except ObserverOverloaded:
+                _LOGGER.warning(
+                    "observer_stream_overloaded",
+                    run_id=config.run_id,
+                    reason_code="observer_overloaded",
+                )
+                raise
             except Exception:
                 _LOGGER.error(
                     "observer_stream_failed",
                     run_id=config.run_id,
                     reason_code="observer_stream_failed",
                 )
-                await _offer(queue, None)
+                raise
 
         def reject_client_message() -> None:
             _LOGGER.warning(
@@ -200,9 +210,29 @@ class ObserverStreamSession:
 
         self.reject_client_message = reject_client_message
         task = asyncio.create_task(_producer(), name=f"observer-stream-{config.run_id}")
+        get_task: asyncio.Task[dict[str, object] | None] | None = None
         try:
             while True:
-                item = await queue.get()
+                get_task = asyncio.create_task(queue.get())
+                done, _pending = await asyncio.wait(
+                    {get_task, task}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if get_task not in done:
+                    # The producer ended without promising a sentinel in a
+                    # possibly full queue; surface its terminal reason.
+                    get_task.cancel()
+                    await asyncio.gather(get_task, return_exceptions=True)
+                    failure = task.exception()
+                    if isinstance(failure, SlowConsumerError):
+                        self.terminal_reason = "slow_consumer"
+                        break
+                    if isinstance(failure, ObserverOverloaded):
+                        self.terminal_reason = "observer_overloaded"
+                        break
+                    if failure is not None:
+                        raise failure
+                    break
+                item = get_task.result()
                 if item is None:
                     break
                 yield item
@@ -210,10 +240,15 @@ class ObserverStreamSession:
                     break
         finally:
             self._closed = True
+            if get_task is not None:
+                get_task.cancel()
+                await asyncio.gather(get_task, return_exceptions=True)
             task.cancel()
             try:
                 await task
             except asyncio.CancelledError:
+                pass
+            except (SlowConsumerError, ObserverOverloaded):
                 pass
             _LOGGER.info(
                 "observer_stream_disconnect",
@@ -307,10 +342,38 @@ async def observer_stream(websocket: WebSocket, run_id: str) -> None:
             return
     service: ObserverReadService = websocket.app.state.observer_service
     replay: ReplayService = service.replay
+    admission: ObserverAdmission | None = getattr(
+        websocket.app.state, "observer_admission", None
+    )
+    if admission is None:
+        admission = ObserverAdmission(
+            max_sessions=settings.observer_max_stream_sessions,
+            max_concurrent_reads=settings.observer_max_concurrent_reads,
+        )
+        websocket.app.state.observer_admission = admission
+    if not admission.try_acquire_session():
+        # Pre-upgrade saturation is an HTTP handshake denial, not a 1013.
+        await websocket.close()
+        _LOGGER.warning(
+            "observer_stream_rejected",
+            run_id=run_id,
+            reason_code="observer_overloaded",
+        )
+        return
     try:
-        frame = await service.state(run_id, tick=None, layout_id=layout_id)
-        manifest = await service.manifest(run_id, layout_id=layout_id)
+        if not admission.try_acquire_read():
+            raise ObserverOverloaded()
+        try:
+            frame = await service.state(run_id, tick=None, layout_id=layout_id)
+            manifest = await service.manifest(run_id, layout_id=layout_id)
+        finally:
+            admission.release_read()
+    except ObserverOverloaded:
+        admission.release_session()
+        await websocket.close()
+        return
     except ApiError as exc:
+        admission.release_session()
         await websocket.close(code=4404)
         _LOGGER.warning(
             "observer_stream_rejected",
@@ -325,6 +388,7 @@ async def observer_stream(websocket: WebSocket, run_id: str) -> None:
             -1 if frame.cursor.after_sequence is None else frame.cursor.after_sequence
         )
     elif after_tick >= head_tick:
+        admission.release_session()
         await websocket.close(code=4409)
         return
     subprotocol = accepted[0] if accepted else None
@@ -340,13 +404,18 @@ async def observer_stream(websocket: WebSocket, run_id: str) -> None:
     async def read_events(
         cursor_tick: int, cursor_sequence: int, limit: int
     ) -> ObserverStreamPage:
-        page = await replay.read_event_keyset_page(
-            RunId(run_id),
-            after_tick=cursor_tick,
-            after_sequence=cursor_sequence,
-            limit=limit,
-            exclude_event_types=HIDDEN_OBSERVER_EVENT_TYPES,
-        )
+        if admission is None or not admission.try_acquire_read():
+            raise ObserverOverloaded()
+        try:
+            page = await replay.read_event_keyset_page(
+                RunId(run_id),
+                after_tick=cursor_tick,
+                after_sequence=cursor_sequence,
+                limit=limit,
+                exclude_event_types=HIDDEN_OBSERVER_EVENT_TYPES,
+            )
+        finally:
+            admission.release_read()
         adapted = tuple(adapt_event(event) for event in page.events)
         if adapted:
             _LOGGER.debug(
@@ -364,8 +433,12 @@ async def observer_stream(websocket: WebSocket, run_id: str) -> None:
         )
 
     async def current_head() -> int:
-        live = await service.state(run_id, tick=None, layout_id=layout_id)
-        return live.world.tick
+        if admission is None or not admission.try_acquire_read():
+            raise ObserverOverloaded()
+        try:
+            return await service.head_tick(run_id)
+        finally:
+            admission.release_read()
 
     async def completed() -> bool:
         record = getattr(websocket.app.state, "observer_run_completed", None)
@@ -392,23 +465,67 @@ async def observer_stream(websocket: WebSocket, run_id: str) -> None:
     sender = session.subscribe(config)
 
     async def _send() -> None:
-        async for envelope in sender:
-            await websocket.send_json(envelope)
+        try:
+            async for envelope in sender:
+                await asyncio.wait_for(
+                    websocket.send_json(envelope), timeout=10.0
+                )
+            if session.terminal_reason in {"slow_consumer", "observer_overloaded"}:
+                await _close_quietly(websocket, 1013)
+        except SlowConsumerError:
+            _LOGGER.warning(
+                "observer_stream_slow_consumer",
+                run_id=run_id,
+                reason_code="slow_consumer",
+            )
+            await _close_quietly(websocket, 1013)
+        except ObserverOverloaded:
+            await _close_quietly(websocket, 1013)
+        except TimeoutError:
+            _LOGGER.warning(
+                "observer_stream_send_timeout",
+                run_id=run_id,
+                reason_code="send_timeout",
+            )
+            await _close_quietly(websocket, 1013)
+
+    async def _receive() -> None:
+        try:
+            while True:
+                message = await websocket.receive()
+                if message["type"] == "websocket.disconnect":
+                    return
+                if message["type"] == "websocket.receive":
+                    session.reject_client_message()
+        except WebSocketDisconnect:
+            return
 
     send_task = asyncio.create_task(_send())
-    await asyncio.sleep(0)
+    receive_task = asyncio.create_task(_receive())
     try:
-        while not send_task.done():
-            message = await websocket.receive()
-            if message["type"] == "websocket.disconnect":
-                break
-            if message["type"] == "websocket.receive":
-                session.reject_client_message()
-    except WebSocketDisconnect:
-        pass
+        _done, pending = await asyncio.wait(
+            {send_task, receive_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for task in (send_task, receive_task):
+            if task.done() and not task.cancelled():
+                failure = task.exception()
+                if failure is not None and not isinstance(
+                    failure, (WebSocketDisconnect, SlowConsumerError)
+                ):
+                    raise failure
     finally:
-        send_task.cancel()
-        try:
-            await send_task
-        except asyncio.CancelledError:
-            pass
+        for task in (send_task, receive_task):
+            task.cancel()
+        await asyncio.gather(send_task, receive_task, return_exceptions=True)
+        admission.release_session()
+
+
+async def _close_quietly(websocket: WebSocket, code: int) -> None:
+    try:
+        await websocket.close(code=code)
+    except RuntimeError:
+        pass

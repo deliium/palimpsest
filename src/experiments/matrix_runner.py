@@ -448,7 +448,6 @@ class MatrixBatchRunner:
 
         _warn_long_run_checkpoint_guidance(definition, cells, condition_ordinals)
 
-        semaphore = asyncio.Semaphore(max_concurrency)
         completed = 0
         failed = 0
         skipped_valid = 0
@@ -595,238 +594,64 @@ class MatrixBatchRunner:
                 )
                 return
 
-            async with semaphore:
-                while True:
-                    if stop_batch:
-                        return
-                    record = store.get_cell(cell_id)
-                    attempt = record.attempt_count + 1
-                    store.transition(
-                        cell_id,
-                        state=MatrixCellState.RUNNING,
-                        attempt_count=attempt,
+            while True:
+                if stop_batch:
+                    return
+                record = store.get_cell(cell_id)
+                attempt = record.attempt_count + 1
+                store.transition(
+                    cell_id,
+                    state=MatrixCellState.RUNNING,
+                    attempt_count=attempt,
+                )
+                assignment = _assignment_for_cell(
+                    definition=definition,
+                    cell=cell,
+                    condition_ordinal=condition_ordinals[cell.condition_id],
+                )
+                archive = None
+                if (
+                    self._deps.archive_root is not None
+                    and assignment.runner_config.generational_run is not None
+                ):
+                    archive = verify_completed_archive(
+                        root=self._deps.archive_root,
+                        run_id=assignment.run_id,
+                        expected_config=assignment.runner_config,
+                        expected_code_revision=(self._deps.code_revision or None),
                     )
-                    assignment = _assignment_for_cell(
-                        definition=definition,
-                        cell=cell,
-                        condition_ordinal=condition_ordinals[cell.condition_id],
-                    )
-                    archive = None
-                    if (
-                        self._deps.archive_root is not None
-                        and assignment.runner_config.generational_run is not None
-                    ):
-                        archive = verify_completed_archive(
-                            root=self._deps.archive_root,
-                            run_id=assignment.run_id,
-                            expected_config=assignment.runner_config,
-                            expected_code_revision=(self._deps.code_revision or None),
-                        )
-                    if archive is not None:
-                        if cultural_options is not None:
-                            failure = _check_existing_cultural_artifacts(
-                                store,
-                                cell=cell,
-                                assignment=assignment,
-                                matrix_fingerprint=matrix_fp,
-                                options=cultural_options,
-                                source_revision=source_revision,
-                            )
-                            if failure is not None:
-                                store.transition(
-                                    cell_id,
-                                    state=MatrixCellState.FAILED,
-                                    last_error_code=failure,
-                                    run_id=assignment.run_id.value,
-                                )
-                                failed += 1
-                                _LOG.error(
-                                    "matrix_cultural_capture_adoption_failed "
-                                    "cell_id=%s reason_code=%s",
-                                    cell_id,
-                                    failure,
-                                )
-                                if spec.execution.stop_on_first_error:
-                                    stop_batch = True
-                                return
-                        identity = RunVersionIdentity(
-                            package_version=self._deps.package_version,
-                            runner_schema_version=(
-                                assignment.runner_config.schema_version
-                            ),
-                            experiment_schema_version=EXPERIMENT_SCHEMA_VERSION,
-                            matrix_schema_version=EXPERIMENT_MATRIX_SCHEMA_VERSION,
-                            derivation_version=(
-                                assignment.runner_config.derivation_version
-                            ),
+                if archive is not None:
+                    if cultural_options is not None:
+                        failure = _check_existing_cultural_artifacts(
+                            store,
+                            cell=cell,
+                            assignment=assignment,
                             matrix_fingerprint=matrix_fp,
-                            cell_fingerprint=cell.cell_fingerprint,
-                            config_fingerprint=cell.config_fingerprint,
-                            code_revision=self._deps.code_revision,
+                            options=cultural_options,
+                            source_revision=source_revision,
                         )
-                        store.write_completion(
-                            MatrixCompletionRecord(
-                                cell_id=cell_id,
-                                run_id=assignment.run_id.value,
-                                stop_reason=_archive_stop_reason(archive),
-                                version_identity=identity,
-                            )
-                        )
-                        if not _civilization_ready(self._deps, assignment.run_id.value):
+                        if failure is not None:
                             store.transition(
                                 cell_id,
                                 state=MatrixCellState.FAILED,
-                                last_error_code="civilization_capture_missing",
+                                last_error_code=failure,
                                 run_id=assignment.run_id.value,
                             )
                             failed += 1
+                            _LOG.error(
+                                "matrix_cultural_capture_adoption_failed "
+                                "cell_id=%s reason_code=%s",
+                                cell_id,
+                                failure,
+                            )
                             if spec.execution.stop_on_first_error:
                                 stop_batch = True
                             return
-                        store.transition(cell_id, state=MatrixCellState.SKIPPED_VALID)
-                        skipped_valid += 1
-                        _LOG.info(
-                            "matrix_cell_archive_adopted",
-                            extra={
-                                "experiment": {
-                                    "cell_id": cell_id,
-                                    "attempt_id": archive.attempt_id,
-                                }
-                            },
-                        )
-                        return
-                    if (
-                        assignment.runner_config.persistence.durable
-                        and self._deps.durable_origin_exists is not None
-                        and self._deps.durable_origin_exists(assignment.run_id.value)
-                    ):
-                        store.transition(
-                            cell_id,
-                            state=MatrixCellState.FAILED,
-                            attempt_count=attempt,
-                            last_error_code="durable_origin_rerun_unsupported",
-                            run_id=assignment.run_id.value,
-                        )
-                        failed += 1
-                        if spec.execution.stop_on_first_error:
-                            stop_batch = True
-                        return
-                    context = (
-                        None
-                        if self._deps.generational_contexts is None
-                        else self._deps.generational_contexts(assignment, cell.cell_id)
-                    )
-                    if (
-                        assignment.runner_config.generational_run is not None
-                        and context is None
-                    ):
-                        store.transition(
-                            cell_id,
-                            state=MatrixCellState.FAILED,
-                            attempt_count=attempt,
-                            last_error_code="generational_context_required",
-                            run_id=assignment.run_id.value,
-                        )
-                        failed += 1
-                        if spec.execution.stop_on_first_error:
-                            stop_batch = True
-                        return
-                    try:
-                        if (
-                            assignment.runner_config.generational_run is not None
-                            and context is not None
-                        ):
-                            from experiments.generational_execution import (
-                                GenerationalExecutionContext,
-                                execute_generational_assignment,
-                            )
-
-                            if (
-                                cultural_options is not None
-                                and type(context) is GenerationalExecutionContext
-                            ):
-                                context = replace(
-                                    context, cultural_capture=cultural_options
-                                )
-                            if type(context) is GenerationalExecutionContext:
-                                context = replace(
-                                    context,
-                                    civilization_installer=(
-                                        self._deps.civilization_installer
-                                    ),
-                                    civilization_finalizer=(
-                                        self._deps.civilization_finalizer
-                                    ),
-                                )
-                            arm = await execute_generational_assignment(
-                                assignment,
-                                context,  # type: ignore[arg-type]
-                            )
-                        else:
-                            arm = await run_one_assignment(
-                                assignment,
-                                capture_options=cultural_options,
-                                source_revision=source_revision,
-                                civilization_installer=self._deps.civilization_installer,
-                                civilization_finalizer=self._deps.civilization_finalizer,
-                                civilization_require_durable=(
-                                    self._deps.civilization_require_durable
-                                ),
-                            )
-                    except Exception as exc:
-                        reason = type(exc).__name__
-                        retryable = (
-                            reason in spec.execution.retry_policy.transient_reason_codes
-                        )
-                        if (
-                            retryable
-                            and attempt < spec.execution.retry_policy.max_attempts
-                        ):
-                            store.transition(
-                                cell_id,
-                                state=MatrixCellState.PENDING,
-                                attempt_count=attempt,
-                                last_error_code=reason,
-                            )
-                            _LOG.warning(
-                                "matrix_cell_retry",
-                                extra={
-                                    "experiment": {
-                                        "cell_id": cell_id,
-                                        "attempt_count": attempt,
-                                        "reason_code": reason,
-                                    }
-                                },
-                            )
-                            continue
-                        store.transition(
-                            cell_id,
-                            state=MatrixCellState.FAILED,
-                            attempt_count=attempt,
-                            last_error_code=reason,
-                        )
-                        failed += 1
-                        if spec.execution.stop_on_first_error:
-                            stop_batch = True
-                        return
-
-                    if not _stop_is_success(arm.runner_result):
-                        store.transition(
-                            cell_id,
-                            state=MatrixCellState.FAILED,
-                            attempt_count=attempt,
-                            last_error_code=arm.runner_result.stop_reason.value,
-                            run_id=assignment.run_id.value,
-                            stop_reason=arm.runner_result.stop_reason.value,
-                        )
-                        failed += 1
-                        if spec.execution.stop_on_first_error:
-                            stop_batch = True
-                        return
-
                     identity = RunVersionIdentity(
                         package_version=self._deps.package_version,
-                        runner_schema_version=(assignment.runner_config.schema_version),
+                        runner_schema_version=(
+                            assignment.runner_config.schema_version
+                        ),
                         experiment_schema_version=EXPERIMENT_SCHEMA_VERSION,
                         matrix_schema_version=EXPERIMENT_MATRIX_SCHEMA_VERSION,
                         derivation_version=(
@@ -837,80 +662,275 @@ class MatrixBatchRunner:
                         config_fingerprint=cell.config_fingerprint,
                         code_revision=self._deps.code_revision,
                     )
-                    if cultural_options is not None:
-                        try:
-                            _write_cultural_artifacts(
-                                store,
-                                arm=arm,
-                                cell=cell,
-                                assignment=assignment,
-                                matrix_fingerprint=matrix_fp,
-                                options=cultural_options,
-                            )
-                        except Exception as exc:
-                            raw_code = getattr(exc, "code", None)
-                            if raw_code == "artifact_conflict":
-                                reason = "cultural_artifact_conflict"
-                            elif raw_code == "cultural_capture_missing":
-                                reason = "cultural_capture_missing"
-                            elif raw_code in {
-                                "too_large",
-                                "excessive_depth",
-                                "invalid_evidence_source",
-                                "digest_mismatch",
-                                "cultural_batch_budget_exceeded",
-                                "cultural_evidence_digest_mismatch",
-                            }:
-                                reason = "cultural_artifact_invalid"
-                            else:
-                                reason = "cultural_artifact_write_failed"
-                            store.transition(
-                                cell_id,
-                                state=MatrixCellState.FAILED,
-                                attempt_count=attempt,
-                                last_error_code=reason,
-                                run_id=assignment.run_id.value,
-                            )
-                            failed += 1
-                            _LOG.error(
-                                "matrix_cultural_artifact_write_failed "
-                                "cell_id=%s reason_code=%s",
-                                cell_id,
-                                reason,
-                            )
-                            if spec.execution.stop_on_first_error:
-                                stop_batch = True
-                            return
                     store.write_completion(
                         MatrixCompletionRecord(
                             cell_id=cell_id,
                             run_id=assignment.run_id.value,
-                            stop_reason=arm.runner_result.stop_reason,
+                            stop_reason=_archive_stop_reason(archive),
                             version_identity=identity,
                         )
                     )
-                    try:
-                        from experiments.collectors import assemble_arm_metric_bundle
+                    if not _civilization_ready(self._deps, assignment.run_id.value):
+                        store.transition(
+                            cell_id,
+                            state=MatrixCellState.FAILED,
+                            last_error_code="civilization_capture_missing",
+                            run_id=assignment.run_id.value,
+                        )
+                        failed += 1
+                        if spec.execution.stop_on_first_error:
+                            stop_batch = True
+                        return
+                    store.transition(cell_id, state=MatrixCellState.SKIPPED_VALID)
+                    skipped_valid += 1
+                    _LOG.info(
+                        "matrix_cell_archive_adopted",
+                        extra={
+                            "experiment": {
+                                "cell_id": cell_id,
+                                "attempt_id": archive.attempt_id,
+                            }
+                        },
+                    )
+                    return
+                if (
+                    assignment.runner_config.persistence.durable
+                    and self._deps.durable_origin_exists is not None
+                    and self._deps.durable_origin_exists(assignment.run_id.value)
+                ):
+                    store.transition(
+                        cell_id,
+                        state=MatrixCellState.FAILED,
+                        attempt_count=attempt,
+                        last_error_code="durable_origin_rerun_unsupported",
+                        run_id=assignment.run_id.value,
+                    )
+                    failed += 1
+                    if spec.execution.stop_on_first_error:
+                        stop_batch = True
+                    return
+                context = (
+                    None
+                    if self._deps.generational_contexts is None
+                    else self._deps.generational_contexts(assignment, cell.cell_id)
+                )
+                if (
+                    assignment.runner_config.generational_run is not None
+                    and context is None
+                ):
+                    store.transition(
+                        cell_id,
+                        state=MatrixCellState.FAILED,
+                        attempt_count=attempt,
+                        last_error_code="generational_context_required",
+                        run_id=assignment.run_id.value,
+                    )
+                    failed += 1
+                    if spec.execution.stop_on_first_error:
+                        stop_batch = True
+                    return
+                try:
+                    if (
+                        assignment.runner_config.generational_run is not None
+                        and context is not None
+                    ):
+                        from experiments.generational_execution import (
+                            GenerationalExecutionContext,
+                            execute_generational_assignment,
+                        )
 
-                        bundle = assemble_arm_metric_bundle(arm)
-                        write_metrics = getattr(store, "write_metric_documents", None)
-                        if write_metrics is not None:
-                            write_metrics(cell_id, bundle.documents)
-                    except Exception:
+                        if (
+                            cultural_options is not None
+                            and type(context) is GenerationalExecutionContext
+                        ):
+                            context = replace(
+                                context, cultural_capture=cultural_options
+                            )
+                        if type(context) is GenerationalExecutionContext:
+                            context = replace(
+                                context,
+                                civilization_installer=(
+                                    self._deps.civilization_installer
+                                ),
+                                civilization_finalizer=(
+                                    self._deps.civilization_finalizer
+                                ),
+                            )
+                        arm = await execute_generational_assignment(
+                            assignment,
+                            context,  # type: ignore[arg-type]
+                        )
+                    else:
+                        arm = await run_one_assignment(
+                            assignment,
+                            capture_options=cultural_options,
+                            source_revision=source_revision,
+                            civilization_installer=self._deps.civilization_installer,
+                            civilization_finalizer=self._deps.civilization_finalizer,
+                            civilization_require_durable=(
+                                self._deps.civilization_require_durable
+                            ),
+                        )
+                except Exception as exc:
+                    reason = type(exc).__name__
+                    retryable = (
+                        reason in spec.execution.retry_policy.transient_reason_codes
+                    )
+                    if (
+                        retryable
+                        and attempt < spec.execution.retry_policy.max_attempts
+                    ):
+                        store.transition(
+                            cell_id,
+                            state=MatrixCellState.PENDING,
+                            attempt_count=attempt,
+                            last_error_code=reason,
+                        )
                         _LOG.warning(
-                            "matrix_metric_sidecar_skip",
+                            "matrix_cell_retry",
                             extra={
                                 "experiment": {
                                     "cell_id": cell_id,
-                                    "reason_code": "metric_sidecar_failed",
+                                    "attempt_count": attempt,
+                                    "reason_code": reason,
                                 }
                             },
                         )
-                    arm_results.append(arm)
-                    completed += 1
+                        continue
+                    store.transition(
+                        cell_id,
+                        state=MatrixCellState.FAILED,
+                        attempt_count=attempt,
+                        last_error_code=reason,
+                    )
+                    failed += 1
+                    if spec.execution.stop_on_first_error:
+                        stop_batch = True
                     return
 
-        await asyncio.gather(*(_run_cell(cell_id) for cell_id in pending_ids))
+                if not _stop_is_success(arm.runner_result):
+                    store.transition(
+                        cell_id,
+                        state=MatrixCellState.FAILED,
+                        attempt_count=attempt,
+                        last_error_code=arm.runner_result.stop_reason.value,
+                        run_id=assignment.run_id.value,
+                        stop_reason=arm.runner_result.stop_reason.value,
+                    )
+                    failed += 1
+                    if spec.execution.stop_on_first_error:
+                        stop_batch = True
+                    return
+
+                identity = RunVersionIdentity(
+                    package_version=self._deps.package_version,
+                    runner_schema_version=(assignment.runner_config.schema_version),
+                    experiment_schema_version=EXPERIMENT_SCHEMA_VERSION,
+                    matrix_schema_version=EXPERIMENT_MATRIX_SCHEMA_VERSION,
+                    derivation_version=(
+                        assignment.runner_config.derivation_version
+                    ),
+                    matrix_fingerprint=matrix_fp,
+                    cell_fingerprint=cell.cell_fingerprint,
+                    config_fingerprint=cell.config_fingerprint,
+                    code_revision=self._deps.code_revision,
+                )
+                if cultural_options is not None:
+                    try:
+                        _write_cultural_artifacts(
+                            store,
+                            arm=arm,
+                            cell=cell,
+                            assignment=assignment,
+                            matrix_fingerprint=matrix_fp,
+                            options=cultural_options,
+                        )
+                    except Exception as exc:
+                        raw_code = getattr(exc, "code", None)
+                        if raw_code == "artifact_conflict":
+                            reason = "cultural_artifact_conflict"
+                        elif raw_code == "cultural_capture_missing":
+                            reason = "cultural_capture_missing"
+                        elif raw_code in {
+                            "too_large",
+                            "excessive_depth",
+                            "invalid_evidence_source",
+                            "digest_mismatch",
+                            "cultural_batch_budget_exceeded",
+                            "cultural_evidence_digest_mismatch",
+                        }:
+                            reason = "cultural_artifact_invalid"
+                        else:
+                            reason = "cultural_artifact_write_failed"
+                        store.transition(
+                            cell_id,
+                            state=MatrixCellState.FAILED,
+                            attempt_count=attempt,
+                            last_error_code=reason,
+                            run_id=assignment.run_id.value,
+                        )
+                        failed += 1
+                        _LOG.error(
+                            "matrix_cultural_artifact_write_failed "
+                            "cell_id=%s reason_code=%s",
+                            cell_id,
+                            reason,
+                        )
+                        if spec.execution.stop_on_first_error:
+                            stop_batch = True
+                        return
+                store.write_completion(
+                    MatrixCompletionRecord(
+                        cell_id=cell_id,
+                        run_id=assignment.run_id.value,
+                        stop_reason=arm.runner_result.stop_reason,
+                        version_identity=identity,
+                    )
+                )
+                try:
+                    from experiments.collectors import assemble_arm_metric_bundle
+
+                    bundle = assemble_arm_metric_bundle(arm)
+                    write_metrics = getattr(store, "write_metric_documents", None)
+                    if write_metrics is not None:
+                        write_metrics(cell_id, bundle.documents)
+                except Exception:
+                    _LOG.warning(
+                        "matrix_metric_sidecar_skip",
+                        extra={
+                            "experiment": {
+                                "cell_id": cell_id,
+                                "reason_code": "metric_sidecar_failed",
+                            }
+                        },
+                    )
+                arm_results.append(arm)
+                completed += 1
+                return
+
+        worker_count = min(max_concurrency, len(pending_ids))
+        pending_iter = iter(pending_ids)
+        worker_tasks: list[asyncio.Task[None]] = []
+
+        async def _worker() -> None:
+            while True:
+                try:
+                    cell_id = next(pending_iter)
+                except StopIteration:
+                    return
+                if stop_batch:
+                    return
+                await _run_cell(cell_id)
+
+        for _ in range(worker_count):
+            worker_tasks.append(asyncio.create_task(_worker()))
+        try:
+            await asyncio.gather(*worker_tasks)
+        except BaseException:
+            for task in worker_tasks:
+                task.cancel()
+            await asyncio.gather(*worker_tasks, return_exceptions=True)
+            raise
         _LOG.info(
             "matrix_batch_complete",
             extra={

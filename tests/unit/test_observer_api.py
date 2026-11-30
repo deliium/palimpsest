@@ -596,3 +596,128 @@ async def test_state_event_cursor_is_optional_and_read_only(
     assert "observer_event_fold" in caplog.text
     assert "through_sequence=" in caplog.text
     assert "observer_replay_loaded" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_observer_events_scan_cursor_is_opt_in_and_lossless() -> None:
+    app = _app()
+    async with _client(app) as client:
+        legacy = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={
+                "event_type": "AGENT_MOVED",
+                "catch_up": "true",
+                "limit": 1,
+            },
+        )
+        opted = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={
+                "event_type": "AGENT_MOVED",
+                "catch_up": "true",
+                "limit": 1,
+                "include_scan_cursor": "true",
+            },
+        )
+    assert legacy.status_code == 200
+    assert opted.status_code == 200
+    assert "scan_cursor" not in legacy.json()
+    payload = opted.json()
+    assert payload["scan_cursor"] is not None
+    assert payload["scan_cursor"]["after_tick"] >= 0
+    assert payload["scan_cursor"]["after_sequence"] >= 0
+    delivered = payload["events"][-1] if payload["events"] else None
+    if delivered is not None:
+        assert (
+            payload["scan_cursor"]["after_tick"],
+            payload["scan_cursor"]["after_sequence"],
+        ) >= (delivered["tick"], delivered["sequence"])
+
+
+@pytest.mark.asyncio
+async def test_observer_events_saturation_returns_observer_overloaded() -> None:
+    from api.observer_admission import ObserverAdmission
+
+    app = _app()
+    admission = ObserverAdmission(max_sessions=2, max_concurrent_reads=1)
+    app.state.observer_admission = admission
+    assert admission.try_acquire_read()
+    async with _client(app) as client:
+        saturated = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={"limit": 1},
+        )
+        admission.release_read()
+        recovered = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={"limit": 1},
+        )
+    assert saturated.status_code == 503
+    assert saturated.json()["code"] == "observer_overloaded"
+    assert recovered.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_observer_head_tick_matches_frame_state() -> None:
+    from observer.version import DEFAULT_LAYOUT_ID
+
+    app = _app()
+    service = app.state.observer_service
+    frame = await service.state(RUN_ID, tick=None, layout_id=DEFAULT_LAYOUT_ID)
+    assert await service.head_tick(RUN_ID) == frame.world.tick
+
+
+@pytest.mark.filterwarnings("ignore::Warning")
+def test_observer_stream_session_capacity_is_released_and_reusable() -> None:
+    from starlette.testclient import TestClient, WebSocketDenialResponse
+    from starlette.websockets import WebSocketDisconnect
+
+    from api.observer_admission import ObserverAdmission
+
+    app = _app()
+    admission = ObserverAdmission(max_sessions=1, max_concurrent_reads=1)
+    app.state.observer_admission = admission
+    url = f"/v1/simulations/{RUN_ID}/observer/stream"
+    with TestClient(app) as client:
+        assert admission.try_acquire_session()
+        with pytest.raises((WebSocketDisconnect, WebSocketDenialResponse)):
+            with client.websocket_connect(url) as websocket:
+                websocket.receive_json()
+        admission.release_session()
+        with client.websocket_connect(url) as websocket:
+            hello = websocket.receive_json()
+            assert hello["kind"] == "hello"
+        assert admission.active_sessions == 0
+
+
+@pytest.mark.filterwarnings("ignore::Warning")
+def test_observer_stream_read_saturation_closes_after_upgrade() -> None:
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    class _DenyReadsAfterSetup:
+        def __init__(self) -> None:
+            self.reads = 0
+
+        def try_acquire_session(self) -> bool:
+            return True
+
+        def release_session(self) -> None:
+            return None
+
+        def try_acquire_read(self) -> bool:
+            self.reads += 1
+            return self.reads <= 2
+
+        def release_read(self) -> None:
+            return None
+
+    app = _app()
+    app.state.observer_admission = _DenyReadsAfterSetup()
+    url = f"/v1/simulations/{RUN_ID}/observer/stream"
+    with TestClient(app) as client:
+        with client.websocket_connect(url) as websocket:
+            assert websocket.receive_json()["kind"] == "hello"
+            with pytest.raises(WebSocketDisconnect) as exc_info:
+                websocket.receive_json()
+        assert exc_info.value.code == 1013

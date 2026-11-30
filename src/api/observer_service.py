@@ -36,6 +36,7 @@ from api.observer_schemas import (
     ObserverRelationshipPageOut,
     ObserverRelationshipSummaryOut,
     ObserverRunOut,
+    ObserverScanCursorOut,
     ObserverTickPageOut,
     ObserverTickSummaryOut,
 )
@@ -424,6 +425,7 @@ class ObserverReadService:
         event_type: str | None = None,
         location_id: str | None = None,
         catch_up: bool = False,
+        include_scan_cursor: bool = False,
     ) -> ObserverEventPageOut:
         """Page adapted observer events with optional presentation filters.
 
@@ -451,6 +453,9 @@ class ObserverReadService:
 
         adapted: list[ObserverEvent] = []
         pages = 0
+        scan_tick = cursor_tick
+        scan_sequence = cursor_sequence
+        possible_remaining = False
         needs_scan = (
             catch_up
             or location_id is not None
@@ -462,8 +467,8 @@ class ObserverReadService:
         while pages < max_pages and len(adapted) < limit:
             page = await self._replay.read_event_keyset_page(
                 typed,
-                after_tick=cursor_tick,
-                after_sequence=cursor_sequence,
+                after_tick=scan_tick,
+                after_sequence=scan_sequence,
                 limit=limit,
                 actor_id=agent_id,
                 event_type=domain_event_type,
@@ -471,8 +476,13 @@ class ObserverReadService:
             )
             pages += 1
             if not page.events:
+                possible_remaining = False
                 break
             for event in page.events:
+                # Advance only for examined rows so an unexamined visible event
+                # can never be skipped by a later request.
+                scan_tick = event.tick
+                scan_sequence = event.sequence
                 item = adapt_event(event)
                 if event_type is not None and not _event_matches_type(item, event_type):
                     continue
@@ -485,12 +495,10 @@ class ObserverReadService:
                 adapted.append(item)
                 if len(adapted) >= limit:
                     break
-            last = page.events[-1]
-            cursor_tick = last.tick
-            cursor_sequence = last.sequence
-            if len(page.events) < limit and not needs_scan:
+            possible_remaining = len(page.events) == limit
+            if len(adapted) >= limit:
                 break
-            if not needs_scan:
+            if not needs_scan or not possible_remaining:
                 break
 
         if catch_up:
@@ -509,12 +517,31 @@ class ObserverReadService:
                 ",".join(filter_codes),
                 len(adapted),
             )
-        return ObserverEventPageOut(
+        page_out = ObserverEventPageOut(
             run_id=run_id,
             count=len(adapted),
             events=tuple(_event_out(item) for item in adapted),
             limit=limit,
         )
+        if (
+            include_scan_cursor
+            and possible_remaining
+            and (scan_tick, scan_sequence) > (cursor_tick, cursor_sequence)
+            and scan_tick < head.next_tick.value
+        ):
+            page_out = page_out.model_copy(
+                update={
+                    "scan_cursor": ObserverScanCursorOut(
+                        after_tick=scan_tick, after_sequence=scan_sequence
+                    )
+                }
+            )
+        return page_out
+
+    async def head_tick(self, run_id: str) -> int:
+        """Lightweight pinned durable head without folding a full frame."""
+        head = await self._head(run_id)
+        return head.next_tick.value
 
     async def ticks(
         self,
