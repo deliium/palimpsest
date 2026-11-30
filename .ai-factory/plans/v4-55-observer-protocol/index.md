@@ -125,7 +125,7 @@ Authority: Original Request governs scope and naming; `AGENTS.md`, `.ai-factory/
 ### Phase 5: Godot objective presentation and release verification
 
 - [x] Task 8: Render only authorized ordinary objective facts in Godot ([details](phase-05-godot-and-verification.md#task-8-render-only-authorized-ordinary-objective-facts-in-godot)) (depends on 6–7).
-- [ ] Task 9: Qualify durable seek and document the extension ([details](phase-05-godot-and-verification.md#task-9-qualify-durable-seek-and-document-the-extension)) (depends on 8).
+- [x] Task 9: Qualify durable seek and document the extension ([details](phase-05-godot-and-verification.md#task-9-qualify-durable-seek-and-document-the-extension)) (depends on 8).
 
 ## Commit Plan
 

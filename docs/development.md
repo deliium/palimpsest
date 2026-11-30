@@ -984,3 +984,23 @@ uv run --frozen --python 3.12.14 lint-imports
 Durable replay, browser acceptance, and the pinned Godot protocol suite remain
 environment-gated. Record them as UNEXECUTED when PostgreSQL, attested Compose
 fixtures, Playwright, or the pinned Godot 4.7.2 binary are unavailable.
+
+### V4-55 verification receipt (2026-11-30)
+
+Executed locally:
+
+- V4 unit/architecture selection: `62 passed`.
+- Disposable PostgreSQL lane: `PALIMPSEST_TEST_DATABASE_URL` pointed at a
+  disposable `palimpsest_test` pgvector container; `2 passed`
+  (`test_observer_v4_replay.py`, `test_observer_stream_backpressure.py`).
+- Selected durable replay lane: `4 passed`, `3 failed` on a pre-existing
+  `infrastructure is not None` codec-v22 assertion in disease/ecology/
+  overexploitation durable restore. Those failures are outside V4-55 and do not
+  touch the V4 projection path.
+- Pinned Godot 4.7.2: editor pass clean; protocol suite `failed=0`, including
+  `test_v4_objective_source.gd`.
+- `ruff`, `mypy` and `lint-imports` green on changed files.
+
+Unexecuted: Compose browser acceptance for the V4 panel. Docker bridge
+networking is unavailable in this environment; the gate remains open rather
+than passed.

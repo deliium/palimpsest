@@ -179,7 +179,7 @@ func _rebuild() -> void:
 			continue
 		if not _row_matches_layer(row):
 			continue
-		var route_row := (
+		var route_row: bool = (
 			row.has("origin_location_id") and row.has("destination_location_id")
 		)
 		var row_layer := _layer
