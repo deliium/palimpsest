@@ -12,7 +12,7 @@ import logging
 import time
 from typing import Final
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from experiments.persistence import PersistedReconstructionRow
@@ -221,10 +221,33 @@ class SqlAlchemyObjectiveEvidenceLoader:
 class SqlAlchemySubjectiveEvidenceLoader:
     """Run/owner-scoped subjective evidence loader (debug surface)."""
 
-    __slots__ = ("_session_factory",)
+    __slots__ = ("_code_point_order", "_session_factory")
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
+        self._code_point_order: bool | None = None
+
+    async def _supports_code_point_keyset(self, session: AsyncSession) -> bool:
+        """Only push the ID comparison down when database order is code-point.
+
+        The cursor predicate compares with explicit C collation while ORDER BY
+        keeps the column collation, matching the previous Python comparison.
+        On a locale-sensitive deployment that equivalence is not established,
+        so the unchanged in-Python path is used instead.
+        """
+        if self._code_point_order is not None:
+            return self._code_point_order
+        collate = (
+            await session.execute(
+                text(
+                    "SELECT datcollate FROM pg_database "
+                    "WHERE datname = current_database()"
+                )
+            )
+        ).scalar_one()
+        supported = str(collate).upper() in {"C", "POSIX", "C.UTF-8"}
+        self._code_point_order = supported
+        return supported
 
     async def load_traces_page(
         self,
@@ -540,6 +563,7 @@ class SqlAlchemySubjectiveEvidenceLoader:
             high_water_field="relationships",
             query_type="relationships",
             owner_column="source_id",
+            pushdown_unpinned=True,
         )
 
     async def _load_memory_id_page(
@@ -650,6 +674,7 @@ class SqlAlchemySubjectiveEvidenceLoader:
         high_water_field: str,
         query_type: str,
         owner_column: str = "owner_id",
+        pushdown_unpinned: bool = False,
     ) -> SubjectiveInspectionPage:
         run_id = RunId(run_id).value
         owner_id = AgentId(owner_id).value
@@ -664,6 +689,61 @@ class SqlAlchemySubjectiveEvidenceLoader:
             await _require_run(
                 session, run_id=run_id, operation=f"load_{query_type}_page"
             )
+            if (
+                pushdown_unpinned
+                and manifest is None
+                and await self._supports_code_point_keyset(session)
+            ):
+                stmt = select(tick_col, id_col).where(
+                    orm_cls.run_id == run_id, owner_col == owner_id
+                )
+                if after is not None:
+                    stmt = stmt.where(
+                        or_(
+                            tick_col > after_tick,
+                            and_(
+                                tick_col == after_tick,
+                                id_col.collate("C") > after_id,
+                            ),
+                        )
+                    )
+                stmt = stmt.order_by(tick_col, id_col).limit(limit + 1)
+                selected = list((await session.execute(stmt)).all())
+                has_more = len(selected) > limit
+                selected = selected[:limit]
+                next_cursor: MemoryKeysetCursor | None = None
+                if has_more and selected:
+                    last_tick, last_id = selected[-1]
+                    next_cursor = MemoryKeysetCursor(
+                        created_tick=int(last_tick), row_id=last_id
+                    )
+                page = SubjectiveInspectionPage(
+                    run_id=run_id,
+                    owner_id=owner_id,
+                    limit=limit,
+                    item_count=len(selected),
+                    next_cursor=next_cursor,
+                    availability=InspectionAvailability.AVAILABLE,
+                    content_available=True,
+                    manifest_hash=None,
+                )
+                _LOG.debug(
+                    "subjective_relationships_page_complete",
+                    extra={
+                        "operation": f"load_{query_type}_page",
+                        "query_type": query_type,
+                        "run_id": run_id,
+                        "owner_id": owner_id,
+                        "limit": limit,
+                        "count": page.item_count,
+                        "availability": page.availability.value,
+                        "duration_ms": round(
+                            (time.perf_counter() - started) * 1000, 3
+                        ),
+                        "path": "sql_keyset",
+                    },
+                )
+                return page
             rows: list[object] = list(
                 (
                     await session.execute(

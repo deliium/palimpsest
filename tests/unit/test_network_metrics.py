@@ -182,3 +182,127 @@ def test_empty_and_one_node_network() -> None:
     assert one.values["mean_degree_centrality"] is None
     assert one.values["mean_betweenness_centrality"] is None
     assert one.values["mean_closeness_centrality"] is None
+
+
+def _reference_latest(
+    rows: list[RelationshipEdgeRow],
+    *,
+    agent_ids: list[str] | None = None,
+    trust_threshold: float = 0.0,
+    drop_dead: bool = False,
+    death_ticks: dict[str, int] | None = None,
+) -> tuple[dict[tuple[str, str], RelationshipEdgeRow], set[str]]:
+    """Stable-sort selection retained as the parity reference."""
+    deaths = dict(death_ticks or {})
+    latest: dict[tuple[str, str], RelationshipEdgeRow] = {}
+    nodes: set[str] = set(agent_ids or ())
+    for row in sorted(
+        rows,
+        key=lambda item: (
+            item.source_id,
+            item.target_id,
+            item.logical_tick,
+            item.ordinal,
+        ),
+    ):
+        nodes.add(row.source_id)
+        nodes.add(row.target_id)
+        if row.activation_state != "active":
+            continue
+        if row.trust is None:
+            continue
+        if abs(row.trust) < trust_threshold:
+            continue
+        if row.trust_confidence is not None and row.trust_confidence < trust_threshold:
+            continue
+        latest[(row.source_id, row.target_id)] = row
+    if drop_dead:
+        nodes = {node for node in nodes if node not in deaths}
+    return latest, nodes
+
+
+def test_one_pass_selection_matches_stable_sort_reference() -> None:
+    rows = [
+        RelationshipEdgeRow(
+            source_id="a",
+            target_id="b",
+            logical_tick=2,
+            activation_state="active",
+            trust=0.4,
+            ordinal=0,
+        ),
+        RelationshipEdgeRow(
+            source_id="a",
+            target_id="b",
+            logical_tick=2,
+            activation_state="active",
+            trust=0.7,
+            ordinal=0,
+        ),
+        RelationshipEdgeRow(
+            source_id="a",
+            target_id="b",
+            logical_tick=1,
+            activation_state="active",
+            trust=0.9,
+            ordinal=3,
+        ),
+        RelationshipEdgeRow(
+            source_id="c",
+            target_id="d",
+            logical_tick=0,
+            activation_state="inactive",
+            trust=0.9,
+        ),
+        RelationshipEdgeRow(
+            source_id="c",
+            target_id="d",
+            logical_tick=1,
+            activation_state="active",
+            trust=None,
+        ),
+    ]
+    for candidate_rows in (
+        rows,
+        list(reversed(rows)),
+        [rows[1], rows[4], rows[0], rows[3], rows[2]],
+    ):
+        latest, nodes = _reference_latest(
+            candidate_rows, agent_ids=["z"], drop_dead=True, death_ticks={"z": 1}
+        )
+        graph = build_signed_trust_digraph(
+            candidate_rows, agent_ids=["z"], drop_dead=True, death_ticks={"z": 1}
+        )
+        assert sorted(graph.nodes) == sorted(nodes - {"z"})
+        expected_edges = {
+            (source, target): row.trust
+            for (source, target), row in latest.items()
+            if source in graph and target in graph
+        }
+        assert {
+            (source, target): graph[source][target]["weight"]
+            for source, target in graph.edges()
+        } == expected_edges
+
+
+def test_one_pass_selection_keeps_later_input_tie_winner() -> None:
+    first = RelationshipEdgeRow(
+        source_id="a",
+        target_id="b",
+        logical_tick=3,
+        activation_state="active",
+        trust=0.2,
+        ordinal=1,
+    )
+    second = RelationshipEdgeRow(
+        source_id="a",
+        target_id="b",
+        logical_tick=3,
+        activation_state="active",
+        trust=0.6,
+        ordinal=1,
+    )
+    forward = build_signed_trust_digraph([first, second])
+    reverse = build_signed_trust_digraph([second, first])
+    assert forward["a"]["b"]["weight"] == 0.6
+    assert reverse["a"]["b"]["weight"] == 0.2

@@ -2776,14 +2776,29 @@ class SimulationRunner:
 
         The complete registration roster and every historical export remain in
         ``_runtimes``/``_agents``. Ordinals are never compacted or reused.
+        Retirement prepares a cohort first (across awaited exports) and then
+        swaps every successful pair in ordinal order without an intervening
+        await, so a large death cohort builds one replacement roster.
         """
         before = len(self._active_ordinals)
-        for ordinal in tuple(self._active_ordinals):
-            runtime = self._runtimes[ordinal]
-            if runtime.status is not AgentRuntimeStatus.TERMINAL:
-                continue
-            if self._factories.retention_policy.retire_dead_owners:
-                await self._freeze_retired_owner(ordinal)
+        terminal = [
+            ordinal
+            for ordinal in tuple(self._active_ordinals)
+            if self._runtimes[ordinal].status is AgentRuntimeStatus.TERMINAL
+        ]
+        if terminal and self._factories.retention_policy.retire_dead_owners:
+            prepared: list[tuple[int, RetiredOwnerRecord, RetiredOwnerBundle]] = []
+            for ordinal in terminal:
+                prepared_owner = await self._prepare_retired_owner(ordinal)
+                if prepared_owner is not None:
+                    prepared.append(prepared_owner)
+            if prepared:
+                agents = list(self._agents)
+                for ordinal, record, retired_bundle in prepared:
+                    self._apply_retired_owner(
+                        ordinal, record, retired_bundle, agents
+                    )
+                self._agents = tuple(agents)
         self._active_ordinals = [
             ordinal
             for ordinal in self._active_ordinals
@@ -2802,10 +2817,13 @@ class SimulationRunner:
                 len(self._runtimes),
             )
 
-    async def _freeze_retired_owner(self, ordinal: int) -> None:
+    async def _prepare_retired_owner(
+        self, ordinal: int
+    ) -> tuple[int, RetiredOwnerRecord, RetiredOwnerBundle] | None:
+        """Export one terminal owner without mutating live runner state."""
         runtime = self._runtimes[ordinal]
         if runtime.retired_record is not None:
-            return
+            return None
         bundle = self._agents[ordinal]
         if not isinstance(bundle.bundle, ForkCapableSubjectiveOwnerBundle):
             self._retirement_unsupported_count += 1
@@ -2815,7 +2833,7 @@ class SimulationRunner:
                 self._run_id.value,
                 runtime.agent_id.value,
             )
-            return
+            return None
         # TERMINAL is entered only from a dead-self observation in this runtime;
         # it is not an error-terminal status.
         try:
@@ -2842,9 +2860,29 @@ class SimulationRunner:
                 cultural_channels=runtime.retirement_cultural_channels(),
                 civilization_enabled=runtime.retirement_civilization_flags(),
             )
-            retired_bundle = RetiredOwnerBundle(record)
+            return ordinal, record, RetiredOwnerBundle(record)
+        except Exception as exc:
+            _LOG.warning(
+                "runner_retirement_failed run_id=%s agent_id=%s reason_code=%s",
+                self._run_id.value,
+                runtime.agent_id.value,
+                type(exc).__name__,
+            )
+            self._retirement_unsupported_count += 1
+            return None
+
+    def _apply_retired_owner(
+        self,
+        ordinal: int,
+        record: RetiredOwnerRecord,
+        retired_bundle: RetiredOwnerBundle,
+        agents: list[_AgentBundle],
+    ) -> None:
+        """Swap one prepared runtime/roster pair with no intervening await."""
+        runtime = self._runtimes[ordinal]
+        try:
             runtime.freeze_terminal(record)
-            replacement = _AgentBundle(
+            agents[ordinal] = _AgentBundle(
                 runtime=runtime,
                 bundle=retired_bundle,
                 memory_service=retired_bundle.memory,
@@ -2853,9 +2891,6 @@ class SimulationRunner:
                 subjective_state=retired_bundle.commit_service,
                 memory_retriever=None,
             )
-            agents = list(self._agents)
-            agents[ordinal] = replacement
-            self._agents = tuple(agents)
             self._retired_owner_count += 1
             _LOG.info(
                 "runner_owner_retired run_id=%s agent_id=%s ordinal=%s "
@@ -2873,6 +2908,15 @@ class SimulationRunner:
                 type(exc).__name__,
             )
             self._retirement_unsupported_count += 1
+
+    async def _freeze_retired_owner(self, ordinal: int) -> None:
+        prepared = await self._prepare_retired_owner(ordinal)
+        if prepared is None:
+            return
+        _, record, retired_bundle = prepared
+        agents = list(self._agents)
+        self._apply_retired_owner(ordinal, record, retired_bundle, agents)
+        self._agents = tuple(agents)
 
     @classmethod
     async def from_config(

@@ -338,3 +338,86 @@ def test_concurrent_conflict_uses_existing_digest(tmp_path: Path) -> None:
         monkeypatch.setattr(os, "link", link)
         digest = publisher.publish(snapshot)
     assert digest == organization_lineage_snapshot_digest(snapshot)
+
+
+def test_reader_reuses_validated_decode_only_for_identical_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = create_organization_lineage_publisher(tmp_path)
+    assert publisher is not None
+    snapshot = _empty_snapshot()
+    publish_organization_lineage(_capture(snapshot), publisher)
+    reader = create_organization_lineage_reader(tmp_path)
+    assert reader is not None
+
+    calls = 0
+    original = lineage_fs._decode_envelope
+
+    def counting(payload: bytes, *, expected_run_id: str):
+        nonlocal calls
+        calls += 1
+        return original(payload, expected_run_id=expected_run_id)
+
+    monkeypatch.setattr(lineage_fs, "_decode_envelope", counting)
+    first = reader.load(_RUN)
+    second = reader.load(_RUN)
+    assert first == second
+    assert calls == 1
+
+    # Changed physical bytes must bypass the cached decode.
+    target = (
+        tmp_path
+        / ORGANIZATION_LINEAGE_STORE_NAMESPACE
+        / organization_lineage_run_dirname(_RUN)
+        / "snapshot.json"
+    )
+    changed = _empty_snapshot(ticks=3, last_covered=3)
+    target.write_bytes(
+        lineage_fs._encode_envelope(
+            changed, organization_lineage_snapshot_digest(changed)
+        )
+    )
+    third = reader.load(_RUN)
+    assert third is not None and third != first
+    assert calls == 2
+
+
+def test_reader_does_not_serve_stale_data_after_file_changes(tmp_path: Path) -> None:
+    publisher = create_organization_lineage_publisher(tmp_path)
+    assert publisher is not None
+    publish_organization_lineage(_capture(_empty_snapshot()), publisher)
+    reader = create_organization_lineage_reader(tmp_path)
+    assert reader is not None
+    assert reader.load(_RUN) is not None
+
+    target = (
+        tmp_path
+        / ORGANIZATION_LINEAGE_STORE_NAMESPACE
+        / organization_lineage_run_dirname(_RUN)
+        / "snapshot.json"
+    )
+    target.write_text("{}", encoding="utf-8")
+    with pytest.raises(OrganizationLineagePublicationError):
+        reader.load(_RUN)
+
+    target.unlink()
+    assert reader.load(_RUN) is None
+
+
+def test_reader_cache_is_bounded_and_evicts_oldest(tmp_path: Path) -> None:
+    publisher = create_organization_lineage_publisher(tmp_path)
+    assert publisher is not None
+    for index in range(3):
+        snapshot = _empty_snapshot(run_id=f"run-cache-{index}")
+        publish_organization_lineage(
+            _capture(snapshot), publisher
+        )
+    reader = create_organization_lineage_reader(tmp_path)
+    assert reader is not None
+    assert reader.load("run-cache-0") is not None
+    assert reader.load("run-cache-1") is not None
+    assert reader.load("run-cache-2") is not None
+    assert len(reader._cache) == 2
+    assert reader._cache_bytes <= 2 * lineage_fs._MAX_READ_BYTES
+    # The oldest entry was evicted but is still readable from disk.
+    assert reader.load("run-cache-0") is not None

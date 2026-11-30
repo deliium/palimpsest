@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from typing import Any, cast
 
@@ -97,15 +98,15 @@ async def test_retired_owner_freezes_exports_and_releases_graph() -> None:
     policy = RuntimeRetentionPolicy(retire_dead_owners=True)
     factories = RunnerDependencyFactories(retention_policy=policy)
     captured: list[tuple[object, object, object]] = []
-    original_freeze = SimulationRunner._freeze_retired_owner
+    original_prepare = SimulationRunner._prepare_retired_owner
 
-    async def capture_then_freeze(self: SimulationRunner, ordinal: int) -> None:
+    async def capture_then_prepare(self: SimulationRunner, ordinal: int) -> object:
         runtime = self._runtimes[ordinal]
         bundle = self._agents[ordinal]
         captured.append((runtime._loop, bundle.bundle, bundle.memory_service))
-        await original_freeze(self, ordinal)
+        return await original_prepare(self, ordinal)
 
-    SimulationRunner._freeze_retired_owner = capture_then_freeze  # type: ignore[method-assign]
+    SimulationRunner._prepare_retired_owner = capture_then_prepare  # type: ignore[method-assign, assignment]
     runner = await SimulationRunner.from_config(
         config, run_id=workload.run_id, factories=factories
     )
@@ -165,7 +166,7 @@ async def test_retired_owner_freezes_exports_and_releases_graph() -> None:
         runtime.freeze_terminal(record)
         assert runtime.retired_record is record
     finally:
-        SimulationRunner._freeze_retired_owner = original_freeze  # type: ignore[method-assign]
+        SimulationRunner._prepare_retired_owner = original_prepare  # type: ignore[method-assign]
         await runner.aclose()
 
 
@@ -343,3 +344,35 @@ async def test_fork_capture_restore_preserves_retired_owner_state() -> None:
 
 
 __all__: tuple[str, ...] = ()
+
+
+@pytest.mark.asyncio
+async def test_cancellation_during_cohort_preparation_keeps_live_state() -> None:
+    workload, config = _active_config(ticks=14)
+    policy = RuntimeRetentionPolicy(retire_dead_owners=True)
+    factories = RunnerDependencyFactories(retention_policy=policy)
+    original_prepare = SimulationRunner._prepare_retired_owner
+
+    async def cancel_prepare(self: SimulationRunner, ordinal: int) -> object:
+        del self, ordinal
+        raise asyncio.CancelledError()
+
+    runner = await SimulationRunner.from_config(
+        config, run_id=workload.run_id, factories=factories
+    )
+    SimulationRunner._prepare_retired_owner = cancel_prepare  # type: ignore[method-assign, assignment]
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            for _ in range(40):
+                await runner.run_tick()
+        assert runner.retired_owner_count == 0
+        assert all(
+            runtime.retired_record is None for runtime in runner.runtimes
+        )
+        assert all(
+            not isinstance(bundle.bundle, RetiredOwnerBundle)
+            for bundle in runner._agents
+        )
+    finally:
+        SimulationRunner._prepare_retired_owner = original_prepare  # type: ignore[method-assign]
+        await runner.aclose()

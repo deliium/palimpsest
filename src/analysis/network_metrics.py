@@ -91,19 +91,17 @@ def build_signed_trust_digraph(
     drop_dead: bool = False,
     death_ticks: Mapping[str, int] | None = None,
 ) -> nx.DiGraph:
-    """Build a sorted signed trust DiGraph from latest active revisions."""
+    """Build a sorted signed trust DiGraph from latest active revisions.
+
+    One ordered input pass replaces the previous full revision sort while
+    keeping the same winner: the greatest ``(logical_tick, ordinal)`` for each
+    directed pair, where the later input row wins an exact tie (the stable
+    sort previously assigned later-equal rows last).
+    """
     deaths = dict(death_ticks or {})
     latest: dict[tuple[str, str], RelationshipEdgeRow] = {}
     nodes: set[str] = set(agent_ids or ())
-    for row in sorted(
-        rows,
-        key=lambda item: (
-            item.source_id,
-            item.target_id,
-            item.logical_tick,
-            item.ordinal,
-        ),
-    ):
+    for row in rows:
         nodes.add(row.source_id)
         nodes.add(row.target_id)
         if row.activation_state != "active":
@@ -114,7 +112,13 @@ def build_signed_trust_digraph(
             continue
         if row.trust_confidence is not None and row.trust_confidence < trust_threshold:
             continue
-        latest[(row.source_id, row.target_id)] = row
+        key = (row.source_id, row.target_id)
+        current = latest.get(key)
+        if current is None or (row.logical_tick, row.ordinal) >= (
+            current.logical_tick,
+            current.ordinal,
+        ):
+            latest[key] = row
 
     if drop_dead:
         nodes = {node for node in nodes if node not in deaths}

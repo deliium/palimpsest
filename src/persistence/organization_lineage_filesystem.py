@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Final, NoReturn
 
@@ -289,6 +290,52 @@ class FilesystemOrganizationLineageReader(OrganizationLineageReadPort):
 
     def __init__(self, root: Path) -> None:
         self._root = _resolved_trusted_root(root)
+        self._cache: OrderedDict[
+            tuple[str, str], OrganizationLineageReadResult
+        ] = OrderedDict()
+        self._cache_bytes = 0
+
+    def _cached(
+        self, run_id: str, digest: str
+    ) -> OrganizationLineageReadResult | None:
+        hit = self._cache.get((run_id, digest))
+        if hit is not None:
+            self._cache.move_to_end((run_id, digest))
+            _LOG.debug(
+                "organization_lineage_cache_hit run_id=%s entries=%s "
+                "source_bytes=%s",
+                run_id,
+                len(self._cache),
+                self._cache_bytes,
+            )
+        return hit
+
+    def _remember(
+        self,
+        run_id: str,
+        digest: str,
+        payload_bytes: int,
+        result: OrganizationLineageReadResult,
+    ) -> None:
+        key = (run_id, digest)
+        if key in self._cache:
+            return
+        self._cache[key] = result
+        self._cache_bytes += payload_bytes
+        while len(self._cache) > 2 or (
+            self._cache_bytes > 2 * _MAX_READ_BYTES and len(self._cache) > 1
+        ):
+            _, evicted = self._cache.popitem(last=False)
+            self._cache_bytes -= len(
+                encode_organization_lineage_snapshot(evicted.snapshot)
+            )
+        _LOG.debug(
+            "organization_lineage_cache_store run_id=%s entries=%s "
+            "source_bytes=%s",
+            run_id,
+            len(self._cache),
+            self._cache_bytes,
+        )
 
     def _run_dir(self, run_id: str) -> Path:
         return (
@@ -320,7 +367,13 @@ class FilesystemOrganizationLineageReader(OrganizationLineageReadPort):
             raise OrganizationLineagePublicationError(
                 "organization_lineage_store_unreadable"
             ) from exc
-        return _decode_envelope(payload, expected_run_id=run_id)
+        digest = hashlib.sha256(payload).hexdigest()
+        cached = self._cached(run_id, digest)
+        if cached is not None:
+            return cached
+        result = _decode_envelope(payload, expected_run_id=run_id)
+        self._remember(run_id, digest, len(payload), result)
+        return result
 
 
 def create_organization_lineage_publisher(

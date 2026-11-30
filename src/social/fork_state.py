@@ -95,6 +95,9 @@ class RelationshipForkState:
         histories: list[
             tuple[RelationshipId, tuple[RelationshipRevision, ...]]
         ] = []
+        # One pass indexes input histories by profile identity. First-wins
+        # preserves the previous ``next(...)`` lookup for duplicate entries.
+        history_by_id: dict[RelationshipId, tuple[RelationshipRevision, ...]] = {}
         profile_ids: set[RelationshipId] = set()
         for entry in self.histories:
             if not isinstance(entry, tuple) or len(entry) != 2:
@@ -127,6 +130,7 @@ class RelationshipForkState:
                         "fork_state_invalid", "history relationship mismatch"
                     )
             histories.append((relationship_id, raw_revisions))
+            history_by_id.setdefault(relationship_id, raw_revisions)
         for profile in profiles:
             if profile.source_id != self.owner_id:
                 raise RelationshipForkStateError(
@@ -143,11 +147,7 @@ class RelationshipForkState:
                 "fork_state_invalid", "profiles and histories disagree"
             )
         for profile in profiles:
-            history = next(
-                revisions
-                for relationship_id, revisions in histories
-                if relationship_id == profile.relationship_id
-            )
+            history = history_by_id[profile.relationship_id]
             if history[-1].revision_id != profile.current_revision_id:
                 raise RelationshipForkStateError(
                     "fork_state_invalid", "relationship history head mismatch"
