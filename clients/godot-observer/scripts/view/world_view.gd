@@ -86,6 +86,8 @@ signal inspect_cleared
 signal location_selected(location_id: String)
 signal civilization_inspect_requested(summary: Dictionary)
 signal multiscale_glyph_selected(kind: String, row_id: String)
+signal camera_settled
+signal camera_interrupted
 
 func _ready() -> void:
 	for kind in BORDER_OVERLAY_KINDS:
@@ -128,6 +130,8 @@ func _ready() -> void:
 	_multiscale.glyph_selected.connect(func(kind: String, row_id: String) -> void:
 		multiscale_glyph_selected.emit(kind, row_id)
 	)
+	_camera.transition_settled.connect(func() -> void: camera_settled.emit())
+	_camera.transition_interrupted.connect(func() -> void: camera_interrupted.emit())
 	if _locations != null and _locations.has_signal("location_selected"):
 		_locations.location_selected.connect(func(location_id: String) -> void:
 			location_selected.emit(location_id)

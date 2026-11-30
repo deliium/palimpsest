@@ -446,3 +446,80 @@ a changed scope clears stale rows instead of labelling them current. `Load more`
 reuses the accepted revision and continuation key. The pinned Godot suite
 includes `tests/test_v4_objective_source.gd`; without the pinned 4.7.2 binary the
 client gate is UNEXECUTED.
+
+## Multi-scale navigation (V4-56)
+
+The observer exposes five presentation lenses over the same accepted frame:
+**Agent → Location → Settlement → Region → World**. The scale bar is
+presentation-only. Switching a lens never seeks, never changes playback,
+follow, credentials, the accepted cursor or simulation fidelity. The base
+frame is still required at every lens; the lenses add no server aggregate and
+no cached full frame.
+
+- **Agent** shows one present body and its individual actor/target event
+  receipts. Dead or absent preferred IDs remain available for historical
+  back-navigation but no absent body is drawn.
+- **Location** prioritizes the local living roster, structures and recent
+  visible activity.
+- **Settlement** prioritizes population, activity, structures and institutions.
+  Settlement is a lens over a selected physical location. When exact retained
+  evidence supplies a candidate at that location, the plan adds its analytical
+  badge; otherwise the lens says **Settlement view · Location context** and
+  candidate evidence is unavailable. A non-candidate location is never renamed
+  a settlement, and no candidate is inferred from physical counts.
+- **Region** and **World** prioritize migration, trade, major organizations,
+  published society claims and curated major events. Configured regions are
+  layout guides, not sovereignty; macro-society aggregates are never geometry.
+
+Use the scale buttons (Tab/Enter reachable), the scope chooser, the
+breadcrumb, a location or agent click at fine scales, or a coarse glyph to
+drill. `Reframe` re-applies the current scope target. Wheel zoom and the
+existing zoom buttons remain optical only and never choose a lens. The camera
+transition is interruptible; a manual pan/zoom or a new target cancels it.
+Existing follow applies in Agent/Location and is suspended, not disabled, at
+coarser lenses.
+
+The existing population profile (`observer-scale-v1` thresholds), playback
+rendering LOD and simulation cognition are independent of these lenses.
+Lens and scope preferences are memory-only; run/source replacement clears
+selections while retaining the chosen lens.
+
+### Evidence reads
+
+Objective events use the existing authenticated observer event GET with
+`include_scan_cursor=true` and a 50-row page. Agent filters by the displayed
+frame's `agent_id`; Location and Settlement filter by `location_id`;
+Region/World read one unfiltered feed. A full boundary `B` shows the recent
+window ending at `B`; a prefix `(T, S)` further clips the boundary sequence to
+`S`. Region filtering uses exact origin/destination or journey endpoints;
+missing endpoints remain World-only/unplaced. Unknown wire event types may
+still be listed; hidden objective types are never fabricated.
+
+**Research evidence** is default off and requires the debug credential. It
+reads settlement and institution overlays at an exact full boundary, and the
+closed `ANALYTICAL` trade / organizations / macro-society pairs only when
+`/version` advertises `observer-v4-representations-v1`. Trade selects the
+highest loaded single `window_index` and labels it as such. Organizations use
+**observed continuity** ranking: `recognized`, `fragmented`, `disputed`,
+`partial`, `temporary`, `dissolved`, other statuses, then longest
+`last_tick - first_tick`, then organization ID. Organization and
+macro-society rows are run-wide and unplaced; institutions keep exact typed
+place witnesses separate from unplaced rows. No headquarters or polygon is
+invented.
+
+**Published claims (not replay as-of)** is a separate default-off Region/World
+lookup over the debug-gated `/borders` and `/borders/claims` GETs. It verifies
+the publication and digest before and after the bounded claim pages and only
+matches location tokens to displayed known locations. Unmatched claims stay
+unplaced; overlapping claims remain separate rows. There is no fill or
+sovereignty inference. The lookup is unavailable on partial prefixes and must
+be restarted after a cursor or credential change.
+
+Coverage is always visible per lane: `available`, `partial`, `empty`,
+`unavailable`, `restricted`, `disabled`, `not_captured`, or
+`outside_coverage`, with the lane's local truncation and unplaced counts.
+Pending history never changes a known total to zero. A budget,
+authorization or malformed response offers manual retry without a retry storm.
+The coarse renderer caps at 160 glyphs, 80 links and 48 labels; each panel
+section caps at 25 rows. Those are display limits, not a population or server
+capacity claim.

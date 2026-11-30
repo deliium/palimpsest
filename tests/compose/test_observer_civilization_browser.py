@@ -454,3 +454,256 @@ def test_capture_off_browser_remains_objective_only(
             _wait_for(console, page, lambda text: "map_built" in text)
         finally:
             browser.close()
+
+
+_LENS_RE = re.compile(
+    r"lens_rendered transition=(?P<transition>\d+) lens=(?P<lens>\w+) "
+    r"sections=(?P<sections>\d+) glyphs=(?P<glyphs>\d+) links=(?P<links>\d+)"
+)
+
+
+def _lens_markers(console: list[str]) -> list[dict[str, str]]:
+    found: list[dict[str, str]] = []
+    for line in console:
+        match = _LENS_RE.search(line)
+        if match is not None:
+            found.append(match.groupdict())
+    return found
+
+
+def _click_lens(page: Any, console: list[str], lens: str) -> dict[str, str]:
+    before = len(_lens_markers(console))
+    _click(page, console, f"multiscale_lens_{lens}")
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        markers = _lens_markers(console)
+        if len(markers) > before and markers[-1]["lens"] == lens:
+            return markers[-1]
+        page.wait_for_timeout(10)
+    pytest.fail(redact_secrets("\n".join(console[-120:])))
+
+
+def _visible_journal(base: str, run_id: str, token: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    after_tick = 0
+    after_sequence = 0
+    headers = {"x-palimpsest-token": token}
+    for _ in range(32):
+        response = httpx.get(
+            f"{base}/v1/simulations/{run_id}/observer/events",
+            params={
+                "after_tick": after_tick,
+                "after_sequence": after_sequence,
+                "limit": 50,
+                "include_scan_cursor": "true",
+            },
+            headers=headers,
+            timeout=60.0,
+        )
+        assert response.status_code == 200
+        page = response.json()
+        rows.extend(page["events"])
+        cursor = page.get("scan_cursor")
+        if cursor is None or len(page["events"]) < 50:
+            break
+        after_tick = int(cursor["after_tick"])
+        after_sequence = int(cursor["after_sequence"])
+    return rows
+
+
+def test_multiscale_browser_real_history(
+    published_civilization_stack: GenerationalStack,
+) -> None:
+    stack = published_civilization_stack
+    docker_cli()
+    sync_playwright = playwright_api()
+    base = stack.base_url
+    _expect_asset(f"{base}/", "text/html")
+    _expect_asset(f"{base}/index.js", "text/javascript")
+    _expect_asset(f"{base}/index.wasm", "application/wasm", minimum=4096)
+    _expect_asset(f"{base}/index.pck", "application/octet-stream")
+    version = httpx.get(f"{base}/version", timeout=10.0).json()
+    assert version["export_engine"] == "4.7.2-stable"
+    manifest = json.loads(seed_civilization(stack))
+    run_id = str(manifest["run_id"])
+    assert run_id.startswith("civ-real-")
+    journal = _visible_journal(base, run_id, stack.inspection_token)
+    same_tick = [
+        row
+        for row in journal
+        if any(
+            other["tick"] == row["tick"] and other["sequence"] > row["sequence"]
+            for other in journal
+        )
+        and (row.get("actor_id") or row.get("target_id"))
+    ]
+    if not same_tick:
+        pytest.fail("multiscale prerequisite missing usable actor/target receipt")
+    receipt = same_tick[0]
+    later = next(
+        row
+        for row in journal
+        if row["tick"] == receipt["tick"] and row["sequence"] > receipt["sequence"]
+    )
+    body = str(receipt.get("actor_id") or receipt.get("target_id"))
+    boundary = int(receipt["tick"]) + 1
+    state = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/state",
+        params={"tick": boundary},
+        headers={"x-palimpsest-token": stack.inspection_token},
+        timeout=60.0,
+    )
+    assert state.status_code == 200
+    world = state.json()["world"]
+    body_row = next((item for item in world["agents"] if item["entity_id"] == body), None)
+    if body_row is None or not body_row.get("location_id"):
+        pytest.fail("multiscale prerequisite body has no mapped location")
+    location = next(
+        (item for item in world["locations"] if item["location_id"] == body_row["location_id"]),
+        None,
+    )
+    if location is None or location.get("region_id") is None:
+        pytest.fail("multiscale prerequisite body location has no region")
+
+    console: list[str] = []
+    requests: list[dict[str, object]] = []
+    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.on("console", lambda message: console.append(message.text))
+            page.on(
+                "request",
+                lambda request: requests.append(
+                    {
+                        "method": request.method,
+                        "path": urlsplit(request.url).path,
+                        "token": request.headers.get("x-palimpsest-token", ""),
+                    }
+                )
+                if "/v1/" in request.url
+                else None,
+            )
+            page.goto(url, wait_until="domcontentloaded")
+            _authenticate(page, console, stack)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _wait_for(console, page, lambda text: "lens_rendered" in text)
+            assert later["tick"] == receipt["tick"]
+            state_requests = sum(
+                1 for item in requests if str(item["path"]).endswith("/observer/state")
+            )
+            for lens in ("agent", "location", "settlement", "region", "world"):
+                marker = _click_lens(page, console, lens)
+                assert marker["lens"] == lens
+            assert state_requests == sum(
+                1 for item in requests if str(item["path"]).endswith("/observer/state")
+            ), "lens switching must not request a new frame"
+            assert all(item["method"] == "GET" for item in requests)
+            allowed = (
+                "/observer/state",
+                "/observer/events",
+                "/observer/civilization/overlays",
+                "/observer/representations/",
+                "/borders",
+                "/version",
+            )
+            assert all(
+                any(str(fragment) in str(item["path"]) for fragment in allowed)
+                for item in requests
+            ), requests
+            assert all(
+                stack.debug_token != item["token"]
+                for item in requests
+                if "/observer/events" in str(item["path"])
+            )
+
+            timings: list[float] = []
+            for index in range(20):
+                lens = "world" if index % 2 == 0 else "agent"
+                started = time.monotonic()
+                _click_lens(page, console, lens)
+                timings.append((time.monotonic() - started) * 1000.0)
+            p95 = sorted(timings)[18]
+            assert p95 <= 250.0, f"p95_ms={p95:.1f} timings={timings}"
+            _LOGGER.info(
+                "[observer.browser] multiscale_transition samples=%s p95_ms=%.1f max_ms=%.1f",
+                len(timings),
+                p95,
+                max(timings),
+            )
+            assert "camera settled" in "\n".join(console) or "camera interrupted" in "\n".join(console)
+            browser.close()
+    except BaseException:
+        pytest.fail(redact_secrets("\n".join(console[-300:])))
+
+    assert _lens_markers(console)
+
+
+def test_multiscale_browser_capture_off(
+    published_civilization_capture_off: GenerationalStack,
+) -> None:
+    stack = published_civilization_capture_off
+    docker_cli()
+    sync_playwright = playwright_api()
+    expectation = start_generational(
+        stack.base_url,
+        control_token=stack.control_token,
+        inspection_token=stack.inspection_token,
+    )
+    console: list[str] = []
+    requests: list[dict[str, object]] = []
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.on("console", lambda message: console.append(message.text))
+            page.on(
+                "request",
+                lambda request: requests.append(
+                    {
+                        "method": request.method,
+                        "path": urlsplit(request.url).path,
+                        "token": request.headers.get("x-palimpsest-token", ""),
+                    }
+                )
+                if "/v1/" in request.url
+                else None,
+            )
+            page.goto(
+                f"{stack.base_url}/?run_id={expectation.run_id}",
+                wait_until="domcontentloaded",
+            )
+            _authenticate(page, console, stack, debug=False)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _wait_for(console, page, lambda text: "lens_rendered" in text)
+            for lens in ("agent", "location", "settlement", "region", "world"):
+                _click_lens(page, console, lens)
+            assert all(item["method"] == "GET" for item in requests)
+            assert all(stack.debug_token != item["token"] for item in requests)
+            assert all("token=" not in str(item["path"]) for item in requests)
+            storage = page.evaluate(
+                "() => Object.keys(window.localStorage).filter((key) => /token|credential/i.test(key))"
+            )
+            assert storage == []
+            assert not any(
+                "events" in str(item["path"]) and "disease" in str(item["path"])
+                for item in requests
+            )
+            browser.close()
+    except BaseException:
+        pytest.fail(redact_secrets("\n".join(console[-300:])))

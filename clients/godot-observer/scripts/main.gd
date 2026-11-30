@@ -27,6 +27,8 @@ var _multiscale_research := false
 var _multiscale_claims := false
 var _multiscale_v4_supported := false
 var _multiscale_request_key := ""
+var _multiscale_transition := 0
+var _multiscale_logged := -1
 
 
 func _ready() -> void:
@@ -185,6 +187,12 @@ func _ready() -> void:
 	_ui.multiscale_claims_toggled.connect(_on_multiscale_claims)
 	_ui.multiscale_row_activated.connect(_on_multiscale_row)
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
+	_world.camera_settled.connect(func() -> void:
+		ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
+	)
+	_world.camera_interrupted.connect(func() -> void:
+		ObserverLog.debug("acceptance", "camera interrupted lens=%s" % _navigation.lens)
+	)
 	_session.multiscale_lane_changed.connect(_on_multiscale_lane)
 	_session.world_replaced.connect(_on_multiscale_world_applied)
 	_session.frame_sought.connect(_on_multiscale_frame_sought)
@@ -1165,6 +1173,7 @@ func _on_multiscale_lens(lens: String) -> void:
 	if not _navigation.set_lens(lens):
 		ObserverLog.debug("main", "multiscale_lens lens=%s code=rejected" % lens)
 		return
+	_multiscale_transition += 1
 	var moved := _refresh_multiscale(true)
 	ObserverLog.debug(
 		"main",
@@ -1190,6 +1199,7 @@ func _on_multiscale_scope(kind: String, scope_id: String) -> void:
 			_navigation.select_region(value, world)
 		"world":
 			_navigation.select_world()
+	_multiscale_transition += 1
 	var moved := _refresh_multiscale(true)
 	ObserverLog.debug(
 		"main",
@@ -1286,6 +1296,9 @@ func _refresh_multiscale(move_camera: bool) -> bool:
 	)
 	_world.apply_multiscale_plan(_multiscale_plan)
 	_ui.set_multiscale_plan(_multiscale_plan)
+	if _multiscale_transition != _multiscale_logged:
+		_multiscale_logged = _multiscale_transition
+		call_deferred("_log_multiscale_rendered")
 	_request_multiscale_evidence(move_camera)
 	if not move_camera or not _camera_scope_ready(resolved):
 		return false
@@ -1372,6 +1385,36 @@ func _on_multiscale_row(kind: String, row_id: String, tick: int, sequence: int) 
 func _on_multiscale_glyph(kind: String, row_id: String) -> void:
 	if kind in ["agent", "location", "settlement", "region"]:
 		_on_multiscale_scope(kind, row_id)
+
+
+func _log_multiscale_rendered() -> void:
+	if not is_inside_tree():
+		return
+	var glyphs := 0
+	var links := 0
+	var labels := 0
+	var sections := 0
+	var coverage_codes: Array[String] = []
+	for section in _multiscale_plan.get("sections", []):
+		sections += 1
+		labels += section.get("rows", []).size()
+		var coverage := str(section.get("coverage", ""))
+		if coverage != "":
+			coverage_codes.append(coverage.get_slice(" ", 0))
+	glyphs = _multiscale_plan.get("glyphs", []).size()
+	links = _multiscale_plan.get("links", []).size()
+	ObserverLog.debug(
+		"acceptance",
+		"lens_rendered transition=%s lens=%s sections=%s glyphs=%s links=%s labels=%s coverage=%s" % [
+			_multiscale_transition,
+			_navigation.lens,
+			sections,
+			glyphs,
+			links,
+			mini(labels, 48),
+			",".join(coverage_codes) if not coverage_codes.is_empty() else "-",
+		],
+	)
 
 
 func _camera_scope_ready(resolved: Dictionary) -> bool:

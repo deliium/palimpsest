@@ -7,6 +7,9 @@ const MAX_ZOOM := 2.5
 const FIT_MIN_ZOOM := 0.05
 const TRANSITION_MSEC := 220
 
+signal transition_settled
+signal transition_interrupted
+
 var _dragging := false
 var _tween: Tween = null
 
@@ -73,6 +76,7 @@ func transition_to(center: Vector2, target_zoom: float, animate: bool = true) ->
 	_tween.finished.connect(func() -> void:
 		_tween = null
 		_log("transition_done")
+		transition_settled.emit()
 	)
 	_log("transition_start")
 	return true
@@ -91,9 +95,12 @@ func _zoom_by(factor: float) -> void:
 
 
 func _cancel_transition() -> void:
-	if _tween != null and _tween.is_valid():
+	var interrupted := _tween != null and _tween.is_valid()
+	if interrupted:
 		_tween.kill()
 	_tween = null
+	if interrupted:
+		transition_interrupted.emit()
 
 
 func _log(reason: String) -> void:

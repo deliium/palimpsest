@@ -44,6 +44,7 @@ var _plan: Dictionary = {}
 func _ready() -> void:
 	_ensure_layout()
 	_render()
+	call_deferred("_log_acceptance_controls")
 
 
 func _ensure_layout() -> void:
@@ -258,6 +259,7 @@ func set_state(resolved: Dictionary) -> void:
 	_resolved = resolved.duplicate(true)
 	_lens = str(resolved.get("lens", _lens))
 	_render(resolved)
+	call_deferred("_log_acceptance_controls")
 
 
 func set_available(available: bool, reason_code: String = "") -> void:
@@ -383,3 +385,41 @@ func _availability_line(resolved: Dictionary) -> String:
 	if availability == "unavailable":
 		return "Candidate evidence unavailable"
 	return availability.capitalize()
+
+
+func _log_acceptance_controls() -> void:
+	if not is_inside_tree():
+		return
+	for lens in _buttons.keys():
+		var button: Button = _buttons[lens]
+		var rect := button.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=multiscale_lens_%s x=%s y=%s w=%s h=%s" % [
+				lens, rect.position.x, rect.position.y, rect.size.x, rect.size.y,
+			],
+		)
+	if _reframe != null:
+		var reframe_rect := _reframe.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=multiscale_reframe x=%s y=%s w=%s h=%s" % [
+				reframe_rect.position.x, reframe_rect.position.y, reframe_rect.size.x, reframe_rect.size.y,
+			],
+		)
+	if _research != null:
+		var research_rect := _research.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=multiscale_research x=%s y=%s w=%s h=%s" % [
+				research_rect.position.x, research_rect.position.y, research_rect.size.x, research_rect.size.y,
+			],
+		)
+	if _claims != null:
+		var claims_rect := _claims.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=multiscale_claims x=%s y=%s w=%s h=%s" % [
+				claims_rect.position.x, claims_rect.position.y, claims_rect.size.x, claims_rect.size.y,
+			],
+		)

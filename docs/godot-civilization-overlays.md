@@ -226,3 +226,27 @@ evidence class. The observer protocol, capabilities, `/version`, and three-class
 evidence model are unchanged.
 
 Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0017`.
+
+## Multi-scale evidence lanes (V4-56)
+
+The multi-scale lenses reuse the same HTTP sidecars and evidence classes
+described above; they do not add a route, writer or second frame.
+
+| Lane | Lens | Source | Meaning |
+|---|---|---|---|
+| Events | all | `/observer/events` | Visible objective receipts; individual at Agent, curated major types at Region/World |
+| Settlements | Settlement | civilization `settlements` overlay | Analytical candidate anchored at the selected location; absence is `Location context` |
+| Institutions | Settlement/Location | civilization `institutions` overlay | Analytical, run-wide unless an exact typed place witness exists; never guessed |
+| Trade | Region/World | `ANALYTICAL` `trade` representation | One explicit loaded window; exact endpoints only; not a travel route |
+| Organizations | Region/World | `ANALYTICAL` `organizations` representation | Run-wide observed continuity; no geography |
+| Macro-society | Region/World | `ANALYTICAL` `macro-society-analytics` representation | Counts, overlap and tick bounds only; never territory |
+| Claims | Region/World | `/borders` + `/borders/claims` | Published claim lookup labeled **not replay as-of**; unmatched rows stay unplaced |
+
+Historical playback and partial prefixes keep only objective map content plus
+any explicitly available objective events. Optional analytical lanes require
+the exact finalized boundary, the debug credential and, for V4 pairs,
+advertised discovery. A changed revision or publication discards staged rows.
+The claims lane never joins published rows to historical frame overlays and
+never fills geometry. All optional reads run through one bounded source slot;
+the newest scope intent replaces the remaining queue and superseded callbacks
+are rejected before parsing.

@@ -1004,3 +1004,50 @@ Executed locally:
 Unexecuted: Compose browser acceptance for the V4 panel. Docker bridge
 networking is unavailable in this environment; the gate remains open rather
 than passed.
+
+## Multi-scale observer verification (V4-56)
+
+```bash
+"${GODOT_BIN}" --headless --editor --path clients/godot-observer --quit
+"${GODOT_BIN}" --headless --path clients/godot-observer --script res://tests/run_protocol.gd
+```
+
+Expect `godot_protocol_tests failed=0`. The suite includes
+`test_multiscale_navigation.gd`, `test_multiscale_source.gd` and
+`test_multiscale_rendering.gd`: accepted-frame/reducer parity, five-lens round
+trips, camera interruption, cursor windows and prefix clipping, scan/legacy
+coverage, option gating, V4 and claims parsing, render budgets and fine/coarse
+layer visibility.
+
+```bash
+uv run --frozen --python 3.12.14 pytest --cov --cov-report=term -q \
+  tests/architecture tests/unit/test_observer_scale_mirror.py \
+  tests/unit/test_v1_regression_gate.py tests/unit/test_v2_scientific_invariants.py
+```
+
+The published-image browser gate is:
+
+```bash
+PALIMPSEST_V3_ACCEPTANCE_REQUIRED=1 \
+PALIMPSEST_API_IMAGE="$IMAGE" PALIMPSEST_API_PUBLISH_PORT=8080 \
+uv run --frozen --python 3.12.14 pytest --cov --cov-report=term -m compose -q \
+  tests/compose/test_observer_civilization_browser.py
+```
+
+It adds `test_multiscale_browser_real_history` (trusted produced history,
+independent receipt prerequisite, five real lens transitions, 20 warmed
+control-to-render samples with p95 ≤ 250 ms, camera settle marker, GET-only
+traffic and no lens-driven frame/seek request) and
+`test_multiscale_browser_capture_off` (inspection-only lenses, truthful
+unavailable lanes, no debug token in URLs or browser storage). Unexecuted
+Docker/browser lanes are recorded as `UNEXECUTED`, never as a pass.
+
+**V4-56 verification record (2026-11-30):** the pinned Godot 4.7.2 editor
+registration and `run_protocol.gd` passed (`failed=0`); the architecture,
+scale-mirror, V1 regression and V2 scientific-invariant selection passed
+(`866 passed, 1 pre-existing skip`); the three observer/civilization Python
+suites passed (`55 passed`). The published-image browser lane is
+**UNEXECUTED**: the local Docker build could not resolve `github.com` while
+downloading the pinned editor/templates, so no attested image with the new
+client could be produced. The browser cases are registered and collect, but
+this environment cannot certify the real Web lane.

@@ -11,6 +11,7 @@ const CameraRig := preload("res://scripts/view/camera_rig.gd")
 const MultiscalePanel := preload("res://scripts/ui/multiscale_panel.gd")
 const Protocol := preload("res://scripts/protocol/models.gd")
 const SessionScript := preload("res://scripts/net/session.gd")
+const Log := preload("res://scripts/log.gd")
 
 const UNASSIGNED := "__unassigned__"
 
@@ -25,6 +26,7 @@ func run() -> Array:
 	_camera_targets(failures)
 	_panel_intents(failures)
 	_session_untouched(failures)
+	_composition_lifecycle(failures)
 	return failures
 
 
@@ -409,3 +411,62 @@ func _session_untouched(failures: Array) -> void:
 	}
 	_expect(failures, before == after, "lens resolution never changes session transport or requests")
 	session.free()
+
+
+func _composition_lifecycle(failures: Array) -> void:
+	var frame: Variant = _frame_with_regions()
+	if frame == null:
+		failures.append("composition frame parse failed")
+		return
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main: Node = packed.instantiate()
+	_root().add_child(main)
+	var view: Node = main.get_node("WorldView")
+	var session: Node = main.get_node("Session")
+	var ui: Node = main.get_node("UILayer")
+	view.show_world(frame.world)
+	main.call("_on_multiscale_world_applied", frame.world)
+	var before := {
+		"digest": view.semantic_digest(),
+		"mode": session.transport.mode,
+		"tick": session.transport.tick,
+		"sequence": session.transport.sequence,
+		"paused": session.transport.paused,
+		"follow": session.follow_mode,
+		"requests": session.request_log.size(),
+		"detail": view.presentation_lod(),
+		"population": ui.population_enabled(),
+	}
+	main.call("_on_multiscale_scope", "location", "loc-a")
+	main.call("_on_multiscale_lens", "settlement")
+	main.call("_on_multiscale_lens", "region")
+	main.call("_on_multiscale_scope", "region", "region-north")
+	main.call("_on_multiscale_lens", "world")
+	main.call("_on_multiscale_scope", "location", "loc-a")
+	main.call("_on_multiscale_scope", "agent", "body-a")
+	main.call("_on_multiscale_lens", "location")
+	main.call("_on_multiscale_lens", "agent")
+	var after := {
+		"digest": view.semantic_digest(),
+		"mode": session.transport.mode,
+		"tick": session.transport.tick,
+		"sequence": session.transport.sequence,
+		"paused": session.transport.paused,
+		"follow": session.follow_mode,
+		"requests": session.request_log.size(),
+		"detail": view.presentation_lod(),
+		"population": ui.population_enabled(),
+	}
+	_expect(failures, before == after, "five-lens round trip preserves accepted state and transport")
+	_expect(failures, ui.multiscale_lens() == "agent", "composition ends on the agent lens")
+	_expect(failures, int(main.get("_multiscale_transition")) >= 8, "each lens/scope move is a transition")
+	main.call("_log_multiscale_rendered")
+	var logged := "\n".join(Log.recent)
+	_expect(failures, "lens_rendered" in logged, "lens rendered marker is emitted")
+	_expect(failures, "lens=agent" in logged, "marker records lens only")
+	_expect(failures, not ("body-a" in logged or "loc-a" in logged), "marker excludes subject identities")
+
+	session.source_cleared.emit()
+	_expect(failures, view.displayed_world() == null, "source replacement clears the displayed world")
+	_expect(failures, ui.multiscale_lens() == "agent", "source replacement retains the chosen lens")
+	main.queue_free()

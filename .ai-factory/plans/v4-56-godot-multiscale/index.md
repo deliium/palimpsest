@@ -141,9 +141,9 @@ older narrative version/count examples in the description and roadmap.
 
 ### Phase 3: Compatibility, Web acceptance and documentation
 
-- [ ] Task 7: Prove compatibility and presentation-only behavior ([details](phase-03-acceptance.md#task-7-prove-compatibility-and-presentation-only-behavior)) (depends on 6)
+- [x] Task 7: Prove compatibility and presentation-only behavior ([details](phase-03-acceptance.md#task-7-prove-compatibility-and-presentation-only-behavior)) (depends on 6)
 - [ ] Task 8: Qualify the published zero-install Web experience ([details](phase-03-acceptance.md#task-8-qualify-the-published-zero-install-web-experience)) (depends on 7)
-- [ ] Task 9: Document navigation and hand off verification ([details](phase-03-acceptance.md#task-9-document-navigation-and-hand-off-verification)) (depends on 8)
+- [x] Task 9: Document navigation and hand off verification ([details](phase-03-acceptance.md#task-9-document-navigation-and-hand-off-verification)) (depends on 8)
 
 ## Commit Plan
 
