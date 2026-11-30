@@ -218,6 +218,7 @@ async def test_version_uses_distribution_revision_and_build_info(
         "observer_layout_version",
         "observer_capabilities",
         "observer_reserved_capabilities",
+        "observer_representation_protocols",
     }
     assert body["research_ui_configured"] is False
     assert body["supported_observer_protocols"] == ["observer-protocol-v1"]
@@ -227,6 +228,10 @@ async def test_version_uses_distribution_revision_and_build_info(
         "replay_cursors",
         "aggregate_demographics",
         "civilization_overlays",
+        "v4_representations",
+    ]
+    assert body["observer_representation_protocols"] == [
+        "observer-v4-representations-v1"
     ]
     assert body["observer_reserved_capabilities"] == [
         "multi_scale_summaries",

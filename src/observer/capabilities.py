@@ -11,6 +11,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
+from observer.v4_representations import (
+    OBSERVER_V4_REPRESENTATION_CAPABILITY,
+    OBSERVER_V4_REPRESENTATION_PROTOCOL,
+)
 from observer.version import OBSERVER_LAYOUT_SCHEMA_VERSION, OBSERVER_PROTOCOL_VERSION
 
 
@@ -99,6 +103,41 @@ def observer_capability_payload() -> dict[str, object]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class ObserverV4RepresentationMetadata:
+    """Additive discovery for the optional V4 representation extension.
+
+    This is implementation metadata only: it never reports run capture state,
+    debug enablement or credentials, and it does not renegotiate the v1 base
+    protocol.
+    """
+
+    capability: str = OBSERVER_V4_REPRESENTATION_CAPABILITY
+    protocol: str = OBSERVER_V4_REPRESENTATION_PROTOCOL
+
+    def __post_init__(self) -> None:
+        if self.capability != OBSERVER_V4_REPRESENTATION_CAPABILITY:
+            raise ValueError("observer_v4_capability_unknown")
+        if self.protocol != OBSERVER_V4_REPRESENTATION_PROTOCOL:
+            raise ValueError("observer_v4_protocol_unknown")
+        if self.protocol == RESERVED_OBSERVER_PROTOCOL_VERSION:
+            raise ValueError("observer_reserved_protocol_served")
+
+
+def observer_v4_representation_metadata() -> ObserverV4RepresentationMetadata:
+    return ObserverV4RepresentationMetadata()
+
+
+def observer_v4_representation_payload() -> dict[str, object]:
+    """Additive fields activated on ``/version`` with the served route."""
+
+    metadata = observer_v4_representation_metadata()
+    return {
+        "capabilities": [metadata.capability],
+        "observer_representation_protocols": [metadata.protocol],
+    }
+
+
 __all__ = [
     "OBSERVER_CAPABILITIES",
     "RESERVED_OBSERVER_CAPABILITIES",
@@ -106,6 +145,9 @@ __all__ = [
     "SUPPORTED_OBSERVER_PROTOCOLS",
     "ObserverCapability",
     "ObserverCapabilityManifest",
+    "ObserverV4RepresentationMetadata",
     "observer_capability_manifest",
     "observer_capability_payload",
+    "observer_v4_representation_metadata",
+    "observer_v4_representation_payload",
 ]

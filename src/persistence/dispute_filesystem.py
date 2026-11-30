@@ -255,6 +255,14 @@ class FilesystemDisputeReader:
             _fail("dispute_digest_mismatch")
         return snapshot, entry
 
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> DisputeSnapshot:
+        snapshot, _entry = self._snapshot(run_id)
+        if publication_id is not None and publication_id != snapshot.ref.publication_id:
+            raise DisputePortError("dispute_not_found")
+        return snapshot
+
     def summary(self, run_id: str) -> DisputeSummary:
         snapshot, _ = self._snapshot(run_id)
         return DisputeSummary(

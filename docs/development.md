@@ -965,3 +965,22 @@ npm --prefix clients/research-ui run build
 
 The default suite, V1/V2 gates, V4 architecture invariants, import-linter,
 Ruff and mypy are recorded in the plan bundle.
+
+## Observer V4 representations (V4-55)
+
+Focused checks:
+
+```bash
+uv run --frozen --python 3.12.14 pytest \
+  tests/unit/test_observer_v4_contract.py \
+  tests/unit/test_observer_v4_replay.py \
+  tests/unit/test_observer_v4_api.py \
+  tests/architecture/test_observer_v4_isolation.py -q
+uv run --frozen --python 3.12.14 ruff check src tests
+uv run --frozen --python 3.12.14 mypy src tests
+uv run --frozen --python 3.12.14 lint-imports
+```
+
+Durable replay, browser acceptance, and the pinned Godot protocol suite remain
+environment-gated. Record them as UNEXECUTED when PostgreSQL, attested Compose
+fixtures, Playwright, or the pinned Godot 4.7.2 binary are unavailable.

@@ -261,6 +261,15 @@ class FilesystemOrganizationReader(OrganizationReadPort):
         )
         return snapshot
 
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> OrganizationSnapshot:
+        """Verified one-read snapshot for the V4 observer extension."""
+        snapshot = self._load(run_id)
+        if publication_id is not None and publication_id != snapshot.publication_id:
+            raise OrganizationArtifactError("organization_publication_missing")
+        return snapshot
+
     def summary(self, run_id: str) -> OrganizationSummary | None:
         try:
             snapshot = self._load(run_id)

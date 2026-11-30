@@ -27,6 +27,11 @@ from simulation.journal import (
 from simulation.lifecycle import EngineDiagnosticCode
 from simulation.models import DERIVATION_VERSION, RunId
 from simulation.observer_facts import ObjectiveScene, scene_from_facts
+from simulation.observer_v4_facts import (
+    ObserverV4Facts,
+    ObserverV4ReplayProof,
+    ObserverV4ReplaySelection,
+)
 from simulation.persistence import (
     ACCEPTED_EVENT_SCHEMA_VERSIONS,
     ACCEPTED_PERSISTENCE_CODEC_VERSIONS,
@@ -143,12 +148,21 @@ class FoldedObjectiveHistory:
     result: ReplayResult
     snapshot_location_ids: tuple[str, ...]
     snapshot_body_locations: tuple[tuple[str, str], ...]
+    v4_facts: ObserverV4Facts | None = None
+    v4_proof: ObserverV4ReplayProof | None = None
 
     def __post_init__(self) -> None:
         if type(self.scene) is not ObjectiveScene:
             raise TypeError("FoldedObjectiveHistory.scene must be ObjectiveScene")
         if type(self.result) is not ReplayResult:
             raise TypeError("FoldedObjectiveHistory.result must be ReplayResult")
+        if self.v4_facts is not None and self.v4_proof is None:
+            raise ValueError("v4 facts require a cursor proof")
+        if (
+            self.v4_proof is not None
+            and type(self.v4_proof) is not ObserverV4ReplayProof
+        ):
+            raise TypeError("v4_proof must be ObserverV4ReplayProof or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +201,7 @@ async def scene_at_tick(
     *,
     target_tick: Tick | None,
     context: ObserverReplayContext | None = None,
+    v4: ObserverV4ReplaySelection | None = None,
 ) -> FoldedObjectiveHistory:
     """Replay to a cursor, copy facts, and drop the restored engine."""
     if type(service) is not ReplayService:
@@ -197,6 +212,8 @@ async def scene_at_tick(
         raise TypeError("target_tick must be Tick or None")
     if context is not None and type(context) is not ObserverReplayContext:
         raise TypeError("context must be ObserverReplayContext or None")
+    if v4 is not None and type(v4) is not ObserverV4ReplaySelection:
+        raise TypeError("v4 must be ObserverV4ReplaySelection or None")
     started = time.perf_counter()
     outcome = await service.replay(
         _replay_request(run_id, target_tick=target_tick, context=context)
@@ -204,6 +221,20 @@ async def scene_at_tick(
     if outcome.result.status is not ReplayStatus.OK or outcome.engine is None:
         raise ObserverHistoryError(outcome.result.status.value, outcome.result)
     engine = outcome.engine
+    proof: ObserverV4ReplayProof | None = None
+    v4_facts: ObserverV4Facts | None = None
+    if v4 is not None:
+        proof = ObserverV4ReplayProof(
+            resolved_tick=engine.tick.value,
+            resolved_through_sequence=None,
+            predecessor_commit_hash=(
+                None
+                if outcome.predecessor_commit_hash is None
+                else outcome.predecessor_commit_hash.value
+            ),
+        )
+        if v4.family is not None:
+            v4_facts = engine.detached_observer_v4_facts(v4.family)
     scene = scene_from_facts(engine.detached_objective_facts())
     events = tuple(engine._snapshot.event_history)
     raw_locations = tuple(
@@ -219,6 +250,8 @@ async def scene_at_tick(
         result=outcome.result,
         snapshot_location_ids=raw_locations,
         snapshot_body_locations=raw_bodies,
+        v4_facts=v4_facts,
+        v4_proof=proof,
     )
     duration_ms = (time.perf_counter() - started) * 1000.0
     _LOGGER.debug(
@@ -238,6 +271,7 @@ async def scene_through_event(
     tick: Tick,
     through_sequence: int,
     context: ObserverReplayContext | None = None,
+    v4: ObserverV4ReplaySelection | None = None,
 ) -> FoldedObjectiveHistory:
     """Replay to the start of ``tick``, fold one event prefix, and drop the engine.
 
@@ -257,6 +291,8 @@ async def scene_through_event(
         raise ValueError("through_sequence must be >= 0")
     if context is not None and type(context) is not ObserverReplayContext:
         raise TypeError("context must be ObserverReplayContext or None")
+    if v4 is not None and type(v4) is not ObserverV4ReplaySelection:
+        raise TypeError("v4 must be ObserverV4ReplaySelection or None")
 
     outcome = await service.replay(
         _replay_request(run_id, target_tick=tick, context=context)
@@ -345,12 +381,32 @@ async def scene_through_event(
             (body.entity_id.value, body.location_id.value)
             for body in engine._bootstrap.bodies
         )
+        proof: ObserverV4ReplayProof | None = None
+        v4_facts: ObserverV4Facts | None = None
+        if v4 is not None:
+            if includes_last:
+                resolved_tick = tick.value + 1
+                resolved_sequence = None
+                predecessor = commit.commit_hash.value
+            else:
+                resolved_tick = tick.value
+                resolved_sequence = through_sequence
+                predecessor = None
+            proof = ObserverV4ReplayProof(
+                resolved_tick=resolved_tick,
+                resolved_through_sequence=resolved_sequence,
+                predecessor_commit_hash=predecessor,
+            )
+            if v4.family is not None:
+                v4_facts = engine.detached_observer_v4_facts(v4.family)
         history = FoldedObjectiveHistory(
             scene=scene,
             events=events,
             result=outcome.result,
             snapshot_location_ids=raw_locations,
             snapshot_body_locations=raw_bodies,
+            v4_facts=v4_facts,
+            v4_proof=proof,
         )
     finally:
         del engine

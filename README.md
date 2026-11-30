@@ -143,6 +143,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Event-driven cognition](docs/event-driven-cognition.md) | Opt-in `runner-config-v65` wake policy, idle ticks, LOD composition, and recovery |
 | [Routine policies](docs/routine-policies.md) | Opt-in `runner-config-v66` familiar-action shortcuts, disruption escalation, bounded owner history, and checkpoint limits |
 | [Hierarchical scheduler](docs/hierarchical-scheduler.md) | Opt-in `runner-config-v67` absolute-tick lanes, decision receipts, durable replay, and detached coarse analytics |
+| [Observer V4 representations](docs/observer.md#v4-representations-v4-55) | Additive `observer-v4-representations-v1`, three isolated channels, twelve typed families, verified objective replay, retained-publication coverage, and bounded Godot objective panel |
 
 ## Invariants (summary)
 

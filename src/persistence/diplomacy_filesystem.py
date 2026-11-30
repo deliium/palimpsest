@@ -180,6 +180,16 @@ class FilesystemDiplomacyReader:
             raise DiplomacyPortError("diplomacy_publication_digest_mismatch")
         return snapshot
 
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> DiplomacySnapshot:
+        if publication_id is None:
+            return self._snapshot(run_id)
+        publication = self.read_publication(publication_id)
+        if publication is None or publication.snapshot.run_id != run_id:
+            raise DiplomacyPortError("diplomacy_not_found")
+        return publication.snapshot
+
     def relations_page(
         self, run_id: str, *, after_key: str | None = None, limit: int = 500
     ) -> DiplomacyRowSelection:

@@ -4,10 +4,14 @@ const ObserverLog := preload("res://scripts/log.gd")
 const FixturePlayer := preload("res://scripts/net/fixture_player.gd")
 const Bookmarks := preload("res://scripts/protocol/bookmarks.gd")
 const ResearchUiLink := preload("res://scripts/protocol/research_ui_link.gd")
+const Origin := preload("res://scripts/net/origin.gd")
+const V4ObjectivePanel := preload("res://scripts/ui/v4_objective_panel.gd")
 
 @onready var _world: Node2D = $WorldView
 @onready var _ui: CanvasLayer = $UILayer
 @onready var _session: Node = $Session
+
+var _v4_panel: PanelContainer
 
 
 func _ready() -> void:
@@ -98,6 +102,16 @@ func _ready() -> void:
 		_ui.refresh_civilization_timeline()
 	)
 	_session.credentials_error.connect(_on_credentials_error)
+	_v4_panel = V4ObjectivePanel.new()
+	_ui.add_child(_v4_panel)
+	_v4_panel.position = Vector2(16.0, 300.0)
+	_session.v4_scope_changed.connect(_on_v4_scope_changed)
+	_session.credentials_changed.connect(_on_v4_credentials_changed)
+	_session.source_cleared.connect(_v4_panel.clear)
+	_v4_panel.set_credentials(Origin.resolve(), _session.inspection_token())
+	var status_bar = _ui.get_node_or_null("StatusBar")
+	if status_bar != null and status_bar.has_signal("v4_representations_changed"):
+		status_bar.v4_representations_changed.connect(_v4_panel.set_supported)
 	_session.generational_updated.connect(_on_generational_updated)
 	_session.lineage_source_updated.connect(_on_lineage_updated)
 	_session.research_focus_changed.connect(func() -> void:
@@ -710,6 +724,14 @@ func _on_credentials_apply(inspection_token: String, debug_token: String) -> voi
 func _on_credentials_forget() -> void:
 	_session.forget_credentials()
 	_ui.note_credentials_result(true, "")
+
+
+func _on_v4_scope_changed(run_id: String, tick: int, through_sequence: Variant, _generation: int) -> void:
+	_v4_panel.apply_scope(run_id, tick, through_sequence)
+
+
+func _on_v4_credentials_changed(_inspection_present: bool, _debug_present: bool) -> void:
+	_v4_panel.set_credentials(Origin.resolve(), _session.inspection_token())
 
 
 func _on_credentials_error(reason_code: String) -> void:

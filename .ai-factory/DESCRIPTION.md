@@ -1216,3 +1216,22 @@ route, or migration is added; Alembic stays `0018`, default writes remain runner
 v4/result v2, and the v67 scheduler stays independent.
 
 V4-54 (large-scale persistence, 2026-11-30) adds measurement-first local optimization without a new mechanic, capability flag, event/snapshot schema, result codec, API protocol version, external service, or SQL migration. A benchmark-only harness (`tests/benchmarks/v4_large_scale_persistence.py`) declares per-surface primary/companion measures and gates promotion on exact parity plus a matched 10%/5% comparison over seeds 23/47/89 with five alternated repetitions. Retained: ordered event-hash reuse in the tick payload (journal hash CPU +44.5%); one-pass social-graph revision selection and fork-state history indexing (graph build +45.1%); a digest-keyed two-entry organization-lineage decode cache after physical byte verification (+47.3%); fixed matrix workers over the ordered pending iterator (peak scheduled fan-out −75.0%); and cohort retirement preparation followed by one synchronous roster swap. Rejected and reverted: memory array-bind/inspection-pushdown (+4.3%), archive binary-search lookup (+1.0%), and snapshot projection batching (+1.0%; ORM flush already batches). Observer admission is bounded (`PALIMPSEST_OBSERVER_MAX_CONCURRENT_READS` default 2, `PALIMPSEST_OBSERVER_MAX_STREAM_SESSIONS` default 16) with immediate `observer_overloaded`, 403 before upgrade, 1013 after upgrade, a 10-second send bound, a supervised sender/receiver, a lightweight pinned head read with frame parity, and an opt-in lossless `scan_cursor`; its read-work metric showed no primary improvement. Snapshot cadence 32 measured 7.8 ms seek versus 208.0 ms bootstrap-only at about 3% run overhead; the bootstrap-only default is unchanged. Durable commits flush before dispatch and conservatively fence on any post-dispatch failure that is not a positive server rejection; cancellation before append does not fence. History remains append-only; retirement releases process memory only and the archive stays a verified copy. Pins remain runner v4/v55/v56/v67 feature writes, result v2/v3, commands 43, observer semantic types 73, metric families 157, replay-v22/codec v20, `/v1`, `observer-protocol-v1`, and Alembic `0018`. A subprocess-isolated probe reproduced the documented live/replay observation divergence at ticks 32/64 without affecting the objective parity gate.
+
+V4-55 (observer protocol, 2026-11-30) additively extends the read-only observer
+with `observer-v4-representations-v1` while `observer-protocol-v1` remains the
+only base protocol and `observer-protocol-v2` stays reserved. One authenticated
+GET serves twelve closed channel/family pairs: objective infrastructure, routes,
+ecological state and aggregate disease researcher state; subjective
+representatives, agreements, disputes and scientific models; analytical
+organizations, trade, supply networks and macro-society windows. Objective
+families use verified historical replay; retained research serves only at proved
+publication boundaries with explicit coverage and digest-bound
+`observer-evidence-anchor-v1` metadata for trade, supply and science. Channels
+never merge, disease stays debug-only and is excluded from Godot, and hidden
+events cannot be named through ordinary objective pairs. Pages are bounded to
+100 rows and 256 KiB with revision-pinned continuations and `no-store` errors.
+The Godot client adds a default-closed objective panel with its own HTTP path and
+strict parser. No command, event, replay/codec pair, result schema, observer
+semantic type, metric family, runner configuration, API version or SQL migration
+is added; `/v1`, `palimpsest.v1`, v1 frames, Alembic `0018` and all writers stay
+unchanged.

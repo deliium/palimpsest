@@ -207,6 +207,16 @@ class FilesystemDelegationRepresentationReader:
             )
         return snapshot
 
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> DelegationRepresentationSnapshot:
+        snapshot = self._snapshot(run_id)
+        if publication_id is not None and publication_id != snapshot.publication_id:
+            raise DelegationRepresentationPortError(
+                "delegation_representation_not_found"
+            )
+        return snapshot
+
     def summary(self, *, run_id: str) -> DelegationRepresentationSummary:
         snapshot = self._snapshot(run_id)
         return DelegationRepresentationSummary(

@@ -172,6 +172,7 @@ from world.values import Health, WeatherCondition, clamp_unit_interval
 if TYPE_CHECKING:
     from simulation.new_agent_initialization import PreparedEntrantBody
     from simulation.observer_facts import ObjectiveFacts
+    from simulation.observer_v4_facts import ObserverV4FactFamily, ObserverV4Facts
     from simulation.runner_models import (
         DetachedObjectiveProjection,
         PopulationLifecycleSpec,
@@ -3941,6 +3942,149 @@ class WorldEngine:
                 row, baseline_tenths=baseline
             )
         return MappingProxyType(capacities)
+
+    def detached_observer_v4_facts(
+        self, family: ObserverV4FactFamily
+    ) -> ObserverV4Facts:
+        """Copy one authorized V4 objective family from restored state.
+
+        The method is adjacent to, but independent of,
+        :meth:`detached_objective_facts`. No state object, event payload,
+        private type or engine reference leaves this seam. Channel-off is
+        distinguished from present-and-empty using restored channel metadata.
+        """
+
+        from simulation.observer_v4_facts import (
+            ObserverV4DiseaseTotalsRow,
+            ObserverV4EcologicalRow,
+            ObserverV4FactAvailability,
+            ObserverV4FactFamily,
+            ObserverV4Facts,
+            ObserverV4InfrastructureRow,
+            ObserverV4RouteRow,
+        )
+
+        if type(family) is not ObserverV4FactFamily:
+            raise TypeError("family must be ObserverV4FactFamily")
+        state = self._snapshot.world.state
+        available = ObserverV4FactAvailability.AVAILABLE
+        disabled = ObserverV4FactAvailability.FEATURE_DISABLED
+        if family is ObserverV4FactFamily.INFRASTRUCTURE:
+            assets = state.infrastructure
+            if not self._infrastructure_networks_active or assets is None:
+                return ObserverV4Facts(family, disabled, ())
+            infrastructure_rows = tuple(
+                ObserverV4InfrastructureRow(
+                    key=asset.asset_id.value,
+                    asset_id=asset.asset_id.value,
+                    kind=asset.kind.value,
+                    status=asset.status.value,
+                    integrity=float(asset.integrity),
+                    location_id=asset.location_id.value,
+                    endpoint_location_id=(
+                        None
+                        if asset.endpoint_location_id is None
+                        else asset.endpoint_location_id.value
+                    ),
+                )
+                for asset in sorted(
+                    assets.values(), key=lambda item: item.asset_id.value
+                )
+            )
+            return ObserverV4Facts(family, available, infrastructure_rows)
+        if family is ObserverV4FactFamily.ROUTES:
+            if not self._travel_network_active:
+                return ObserverV4Facts(family, disabled, ())
+            route_rows = tuple(
+                ObserverV4RouteRow(
+                    key=self._observer_v4_route_key(
+                        condition.origin_id.value,
+                        condition.destination_id.value,
+                    ),
+                    origin_id=condition.origin_id.value,
+                    destination_id=condition.destination_id.value,
+                    status=condition.status.value,
+                    seasonal_availability=condition.seasonal_availability.value,
+                    blockage_cause=condition.blockage_cause.value,
+                    duration_ticks=condition.duration_ticks,
+                    capacity=condition.capacity,
+                    risk=float(condition.risk),
+                    infrastructure_quality=float(condition.infrastructure_quality),
+                )
+                for condition in sorted(
+                    state.travel_network,
+                    key=lambda item: (
+                        item.origin_id.value,
+                        item.destination_id.value,
+                    ),
+                )
+            )
+            return ObserverV4Facts(family, available, route_rows)
+        if family is ObserverV4FactFamily.ECOLOGICAL_STATE:
+            stocks = state.ecological_resources
+            if stocks is None:
+                return ObserverV4Facts(family, disabled, ())
+            capacities = self.detached_ecological_capacities()
+            if capacities is None:
+                return ObserverV4Facts(family, disabled, ())
+            ecological_rows: list[ObserverV4EcologicalRow] = []
+            for stock_id, stock_row in sorted(
+                stocks.items(), key=lambda item: item[0].value
+            ):
+                resource = state.resources.get(stock_id)
+                capacity = capacities.get(stock_id)
+                if resource is None or capacity is None:
+                    raise ValueError("observer_v4_ecology_resource_missing")
+                ecological_rows.append(
+                    ObserverV4EcologicalRow(
+                        key=stock_id.value,
+                        resource_id=stock_id.value,
+                        location_id=resource.location_id.value,
+                        minimum_capacity_tenths=(
+                            stock_row.minimum_capacity_tenths
+                        ),
+                        damage_tenths=stock_row.damage_tenths,
+                        effective_capacity_tenths=capacity,
+                    )
+                )
+            return ObserverV4Facts(family, available, tuple(ecological_rows))
+        conditions = state.disease_state
+        if conditions is None:
+            return ObserverV4Facts(family, disabled, ())
+        latent = 0
+        active = 0
+        immune = 0
+        symptomatic_active = 0
+        for condition in conditions.values():
+            phase = condition.phase.value
+            if phase == "latent":
+                latent += 1
+            elif phase == "active":
+                active += 1
+                if condition.symptomatic is True:
+                    symptomatic_active += 1
+            elif phase == "immune":
+                immune += 1
+            else:
+                raise ValueError("observer_v4_disease_phase_invalid")
+        disease_row = ObserverV4DiseaseTotalsRow(
+            key="totals",
+            latent_count=latent,
+            active_count=active,
+            immune_count=immune,
+            symptomatic_active_count=symptomatic_active,
+        )
+        return ObserverV4Facts(family, available, (disease_row,))
+
+    @staticmethod
+    def _observer_v4_route_key(origin_id: str, destination_id: str) -> str:
+        import hashlib
+
+        key = f"{origin_id}->{destination_id}"
+        if len(key) <= 256 and key.isascii() and key.isprintable():
+            return key
+        material = f"route\x1f{origin_id}\x1f{destination_id}".encode()
+        return hashlib.sha256(material).hexdigest()
 
     def _observation_context(self, *, tick: int, rules: object) -> ObservationContext:
         lifecycle_by_body = None

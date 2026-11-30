@@ -230,6 +230,11 @@ class FilesystemMacroSocietyReader(MacroSocietyReadPort):
             raise MacroSocietyArtifactError("macro_society_digest_mismatch")
         return snapshot
 
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> MacroSocietySnapshot:
+        return self._load(run_id, publication_id)
+
     def read_summary(self, run_id: str) -> MacroSocietySummary:
         snapshot = self._load(run_id, None)
         payload = (self._root / run_id / "state.json").read_bytes()

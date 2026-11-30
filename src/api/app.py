@@ -53,6 +53,7 @@ from api.routes import (
     migration_displacement_router,
     observer_router,
     observer_stream_router,
+    observer_v4_router,
     organization_router,
     organized_conflict_router,
     replay_router,
@@ -191,6 +192,13 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
             "observer_service_attached",
             service="ObserverReadService",
         )
+    active_settings = settings
+    if active_settings is None:
+        active_settings = getattr(app.state, "settings", None)
+    if active_settings is not None and getattr(
+        app.state, "observer_v4_service", None
+    ) is None:
+        _attach_observer_v4_service(app, active_settings)
     if getattr(app.state, "observer_admission", None) is None:
         active_settings = settings
         if active_settings is None:
@@ -225,6 +233,54 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
         )
 
 
+def _attach_observer_v4_service(app: FastAPI, settings: Settings) -> None:
+    from api.observer_v4_service import ObserverV4ReadService
+    from observer.v4_representations import ObserverV4Family
+
+    observer = getattr(app.state, "observer_service", None)
+    if observer is None or not hasattr(observer, "resolve_v4_history"):
+        app.state.observer_v4_service = None
+        _LOGGER.warning(
+            "observer_v4_service_attach_failed",
+            reason_code="observer_unavailable",
+        )
+        return
+    readers = {
+        ObserverV4Family.ORGANIZATIONS: getattr(
+            app.state, "organization_reader", None
+        ),
+        ObserverV4Family.REPRESENTATIVES: getattr(
+            app.state, "representation_reader", None
+        ),
+        ObserverV4Family.AGREEMENTS: getattr(app.state, "diplomacy_reader", None),
+        ObserverV4Family.DISPUTES: getattr(app.state, "dispute_reader", None),
+        ObserverV4Family.TRADE: getattr(app.state, "trade_networks_reader", None),
+        ObserverV4Family.SUPPLY_NETWORKS: getattr(
+            app.state, "supply_chain_reader", None
+        ),
+        ObserverV4Family.SCIENTIFIC_MODELS: getattr(
+            app.state, "scientific_models_reader", None
+        ),
+        ObserverV4Family.MACRO_SOCIETY_ANALYTICS: getattr(
+            app.state, "macro_society_reader", None
+        ),
+    }
+    app.state.observer_v4_service = ObserverV4ReadService(
+        observer,
+        readers=readers,
+        anchor_roots={
+            ObserverV4Family.TRADE: settings.trade_networks_root,
+            ObserverV4Family.SUPPLY_NETWORKS: settings.supply_chains_root,
+            ObserverV4Family.SCIENTIFIC_MODELS: settings.scientific_models_root,
+        },
+        max_page_size=settings.api_max_page_size,
+    )
+    _LOGGER.info(
+        "observer_v4_service_attached",
+        configured_readers=sum(1 for reader in readers.values() if reader is not None),
+    )
+
+
 async def _api_error_exception_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
@@ -232,7 +288,10 @@ async def _api_error_exception_handler(
     if not isinstance(exc, ApiError):
         raise exc
     response = await api_error_handler(request, exc)
-    if "/civilization-analytics" in request.url.path:
+    if (
+        "/civilization-analytics" in request.url.path
+        or "/observer/representations/" in request.url.path
+    ):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -1190,6 +1249,10 @@ def create_app(
     )
     app.state.database_factory = database_factory or create_database_resources
     app.state.attach_default_manager = attach_default_manager
+    app.state.observer_v4_admission = ObserverAdmission(
+        max_sessions=resolved.observer_max_stream_sessions,
+        max_concurrent_reads=resolved.observer_max_concurrent_reads,
+    )
     if simulation_manager is not None:
         app.state.simulation_manager = simulation_manager
     app.add_exception_handler(ApiError, _api_error_exception_handler)
@@ -1233,6 +1296,7 @@ def create_app(
     app.include_router(replay_router)
     app.include_router(streams_router)
     app.include_router(observer_router)
+    app.include_router(observer_v4_router)
     app.include_router(civilization_router)
     app.include_router(observer_stream_router)
     app.include_router(version_router)

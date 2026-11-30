@@ -69,6 +69,10 @@ from simulation.observer_demographics import (
     project_demographics,
     project_generation_markers,
 )
+from simulation.observer_v4_facts import (
+    ObserverV4FactFamily,
+    ObserverV4ReplaySelection,
+)
 from simulation.persistence import BranchLineageRepository, DurableHead, ReplayStatus
 from simulation.replay import (
     FoldedObjectiveHistory,
@@ -136,6 +140,47 @@ class ObserverReadService:
                     code="cursor_ahead_of_high_water", run_id=run_id
                 ) from None
             raise service_unavailable(code="civilization_replay_unavailable") from None
+
+    async def resolve_v4_history(
+        self,
+        run_id: str,
+        *,
+        tick: int | None,
+        through_sequence: int | None,
+        family: ObserverV4FactFamily | None,
+        require_visible_event: bool = False,
+    ) -> FoldedObjectiveHistory:
+        """Verified read-only fold for the V4 representation extension.
+
+        ``family=None`` requests a cursor-only proof for retained research;
+        a family also copies one objective projection. Ordinary inspection
+        callers set ``require_visible_event`` so a hidden committed event can
+        never be named through the extension.
+        """
+        if through_sequence is not None and tick is None:
+            raise bad_request(code="incomplete_event_cursor", run_id=run_id)
+        if through_sequence is not None and (
+            isinstance(through_sequence, bool)
+            or type(through_sequence) is not int
+            or through_sequence < 0
+        ):
+            raise bad_request(code="incomplete_event_cursor", run_id=run_id)
+        if tick is not None and (
+            isinstance(tick, bool) or type(tick) is not int or tick < 0
+        ):
+            raise bad_request(code="invalid_event_cursor", run_id=run_id)
+        selection = ObserverV4ReplaySelection(family=family)
+        if through_sequence is not None:
+            assert tick is not None
+            return await self._history_through_event(
+                run_id,
+                tick=tick,
+                through_sequence=through_sequence,
+                v4=selection,
+                require_visible_event=require_visible_event,
+            )
+        target = None if tick is None else Tick(tick)
+        return await self._history(run_id, target_tick=target, v4=selection)
 
     async def _branch_fields(self, run_id: str) -> dict[str, object]:
         if self._lineage is None:
@@ -675,13 +720,21 @@ class ObserverReadService:
             ) from exc
 
     async def _history(
-        self, run_id: str, *, target_tick: Tick | None
+        self,
+        run_id: str,
+        *,
+        target_tick: Tick | None,
+        v4: ObserverV4ReplaySelection | None = None,
     ) -> FoldedObjectiveHistory:
         typed = _run_id(run_id)
         context, context_error = await self._resolve_replay_context(run_id)
         try:
             history = await scene_at_tick(
-                self._replay, typed, target_tick=target_tick, context=context
+                self._replay,
+                typed,
+                target_tick=target_tick,
+                context=context,
+                v4=v4,
             )
         except ObserverHistoryError as exc:
             _LOGGER.error("observer_replay_failed reason_code=%s", exc.reason_code)
@@ -698,7 +751,13 @@ class ObserverReadService:
         return history
 
     async def _history_through_event(
-        self, run_id: str, *, tick: int, through_sequence: int
+        self,
+        run_id: str,
+        *,
+        tick: int,
+        through_sequence: int,
+        v4: ObserverV4ReplaySelection | None = None,
+        require_visible_event: bool = False,
     ) -> FoldedObjectiveHistory:
         typed = _run_id(run_id)
         head = await self._head(run_id)
@@ -712,6 +771,7 @@ class ObserverReadService:
                 tick=Tick(tick),
                 through_sequence=through_sequence,
                 context=context,
+                v4=v4,
             )
         except ObserverHistoryError as exc:
             _LOGGER.error("observer_replay_failed reason_code=%s", exc.reason_code)
@@ -726,6 +786,23 @@ class ObserverReadService:
                 exc,
                 run_id=run_id,
             )
+        if require_visible_event:
+            target = next(
+                (
+                    event
+                    for event in history.events
+                    if event.tick == tick and event.sequence == through_sequence
+                ),
+                None,
+            )
+            if target is None or is_hidden_observer_event(target):
+                _LOGGER.info(
+                    "observer_v4_event_hidden run_id=%s tick=%s sequence=%s",
+                    run_id,
+                    tick,
+                    through_sequence,
+                )
+                raise not_found(code="observer_event_not_found", run_id=run_id)
         self._log_loaded(
             run_id,
             history,

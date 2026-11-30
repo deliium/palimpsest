@@ -1,6 +1,7 @@
 extends PanelContainer
 
 signal connect_requested(run_id: String)
+signal v4_representations_changed(supported: bool)
 
 const ObserverLog := preload("res://scripts/log.gd")
 const Origin := preload("res://scripts/net/origin.gd")
@@ -172,6 +173,15 @@ func _on_version(
 		_count(lines, "observer_reserved_capabilities"),
 		_count(lines, "supported_observer_protocols"),
 	)
+	_emit_v4_support(lines)
+
+
+func _emit_v4_support(lines: Dictionary) -> void:
+	var protocols: Variant = lines.get("observer_representation_protocols", [])
+	var supported := false
+	if typeof(protocols) == TYPE_ARRAY:
+		supported = (protocols as Array).has("observer-v4-representations-v1")
+	v4_representations_changed.emit(supported)
 
 
 func _count(lines: Dictionary, key: String) -> int:
@@ -194,3 +204,4 @@ func _show_local(loaded: bool, reason_code: String) -> void:
 		_count(lines, "observer_reserved_capabilities"),
 		_count(lines, "supported_observer_protocols"),
 	)
+	_emit_v4_support(lines)

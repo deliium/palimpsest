@@ -426,3 +426,23 @@ forbidden authority/raw-id fields are rejected without affecting playback or
 physics.
 
 Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0017`.
+
+## V4 objective panel (V4-55)
+
+The default-closed `V4ObjectivePanel` renders only `OBJECTIVE` infrastructure,
+routes, and ecological-state pages. It uses the ordinary inspection credential
+already used for playback, a dedicated `HTTPRequest` with a 256 KiB body limit,
+a five-second timeout, no redirects, and one in-flight request. Researcher
+channels, debug URLs, disease payloads, and cross-channel rows are rejected by
+the client parser before any row is drawn. The panel has its own signals and
+does not enter frame reduction, the event log, perspective overlays, agent
+knowledge, or research caches.
+
+Discovery arrives through the existing `/version` path. Local baked metadata,
+a failed `/version`, malformed protocol arrays, or a legacy server keeps the
+panel closed. The panel follows accepted playback/seek scopes; an event seek
+normalizes to the next full boundary only when the accepted frame advanced, and
+a changed scope clears stale rows instead of labelling them current. `Load more`
+reuses the accepted revision and continuation key. The pinned Godot suite
+includes `tests/test_v4_objective_source.gd`; without the pinned 4.7.2 binary the
+client gate is UNEXECUTED.

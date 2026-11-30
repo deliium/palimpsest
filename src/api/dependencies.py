@@ -9,6 +9,7 @@ from fastapi import Request
 from api.branch_api import BranchApiService
 from api.lineage_service import LineageApiService
 from api.observer_service import ObserverReadService
+from api.observer_v4_service import ObserverV4ReadService
 from api.services import (
     CausalDebuggerApiService,
     InspectionService,
@@ -130,6 +131,15 @@ def get_observer_service(request: Request) -> ObserverReadService:
     if service is None:
         return ObserverReadService(replay=get_replay_service(request))
     return cast(ObserverReadService, service)
+
+
+def get_observer_v4_service(request: Request) -> ObserverV4ReadService:
+    service = getattr(request.app.state, "observer_v4_service", None)
+    if service is None:
+        from api.errors import service_unavailable
+
+        raise service_unavailable(code="observer_v4_disabled")
+    return cast(ObserverV4ReadService, service)
 
 
 def get_replay_api_service(request: Request) -> ReplayApiService:

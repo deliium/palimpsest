@@ -22,6 +22,7 @@ static func local_lines() -> Dictionary:
 		"supported_observer_protocols": [Protocol.PROTOCOL_VERSION],
 		"observer_capabilities": [],
 		"observer_reserved_capabilities": [],
+		"observer_representation_protocols": [],
 		"observer_layout_version": Protocol.LAYOUT_SCHEMA_VERSION,
 	}
 
@@ -63,6 +64,9 @@ static func lines_from_body(body: Variant) -> Dictionary:
 		supported = [Protocol.PROTOCOL_VERSION]
 	var capabilities := _string_array(body.get("observer_capabilities"), [])
 	var reserved := _string_array(body.get("observer_reserved_capabilities"), [])
+	var representations := _string_array(
+		body.get("observer_representation_protocols"), []
+	)
 	var layout := str(body.get("observer_layout_version", "")).strip_edges()
 	if layout.is_empty():
 		layout = Protocol.LAYOUT_SCHEMA_VERSION
@@ -75,5 +79,6 @@ static func lines_from_body(body: Variant) -> Dictionary:
 		"supported_observer_protocols": supported,
 		"observer_capabilities": capabilities,
 		"observer_reserved_capabilities": reserved,
+		"observer_representation_protocols": representations,
 		"observer_layout_version": layout,
 	}

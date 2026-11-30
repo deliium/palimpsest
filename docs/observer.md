@@ -233,3 +233,71 @@ the overlay's currently selected `window_index` when one is set. The overlay nev
 advances the simulation.
 
 Current catalog: 275 metric families; 45 commands; 73 observer semantic types; Alembic `0017`.
+
+## V4 representations (V4-55)
+
+`observer-protocol-v1` remains the only base protocol. `/version` additively
+advertises the `v4_representations` capability and
+`observer-v4-representations-v1`; the payload is implementation metadata only
+and never reports a run's capture state or credentials. `observer-protocol-v2`
+stays reserved.
+
+Read one closed pair with:
+
+```text
+GET /v1/simulations/{run_id}/observer/representations/{channel}/{family}
+```
+
+| Channel | Family | Gate | Source |
+|---|---|---|---|
+| `OBJECTIVE` | `infrastructure` | objective inspection | verified historical replay |
+| `OBJECTIVE` | `routes` | objective inspection | verified historical replay |
+| `OBJECTIVE` | `ecological-state` | objective inspection | verified historical replay |
+| `OBJECTIVE` | `disease-researcher-state` | subjective debug | verified historical replay, aggregate only |
+| `SUBJECTIVE` | `representatives` | subjective debug | retained publication |
+| `SUBJECTIVE` | `agreements` | subjective debug | retained publication |
+| `SUBJECTIVE` | `disputes` | subjective debug | retained publication |
+| `SUBJECTIVE` | `scientific-models` | subjective debug | retained publication + evidence anchor |
+| `ANALYTICAL` | `organizations` | subjective debug | retained publication |
+| `ANALYTICAL` | `trade` | subjective debug | retained publication + evidence anchor |
+| `ANALYTICAL` | `supply-networks` | subjective debug | retained publication + evidence anchor |
+| `ANALYTICAL` | `macro-society-analytics` | subjective debug | retained publication |
+
+Channels never merge. Disease counts are objective facts but use the debug gate
+and are excluded from the Godot path. Hidden committed events can never be named
+through the three ordinary objective families: the response is the same
+`observer_event_not_found` as a nonexistent target.
+
+### Cursors and coverage
+
+`tick` selects a full boundary or, with `through_sequence`, an inclusive event
+prefix. A last-event request keeps its requested pair and resolves to the next
+full boundary. Omitting `tick` reads the verified head. Retained families serve
+only full publication boundaries; an unfinished prefix is
+`outside_coverage/boundary_not_retained`.
+
+Coverage is `available`, `disabled`, `not_captured`, or `outside_coverage`.
+Objective folds use `objective_fold`; retained artifacts use
+`retained_publication`. A partial event prefix is not known-empty. An unavailable
+page never attests absence, and a publication that marks a missing evidence lane
+cannot attest zero rows.
+
+### Limits and failures
+
+Defaults: 50 rows, hard maximum 100 rows, 256 KiB canonical response bytes, keys
+of at most 256 ASCII characters. Continuations require the returned `revision`
+and use the row key as `after_key`; a pinned but changed source is
+`409 observer_v4_revision_mismatch`. Saturation returns
+`503 observer_overloaded` immediately. Other closed codes:
+`invalid_observer_v4_query` (400), `observer_v4_representation_unknown` (404),
+`observer_v4_source_invalid` (503), and `observer_v4_read_budget` (503).
+Successful and mapped error responses are `Cache-Control: no-store`.
+
+### Evidence anchors
+
+Trade, supply-network, and scientific-model publications serve only when a
+verified `observer-evidence-anchor-v1` binds the publication digest to a
+completed-run boundary and predecessor commit. Legacy publications without an
+anchor remain available through their existing endpoints but are
+`outside_coverage/unprovable_as_of` here. Anchors and source digests never enter
+the wire.

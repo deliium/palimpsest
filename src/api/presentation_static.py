@@ -10,7 +10,7 @@ import os
 import stat
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 from fastapi import FastAPI
 from starlette.exceptions import HTTPException
@@ -20,7 +20,10 @@ from starlette.types import Scope
 
 from infrastructure.logging import get_logger
 from infrastructure.settings import Settings
-from observer.capabilities import observer_capability_manifest
+from observer.capabilities import (
+    observer_capability_manifest,
+    observer_v4_representation_payload,
+)
 from observer.version import OBSERVER_PROTOCOL_VERSION
 
 _LOGGER = get_logger("api.presentation")
@@ -146,7 +149,7 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
         capability_count=len(manifest.capabilities),
         supported_protocol_count=len(manifest.supported_protocols),
     )
-    return {
+    payload: dict[str, str | bool | list[str] | None] = {
         "application_version": application_version,
         "protocol_version": OBSERVER_PROTOCOL_VERSION,
         "export_engine": _optional_text(info.get("export_engine")),
@@ -158,6 +161,15 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
         "observer_capabilities": list(manifest.capabilities),
         "observer_reserved_capabilities": list(manifest.reserved_capabilities),
     }
+    extension = observer_v4_representation_payload()
+    payload["observer_capabilities"] = [
+        *manifest.capabilities,
+        *cast(list[str], extension["capabilities"]),
+    ]
+    payload["observer_representation_protocols"] = cast(
+        list[str], extension["observer_representation_protocols"]
+    )
+    return payload
 
 
 def mount_presentation(app: FastAPI, settings: Settings) -> None:

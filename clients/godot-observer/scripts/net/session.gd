@@ -52,6 +52,7 @@ signal civilization_markers_changed(state: Dictionary)
 signal research_focus_changed
 signal playback_bundle_ready(frame: Variant, cursor: Dictionary, states: Dictionary)
 signal playback_target_changed(target_tick: int, accepted_tick: int, skipped: int)
+signal v4_scope_changed(run_id: String, tick: int, through_sequence: Variant, generation: int)
 
 const NAV_STACK_LIMIT := 16
 const BRANCH_PAGE_LIMIT := 50
@@ -90,6 +91,8 @@ var follow_snap_location := false
 
 var _token := ""
 var _inspection_token := ""
+var _v4_generation := 0
+var _last_v4_scope: Dictionary = {}
 var _debug_token := ""
 var _credential_generation := 0
 var _credential_origin := ""
@@ -1041,6 +1044,7 @@ func _accept_playback_bundle(cursor: Dictionary, states: Dictionary) -> void:
 	_view_transport(frame)
 	_generational_frame(frame, false)
 	playback_bundle_ready.emit(frame, cursor, states)
+	_emit_v4_scope(tick, null)
 	status_changed.emit("playback", "tick %s" % tick)
 	ObserverLog.debug(
 		"session",
@@ -1268,6 +1272,27 @@ func has_inspection_credential() -> bool:
 	return not _inspection_token.is_empty()
 
 
+func inspection_token() -> String:
+	return _inspection_token
+
+
+func invalidate_v4_scope() -> void:
+	_v4_generation += 1
+	_last_v4_scope = {}
+	v4_scope_changed.emit("", -1, null, _v4_generation)
+
+
+func _emit_v4_scope(tick: int, through_sequence: Variant) -> void:
+	_v4_generation += 1
+	_last_v4_scope = {
+		"run_id": transport.run_id,
+		"tick": tick,
+		"through_sequence": through_sequence,
+		"generation": _v4_generation,
+	}
+	v4_scope_changed.emit(transport.run_id, tick, through_sequence, _v4_generation)
+
+
 func has_debug_credential() -> bool:
 	return not _debug_token.is_empty()
 
@@ -1384,7 +1409,7 @@ func _fail(reason_code: String) -> void:
 
 
 func seek_event(event_tick: int, event_sequence: int, event: Variant = null) -> void:
-	_begin_seek(event_tick, event_sequence, event)
+	_begin_seek(event_tick, event_sequence, event, "event")
 	_request(
 		"state_cursor",
 		{"tick": event_tick, "through_sequence": event_sequence},
@@ -1393,7 +1418,7 @@ func seek_event(event_tick: int, event_sequence: int, event: Variant = null) -> 
 
 
 func seek_tick(event_tick: int) -> void:
-	_begin_seek(event_tick, 0, null)
+	_begin_seek(event_tick, 0, null, "tick")
 	_request("state_tick", {"tick": event_tick}, _seek_serial)
 
 
@@ -1417,7 +1442,7 @@ func fetch_run(seek_id: int = -1) -> void:
 	_request("run", {}, seek_id)
 
 
-func _begin_seek(event_tick: int, event_sequence: int, event: Variant) -> void:
+func _begin_seek(event_tick: int, event_sequence: int, event: Variant, request_kind: String) -> void:
 	var forward := _is_forward(event_tick, event_sequence)
 	_enter_replay()
 	_cancel_playback_staging("seek", false)
@@ -1431,6 +1456,7 @@ func _begin_seek(event_tick: int, event_sequence: int, event: Variant) -> void:
 		"forward": forward,
 		"focus_tick": event_tick,
 		"focus_sequence": event_sequence,
+		"request_kind": request_kind,
 	}
 	ObserverLog.debug(
 		"session",
@@ -2389,6 +2415,7 @@ func _adopt_frame(frame: Variant, adopt_cursor: bool) -> void:
 		cursor_after_sequence = frame.cursor.after_sequence
 		_view_transport(frame)
 	world_replaced.emit(world)
+	_emit_v4_scope(int(frame.world.tick), null)
 	_generational_frame(frame)
 
 
@@ -2412,6 +2439,16 @@ func _apply_sought_frame(frame: Variant, seek_id: int) -> void:
 		"%s tick %s" % [transport.mode, transport.tick],
 	)
 	frame_sought.emit(frame, meta.get("event", null), bool(meta.get("forward", false)))
+	var request_kind := str(meta.get("request_kind", "tick"))
+	var focus_tick := int(meta.get("focus_tick", int(frame.world.tick)))
+	var focus_sequence: Variant = meta.get("focus_sequence", null)
+	if request_kind == "event" and focus_sequence != null:
+		if int(frame.world.tick) == focus_tick + 1:
+			_emit_v4_scope(int(frame.world.tick), null)
+		else:
+			_emit_v4_scope(focus_tick, focus_sequence)
+	else:
+		_emit_v4_scope(int(frame.world.tick), null)
 	_apply_pending_focus()
 	_generational_frame(frame)
 	if _playing:

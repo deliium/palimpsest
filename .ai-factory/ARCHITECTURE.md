@@ -174,7 +174,7 @@ are presentation only; neither client advances the simulation.
 
 ## Versioned Extension Contract
 
-### Current baseline through V4-53
+### Current baseline through V4-55
 
 | Surface | Current contract |
 | --- | --- |
@@ -190,7 +190,10 @@ are presentation only; neither client advances the simulation.
 These are a dated baseline, not grounds to rewrite legacy runs. V4-53 adds no
 command, event, replay/codec pair, result schema, observer semantic, metric
 family, HTTP route, or migration; `cognition-trace-v2` remains detached audit
-data. The executable version taxonomy is `simulation.compatibility`;
+data. V4-55 additively serves `observer-v4-representations-v1` through one
+authenticated GET and `/version` metadata. `observer-protocol-v1`, `/v1`,
+`palimpsest.v1`, v1 frames, writers, replay/codec selection, result schemas,
+observer semantic types, metric families, and Alembic `0018` are unchanged. The executable version taxonomy is `simulation.compatibility`;
 version-specific codecs and feature gates determine accepted inputs and actual
 writes. Current catalog: 275 metric families. Older sections of
 `docs/architecture.md` and the roadmap retain historical counts; do not treat
