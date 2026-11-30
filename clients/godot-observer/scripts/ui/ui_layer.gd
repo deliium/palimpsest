@@ -63,6 +63,9 @@ signal research_focus_share_requested
 signal multiscale_lens_requested(lens: String)
 signal multiscale_scope_requested(kind: String, scope_id: String)
 signal multiscale_reframe_requested
+signal multiscale_research_toggled(enabled: bool)
+signal multiscale_claims_toggled(enabled: bool)
+signal multiscale_row_activated(kind: String, row_id: String, tick: int, sequence: int)
 
 var _live_tick := 0
 var _selected_id := ""
@@ -92,6 +95,16 @@ func _ready() -> void:
 		)
 		multiscale.reframe_requested.connect(func() -> void:
 			multiscale_reframe_requested.emit()
+		)
+		multiscale.research_toggled.connect(func(enabled: bool) -> void:
+			multiscale_research_toggled.emit(enabled)
+		)
+		multiscale.claims_toggled.connect(func(enabled: bool) -> void:
+			multiscale_claims_toggled.emit(enabled)
+		)
+		multiscale.row_activated.connect(
+			func(kind: String, row_id: String, tick: int, sequence: int) -> void:
+				multiscale_row_activated.emit(kind, row_id, tick, sequence)
 		)
 	$PerspectiveControl.labels_cleared.connect(func() -> void:
 		labels_cleared.emit()
@@ -682,3 +695,14 @@ func multiscale_lens() -> String:
 	if panel != null and panel.has_method("current_lens"):
 		return str(panel.current_lens())
 	return ""
+
+
+func set_multiscale_plan(plan: Dictionary) -> void:
+	var panel = get_node_or_null("MultiscalePanel")
+	if panel != null and panel.has_method("apply_plan"):
+		panel.apply_plan(plan)
+
+
+func multiscale_research_enabled() -> bool:
+	var panel = get_node_or_null("MultiscalePanel")
+	return panel != null and panel.has_method("research_enabled") and bool(panel.research_enabled())

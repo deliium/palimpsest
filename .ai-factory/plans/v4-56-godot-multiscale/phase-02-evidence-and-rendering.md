@@ -15,11 +15,13 @@ separate, including when an evidence lane is unavailable or unplaced.
 | Path | Symbols | Why it matters |
 |---|---|---|
 | `src/api/routes/observer.py`, `src/api/observer_service.py`, `src/observer/adapt.py` | `list_observer_events`, `ObserverReadService.events`, `HIDDEN_OBSERVER_EVENT_TYPES` | Visible events, actor-or-target and location filters, opt-in scan progress. No end-cursor filter; the view must clip. |
+| `src/api/observer_service.py`, `src/persistence/orm.py`, `tests/unit/test_observer_api.py` | `_event_matches_agent`, `_reject_ahead`, `WorldEventOrm.sequence`, `test_observer_events_agent_id_matches_actor_or_target` | Body-ID filter semantics and a bounded keyset lower fence; the API does not require the prior sequence to be an actual event. |
 | `src/api/observer_schemas.py`, `src/simulation/observer_civilization.py`, `src/simulation/civilization_rows.py` | `ObserverWorldStateOut`, `_location_rows`, `CivilizationSettlementRow`, `CivilizationMigrationRow`, `CivilizationInstitutionRow` | Physical location/body/structure facts, settled-location candidates, and evidence anchors have distinct meanings. |
 | `src/api/routes/civilization.py`, `clients/godot-observer/scripts/protocol/civilization.gd` | `civilization_overlays`, `parse_overlay` | Exact finalized boundaries and publication-pinned continuations; reuse the typed decoder. |
 | `src/api/observer_v4_schemas.py`, `src/api/observer_v4_retained.py` | `OrganizationRowOut`, `TradeRowOut`, `MacroSocietyRowOut`, `_organizations`, `_trade`, `_macro` | Organization rows have no geography, trade has logical endpoints and window index, macro-society windows have counts rather than boundaries. |
 | `src/api/routes/borders.py`, `clients/godot-observer/scripts/view/border_overlay.gd` | `get_border_claims`, `get_borders_summary`, `_location_token` | Tokens can match exact displayed location identities, but the claim publication does not prove replay as-of. |
 | `clients/godot-observer/scripts/net/session.gd`, `clients/godot-observer/scripts/net/v4_objective_source.gd` | `_token_for`, `_emit_v4_scope`, `credential_generation`, HTTP bounds | Compose a read source outside playback staging and use the established credential split. |
+| `clients/godot-observer/scripts/protocol/urls.gd`, `clients/godot-observer/scripts/net/http_client.gd` | `ObserverUrls.build_get`, `build_headers`, `error_reason` | Reuse encoding and safe headers/errors; the current query allowlist lacks multiscale paging selectors. |
 | `clients/godot-observer/scripts/ui/status_bar.gd`, `clients/godot-observer/scripts/net/version_client.gd` | `v4_representations_changed`, discovery payload | Subscribe to existing discovery instead of issuing an extra version request per scope. |
 | `clients/godot-observer/scripts/view/world_view.gd`, `clients/godot-observer/scripts/presentation/civilization_plan.gd` | `set_presentation_detail`, `semantic_snapshot`, `build_semantic`, `draw_plan` | Semantic rows are separate from drawing; existing playback LOD and optional overlays must keep their behavior. |
 
@@ -29,8 +31,10 @@ separate, including when an evidence lane is unavailable or unplaced.
 |---|---|---|
 | `scripts/net/multiscale_source.gd`, `scripts/protocol/multiscale_models.gd` | Create | Single bounded read source and validation adapters for existing GETs. |
 | `scripts/net/session.gd`, `scripts/main.gd` | Modify | Register the source, pass accepted display intent, dispatch through existing credential selection, and invalidate on lifecycle changes. |
+| `scripts/protocol/urls.gd`, `tests/test_urls.gd` | Modify | Preserve the four new query selectors only for the exact observer read families that use them. |
 | `scripts/presentation/multiscale_plan.gd`, `scripts/view/multiscale_layer.gd` | Create | Derive scope summaries and bounded draw/hit plans. |
 | `scripts/view/world_view.gd`, `scenes/world_view.tscn`, `scripts/ui/multiscale_panel.gd`, `scenes/ui/multiscale_panel.tscn` | Modify | Reuse one map, add coarse drawing and separate evidence lanes. |
+| `scripts/view/camera_rig.gd` | Modify | Arbitrate coarse click-versus-pan using bounded hit results from the new layer. |
 | `tests/test_multiscale_source.gd`, `tests/test_multiscale_rendering.gd`, `tests/run_protocol.gd` | Create/modify | Register read-overtake, parsing, accuracy and render budget checks. |
 
 ## Task 4: Read and summarize objective events at the displayed cursor
@@ -38,11 +42,19 @@ separate, including when an evidence lane is unavailable or unplaced.
 ### Intent and implementation
 
 1. Add a session-owned `MultiscaleSource` with one dedicated `HTTPRequest` slot
-   and a test sink. Session configures the request origin and passes the
-   per-request capability through `_token_for`, without exposing a debug token
-   accessor or putting credentials into UI state. Use same-origin GET only,
-   no redirects, a five-second timeout, a 1 MiB objective body cap, and
-   bounded JSON/row validation. This slot never stages or blocks playback.
+   and a test sink. Session supplies its resolved `origin` and active layout ID
+   and chooses headers with `_token_for` at dispatch, never storing tokens in
+   queued intents, UI state or a new accessor. Construct only the named route
+   paths with an encoded run ID; use `ObserverUrls.build_get`, including the
+   existing paired-key encoding. In `urls.gd` allow `include_scan_cursor`
+   only for observer events, `cursor` only for civilization overlays or
+   border claims, and `revision` plus `after_key` only for the closed
+   analytical representation paths. Keep inspection/debug selection outside
+   the URL builder and reuse `http_client.gd`'s static `build_headers`.
+   Use the accepted resolved origin only, no redirects, a five-second timeout,
+   a 1 MiB objective body cap, and bounded JSON/row validation. Do not route
+   through the session's general HTTP queue; this slot never stages or
+   blocks playback.
 2. Key every accepted response by source/run epoch, credential generation,
    accepted display `(tick, through_sequence)`, lens, scope, evidence intent,
    and request serial. Keep one queued scope intent (its lane order is
@@ -50,36 +62,59 @@ separate, including when an evidence lane is unavailable or unplaced.
    organizations and macro-society; separately submitted claims come last).
    Within a scope run the next lane when the current one finishes; replace
    the entire remaining queue with the newest scope intent. Reject
-   superseded callbacks before parsing or emitting even a failure. Clear
-   rows immediately when scope changes; cancel and purge on run, branch,
-   fixture or credential changes. Keep only the current, bounded result per
-   lane; do not add disk/browser storage or cross-run cache. During continuous
+   superseded callbacks before parsing or emitting even a failure. Bind each
+   completion to the dispatched immutable request serial, not the mutable
+   current intent. On cancellation, invalidate that serial and disconnect its
+   handler, cancel the request and release the slot synchronously; never wait
+   for a cancellation callback. Clear rows immediately when scope changes;
+   cancel and purge on run, branch, origin, fixture or credential changes,
+   including credential replacement within the same run. Keep only the
+   current, bounded result per lane; do not add disk/browser storage or
+   cross-run cache. During continuous
    playback coalesce read starts to at most four per second; show pending
    while rendering the current frame with no stale rows. An explicit paused
    lens/target change may start immediately. A budget/authorization/malformed
    response is visible and offers manual retry, without a retry storm.
 3. Use the authenticated `GET /v1/simulations/{run_id}/observer/events` with
-   `include_scan_cursor=true`, `limit=50`. Agent uses the selected frame's
-   `agent_id`; Location and Settlement use `location_id`; Region and World
+   `include_scan_cursor=true`, `limit=50` and the session's active `layout_id`
+   if selected. Agent sends the selected body's **`entity_id` as the value
+   of the `agent_id` query key**. This corrects the Phase 1 event-filter
+   assumption; consume `resolve(...).anchors.entity_id`, leaving the
+   nullable `anchors.agent_id` available for display and other callers.
+   Omit the read when no body anchor is available rather than requesting
+   unfiltered events. A registered ID is not needed. Actor/target receipt coverage does not
+   extend to a participant listed only in a journey or contact payload.
+   Location and Settlement use `location_id`; Region and World
    use one unfiltered feed, with Region filtering exact origin/destination or
    journey endpoints locally. For display at full boundary `B`, take
    `[max(0,B-32), B)`; for `(T,S)`, take `[max(0,T+1-32), T]` and at `T`
-   include only sequence `<= S`. For nonzero lower tick `L`, start after
-   `(L-1,0)` and discard rows below `L`; omit the pair for `L=0`. Full
-   boundary 0 is known-empty without a request. A valid scan cursor beyond
-   the upper bound or a valid response with no `scan_cursor` on the current
-   supported server proves completion through the accepted journal scope.
-   Validate the page's run and count; the progress fields are
-   `scan_cursor.after_tick` and `after_sequence`. A short page with a progress
-   key is not exhausted. Follow increasing keys only (including scan pages
-   without matches), stop after four pages or a terminal condition, and
-   deduplicate by `(tick, sequence)` with consistent IDs; reject regression,
-   conflicting duplicates and out-of-order pages. Unproved exhaustion or a
-   local cap preserves a partial lower bound, not zero. On a legacy server
-   that has not advertised the V4-55-era capability, a page with no progress
-   key is not proof of filtered scan exhaustion; label the window partial
-   unless its upper cursor was positively crossed.
-4. Validate protocol identity, ordered integer cursor, and nonempty event ID
+   include only sequence `<= S`. For an interval starting at nonzero tick
+   `X`, use the exclusive lower fence `(X-1, 2147483647)` (maximum stored
+   signed `Integer` sequence; the route accepts a key, not an event ID).
+   Omit both keys at tick 0. Full boundary 0 is known-empty without a request.
+4. At Agent, Region and World, spend up to two of the four pages on the
+   recent tail first: the last four ticks of the window, clipped at its
+   lower and upper bounds. Reserve the remaining pages for the earlier
+   disjoint interval; if the tail covers the whole window, spend all four
+   there. Location and Settlement use up to four pages on the whole activity
+   window. This makes recent receipts visible even if the earlier span
+   exceeds budget, and preserves a truthful partial state if the tail itself
+   is dense. Prioritize the newest *loaded* receipts; do not imply the
+   newest overall when the relevant interval is incomplete.
+5. Clip and account for each scanned interval independently. A validated
+   delivered or scan key past its upper bound, or a valid response with no
+   `scan_cursor` on the supported server, proves completion for that interval.
+   Completion of one interval does not fill a gap in the other. Validate
+   page run and count; progress fields are `scan_cursor.after_tick` and
+   `after_sequence`. Advance strictly from the frozen prior key
+   (including scan pages without matches), reject out-of-order/regressing
+   keys, a progress key behind a delivered event, and conflicting IDs.
+   Deduplicate by cursor with consistent IDs. A short page with progress is
+   not exhausted. Unproved exhaustion or a cap preserves a partial lower
+   bound, not zero. On legacy servers without the V4-55-era capability,
+   absent progress does not prove exhaustion; mark partial unless the
+   relevant interval was positively crossed.
+6. Validate protocol identity, ordered integer cursor, and nonempty event ID
    before adapting existing `parse_event` models. Keep safe event metadata
    only; use the server's existing visibility filter. Agent lists individual
    actor/target receipts with exact `(tick, sequence)` and selection for the
@@ -96,7 +131,7 @@ separate, including when an evidence lane is unavailable or unplaced.
    Existing unknown-animation events may still be listed by supported wire
    type. Never read raw journal/disease/disaster events or fabricate a hidden
    event from a gap.
-5. Derive exact living body counts, structure rows and current journeys from
+7. Derive exact living body counts, structure rows and current journeys from
    the accepted base frame using existing frame/reducer semantics. A journey
    lacking placement is unplaced; route topology and observed journeys are
    different. Group currently active participant bodies by directed pair and
@@ -117,11 +152,17 @@ separate, including when an evidence lane is unavailable or unplaced.
   public API changes. Offline/fixture uses only already available framed
   facts and fixture event rows with a known cursor, with partial/unavailable
   history otherwise; it never starts HTTP.
-- New tests cover full vs prefix, last-event normalization via the accepted
-  frame, hidden/unknown event handling, scan-without-rows, scope filtering,
-  cap/truncation, body-at-origin, out-of-order response, credential and
-  source change during flight, timeout, 403 and 503. Assert pending history
-  never changes flow totals to known zero. Run the pinned Task 1 command.
+- Extend `tests/test_urls.gd` and `tests/test_multiscale_source.gd` with final
+  encoded URL assertions (paired scan keys, layout, V4 revision/after key and
+  opaque overlay/claims cursor, with no token), and a cancellation where an
+  old callback arrives after the replacement starts. Test full vs prefix,
+  last-event normalization, actor and target body with a different or null
+  registered ID, hidden/unknown events, scan-without-rows, and regressing
+  progress. Include a dense earlier interval with a known eligible tail
+  receipt and a separate case where both intervals exhaust and totals become
+  exact. Check body-at-origin, wrong origin/credential generation, timeout,
+  403 and 503. Assert pending history never changes flow totals to known zero.
+  Run the pinned Task 1 command and `uv run --frozen --python 3.12.14 pytest --cov --cov-report=term -q tests/unit/test_observer_api.py::test_observer_events_agent_id_matches_actor_or_target`.
   Safe diagnostics: lane, lens, status/reason, capped counts and timing;
   never body/raw URL, IDs from private evidence, cursor tokens or credentials.
 
@@ -225,11 +266,21 @@ separate, including when an evidence lane is unavailable or unplaced.
    Keep the accepted world, reducer and legacy overlay data intact. Save
    and restore camera-independent layer visibility on lenses that use the
    legacy presentation, rather than changing user toggles. Do not create a
-   second full frame or renderer tree per transition. Gate fine-layer
-   hit testing while suppressed: UI controls first, then nearest coarse
-   glyph within its hit radius with stable ID tie-break, then camera pan.
-   Drag never triggers drill-down. Unplaced and historical claims do not
-   intercept canvas input.
+   second full frame or renderer tree per transition. Coarse roots explicitly
+   disable the competing fine and legacy-overlay `_unhandled_input` handlers
+   (visibility alone does not unregister input); restore their prior input
+   state on fine drill-in. Keep location geometry available for camera fit
+   while masking the uncapped legacy location/connection paint at Region and
+   World. Under coarse lenses, `camera_rig.gd` owns the canvas gesture after
+   GUI input. Capture on press; below an 8 viewport-pixel displacement
+   dispatch on release to the nearest eligible coarse glyph within its hit
+   radius, with stable ID tie-break. On reaching the drag threshold, pan and
+   suppress the click for the entire gesture. The draw layer exposes a
+   bounded hit query and does not run a second input handler. Reset pending
+   gestures on focus loss or lens/source change. Unplaced and historical
+   claims do not intercept canvas input. Dispatch the existing Phase 1 scope
+   intent alone and reuse its current location-layout fallback for known
+   anchors; do not manufacture geometry for unknown location IDs.
 3. Cap the new renderer at 160 glyphs, 80 links and 48 labels; cap each
    panel section at 25 displayed rows. Sort by section priority, relevant
    count and stable ID; preserve selected glyph within its own scope before
@@ -247,7 +298,8 @@ separate, including when an evidence lane is unavailable or unplaced.
   `.ai-factory/ARCHITECTURE.md` authority principles; overlay documentation.
 - `tests/test_multiscale_rendering.gd`: scope order, sparse/empty/dense
   frames, deterministic budgets, selected-glyph retention, fine/coarse
-  visibility and input, read-only evidence separation, and rendering mode
+  visibility and input (overlap, click on release, drag from a glyph, GUI
+  consumption, and fine handler restoration), read-only evidence separation, and rendering mode
   transitions with the accepted-frame semantic digest unchanged. Run the
   Task 1 command and preserve existing civilization-rendering and playback
   tests. Debug trace summarizes rendered/suppressed counts and lens only.

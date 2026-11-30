@@ -12,6 +12,7 @@ const StreamClient := preload("res://scripts/net/stream_client.gd")
 const GenerationalSourceScript := preload("res://scripts/net/generational_source.gd")
 const LineageSourceScript := preload("res://scripts/net/lineage_source.gd")
 const CivilizationSourceScript := preload("res://scripts/net/civilization_source.gd")
+const MultiscaleSourceScript := preload("res://scripts/net/multiscale_source.gd")
 const ResearchFocusScript := preload("res://scripts/net/research_focus.gd")
 
 const PAGE_LIMIT := 100
@@ -53,6 +54,9 @@ signal research_focus_changed
 signal playback_bundle_ready(frame: Variant, cursor: Dictionary, states: Dictionary)
 signal playback_target_changed(target_tick: int, accepted_tick: int, skipped: int)
 signal v4_scope_changed(run_id: String, tick: int, through_sequence: Variant, generation: int)
+signal multiscale_lane_changed(lane: String, state: Dictionary)
+signal multiscale_scope_started(intent: Dictionary)
+signal multiscale_busy_changed(busy: bool)
 
 const NAV_STACK_LIMIT := 16
 const BRANCH_PAGE_LIMIT := 50
@@ -99,6 +103,7 @@ var _credential_origin := ""
 var generational
 var private_lineage
 var civilization
+var multiscale
 var _http: Node
 var _stream: Node
 var _pending := {}
@@ -171,6 +176,20 @@ func _ready() -> void:
 	civilization.markers_changed.connect(func(state: Dictionary) -> void:
 		civilization_markers_changed.emit(state)
 		civilization_source_updated.emit()
+	)
+	multiscale = MultiscaleSourceScript.new()
+	multiscale.name = "MultiscaleSource"
+	add_child(multiscale)
+	if multiscale != null:
+			multiscale.configure(origin, Callable(self, "_token_for"))
+	multiscale.lane_changed.connect(func(lane: String, state: Dictionary) -> void:
+		multiscale_lane_changed.emit(lane, state)
+	)
+	multiscale.scope_started.connect(func(intent: Dictionary) -> void:
+		multiscale_scope_started.emit(intent)
+	)
+	multiscale.busy_changed.connect(func(busy: bool) -> void:
+		multiscale_busy_changed.emit(busy)
 	)
 	research_focus = ResearchFocusScript.new()
 	research_focus.set_request_sink(Callable(self, "_request_path"))
@@ -1181,6 +1200,10 @@ func _generational_frame(frame: Variant, refresh_civilization: bool = true) -> v
 		private_lineage.on_frame(frame)
 	if civilization != null and refresh_civilization:
 		civilization.set_context(run_id, _http_epoch, _credential_generation)
+		if multiscale != null:
+			multiscale.configure(origin, Callable(self, "_token_for"))
+		multiscale.set_context(run_id, _http_epoch, _credential_generation)
+		multiscale.set_credentials(not _inspection_token.is_empty(), not _debug_token.is_empty())
 		civilization.on_frame(frame, _http_epoch, _credential_generation)
 
 
@@ -1218,9 +1241,15 @@ func configure_credentials(inspection_token: String, debug_token: String) -> boo
 		private_lineage.set_context(run_id, _http_epoch, _credential_generation)
 	if civilization != null:
 		civilization.set_context(run_id, _http_epoch, _credential_generation)
+		if multiscale != null:
+			multiscale.configure(origin, Callable(self, "_token_for"))
+		multiscale.set_context(run_id, _http_epoch, _credential_generation)
+		multiscale.set_credentials(not _inspection_token.is_empty(), not _debug_token.is_empty())
 	if research_focus != null:
 		research_focus.set_context(run_id, _http_epoch, _credential_generation)
 		civilization.on_credentials_changed(not _inspection_token.is_empty(), not _debug_token.is_empty(), _credential_generation)
+		if multiscale != null:
+			multiscale.set_credentials(not _inspection_token.is_empty(), not _debug_token.is_empty())
 	credentials_changed.emit(not _inspection_token.is_empty(), not _debug_token.is_empty())
 	ObserverLog.info(
 		"session",
@@ -1262,6 +1291,36 @@ func forget_credentials() -> void:
 			_stream.close_stream(false)
 		_request("state_live", {}, _seek_serial)
 		_open_socket()
+
+
+func request_multiscale(intent: Dictionary, immediate: bool = false) -> void:
+	if multiscale == null:
+		return
+	intent["run_id"] = run_id
+	intent["inspection_present"] = not _inspection_token.is_empty()
+	intent["debug_present"] = not _debug_token.is_empty()
+	multiscale.set_context(run_id, _http_epoch, _credential_generation)
+	multiscale.request_scope(intent, immediate)
+
+
+func set_multiscale_research(enabled: bool) -> void:
+	if multiscale != null:
+		multiscale.set_research(enabled)
+
+
+func set_multiscale_claims(enabled: bool) -> void:
+	if multiscale != null:
+		multiscale.set_claims(enabled)
+
+
+func set_multiscale_v4_supported(supported: bool) -> void:
+	if multiscale != null:
+		multiscale.set_capabilities(supported)
+
+
+func retry_multiscale() -> void:
+	if multiscale != null:
+		multiscale.retry()
 
 
 func credential_generation() -> int:
@@ -1344,6 +1403,8 @@ func _teardown_source() -> void:
 	_focus_nav = ""
 	_focus_probe_left = 0
 	ObserverLog.debug("session", "cursor_reset")
+	if multiscale != null:
+		multiscale.clear("source_cleared")
 	source_cleared.emit()
 	branch_updated.emit()
 	focus_changed.emit()
@@ -1369,9 +1430,13 @@ func _start() -> void:
 			private_lineage.clear()
 		if civilization != null:
 			civilization.clear("credentials")
+		if multiscale != null:
+			multiscale.clear("credentials")
 		credentials_changed.emit(false, false)
 	_credential_origin = resolved_origin
 	origin = resolved_origin
+	if multiscale != null:
+			multiscale.configure(origin, Callable(self, "_token_for"))
 	if _inspection_token.is_empty() and _credential_generation == 0:
 		_inspection_token = str(
 			ProjectSettings.get_setting("palimpsest/api_token", "")
@@ -1383,6 +1448,10 @@ func _start() -> void:
 		private_lineage.set_context(run_id, _http_epoch, _credential_generation)
 	if civilization != null:
 		civilization.set_context(run_id, _http_epoch, _credential_generation)
+		if multiscale != null:
+			multiscale.configure(origin, Callable(self, "_token_for"))
+		multiscale.set_context(run_id, _http_epoch, _credential_generation)
+		multiscale.set_credentials(not _inspection_token.is_empty(), not _debug_token.is_empty())
 	if research_focus != null:
 		research_focus.set_context(run_id, _http_epoch, _credential_generation)
 	if Origin.is_missing(origin):

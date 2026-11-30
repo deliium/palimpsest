@@ -19,6 +19,9 @@ const LENS_TEXT := {
 signal lens_requested(lens: String)
 signal scope_requested(kind: String, scope_id: String)
 signal reframe_requested
+signal research_toggled(enabled: bool)
+signal claims_toggled(enabled: bool)
+signal row_activated(kind: String, row_id: String, tick: int, sequence: int)
 
 var _updating := false
 var _lens := "location"
@@ -32,6 +35,10 @@ var _scope_label: Label
 var _availability: Label
 var _chooser: OptionButton
 var _reframe: Button
+var _research: CheckBox
+var _claims: CheckBox
+var _lanes: VBoxContainer
+var _plan: Dictionary = {}
 
 
 func _ready() -> void:
@@ -87,6 +94,24 @@ func _ensure_layout() -> void:
 		reframe_requested.emit()
 	)
 	chooser_row.add_child(_reframe)
+	var evidence_row := HBoxContainer.new()
+	evidence_row.name = "EvidenceRow"
+	column.add_child(evidence_row)
+	_research = CheckBox.new()
+	_research.name = "ResearchEvidence"
+	_research.text = "Research evidence"
+	_research.tooltip_text = "Read optional analytical lanes with the debug credential"
+	_research.toggled.connect(_on_research_toggled)
+	evidence_row.add_child(_research)
+	_claims = CheckBox.new()
+	_claims.name = "PublishedClaims"
+	_claims.text = "Published claims (not replay as-of)"
+	_claims.tooltip_text = "Read published society claims with the debug credential"
+	_claims.toggled.connect(_on_claims_toggled)
+	evidence_row.add_child(_claims)
+	_lanes = VBoxContainer.new()
+	_lanes.name = "LaneList"
+	column.add_child(_lanes)
 
 
 func _bind_existing() -> void:
@@ -107,11 +132,104 @@ func _bind_existing() -> void:
 	_reframe = get_node_or_null("Column/ChooserRow/Reframe") as Button
 	if _reframe != null and not _reframe.pressed.is_connected(_on_reframe_pressed):
 		_reframe.pressed.connect(_on_reframe_pressed)
+	_research = get_node_or_null("Column/EvidenceRow/ResearchEvidence") as CheckBox
+	if _research != null and not _research.toggled.is_connected(_on_research_toggled):
+		_research.toggled.connect(_on_research_toggled)
+	_claims = get_node_or_null("Column/EvidenceRow/PublishedClaims") as CheckBox
+	if _claims != null and not _claims.toggled.is_connected(_on_claims_toggled):
+		_claims.toggled.connect(_on_claims_toggled)
+	_lanes = get_node_or_null("Column/LaneList") as VBoxContainer
 
 
 func _on_reframe_pressed() -> void:
 	ObserverLog.debug("ui", "multiscale_intent action=reframe")
 	reframe_requested.emit()
+
+
+func _on_research_toggled(enabled: bool) -> void:
+	if _updating:
+		return
+	ObserverLog.debug("ui", "multiscale_intent action=research enabled=%s" % enabled)
+	research_toggled.emit(enabled)
+
+
+func _on_claims_toggled(enabled: bool) -> void:
+	if _updating:
+		return
+	ObserverLog.debug("ui", "multiscale_intent action=claims enabled=%s" % enabled)
+	claims_toggled.emit(enabled)
+
+
+func research_enabled() -> bool:
+	return _research != null and _research.button_pressed
+
+
+func claims_enabled() -> bool:
+	return _claims != null and _claims.button_pressed
+
+
+func apply_plan(plan: Dictionary) -> void:
+	_plan = plan.duplicate(true)
+	_render_plan()
+
+
+func lane_titles() -> Array:
+	var titles: Array = []
+	for section in _plan.get("sections", []):
+		titles.append(str(section.get("title", "")))
+	return titles
+
+
+func lane_row_texts() -> Array:
+	var rows: Array = []
+	if _lanes == null:
+		return rows
+	for child in _lanes.get_children():
+		if child is Button:
+			rows.append(str((child as Button).text))
+	return rows
+
+
+func _render_plan() -> void:
+	if _lanes == null:
+		return
+	for child in _lanes.get_children():
+		_lanes.remove_child(child)
+		child.queue_free()
+	for section in _plan.get("sections", []):
+		var header := Label.new()
+		header.text = "%s · %s" % [
+			str(section.get("title", "")),
+			str(section.get("evidence_label", "")),
+		]
+		_lanes.add_child(header)
+		for row in section.get("rows", []):
+			var button := Button.new()
+			button.flat = true
+			button.text = str(row.get("label", ""))
+			button.tooltip_text = "%s (%s)" % [
+				str(row.get("label", "")),
+				str(section.get("evidence_label", "")),
+			]
+			var kind := str(row.get("kind", ""))
+			var row_id := str(row.get("id", ""))
+			var tick := int(row.get("tick", -1))
+			var sequence := int(row.get("sequence", -1))
+			button.pressed.connect(func() -> void:
+				row_activated.emit(kind, row_id, tick, sequence)
+			)
+			_lanes.add_child(button)
+		var footer := Label.new()
+		var coverage := str(section.get("coverage", ""))
+		var suffix: Array[String] = []
+		if coverage != "":
+			suffix.append(coverage)
+		if bool(section.get("truncated", false)):
+			suffix.append("display capped")
+		if int(section.get("unplaced", 0)) > 0:
+			suffix.append("unplaced %d" % int(section.get("unplaced", 0)))
+		footer.text = " · ".join(suffix)
+		_lanes.add_child(footer)
 
 
 func _on_lens_pressed(lens: String) -> void:

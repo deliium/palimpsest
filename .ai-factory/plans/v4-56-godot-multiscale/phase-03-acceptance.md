@@ -17,6 +17,7 @@ each lens can and cannot assert.
 | `clients/godot-observer/export/pins.env`, `clients/godot-observer/project.godot`, `clients/godot-observer/export_presets.cfg` | `GODOT_VERSION=4.7.2-stable`, Compatibility project, Web preset | Use the same editor, GDScript and Web templates. |
 | `.github/workflows/observer-image.yml` | pinned headless protocol job, image checks, required client acceptance/no skips | Existing CI already supplies the prebuilt, editor-free image and runs the target browser file. |
 | `tests/compose/test_observer_civilization_browser.py`, `tests/compose/conftest.py` | `_controls`, `_click`, `_wait_for`, `published_civilization_stack`, `seed_civilization` | Real browser input and trusted durable producer; existing capture-off setup and asset checks. |
+| `tests/compose/start_civilization.py`, `src/api/observer_service.py` | `start_civilization`, `resolve_objective_history` | The producer guarantees a terminal boundary, not a suitable agent receipt there; the last event of a tick normalizes to the next full boundary. |
 | `clients/godot-observer/scripts/view/world_view.gd`, `clients/godot-observer/scripts/net/session.gd` | `semantic_digest`, `playback_snapshot` | Prove render-only behavior and bound work without dumping evidence. |
 | `clients/godot-observer/tests/test_civilization_playback.gd`, `tests/unit/test_observer_scale_mirror.py` | accepted-frame playback and semantic parity; mirrored scale thresholds | Existing regressions that must remain green. |
 
@@ -50,7 +51,8 @@ each lens can and cannot assert.
    transition rendered marker during verification only. Use a monotonic
    local transition number, lens, section/coverage codes, glyph/link/label
    counts, camera transition state and request in-flight/queue counters.
-   Emit a `lens rendered` marker only after the new lens has drawn;
+   Emit a `lens rendered` marker only after the new lens has drawn, on a
+   path active for Agent/Location as well as the coarse layer;
    emit a separate camera settled/interrupted marker. No credentials,
    owner/subject IDs, row data, event payloads, or raw cursors in new logs.
 
@@ -75,12 +77,23 @@ each lens can and cannot assert.
    (the `civ-real-` durable run, terminal boundary 256). Verify actual
    HTML/JS/WASM/PCK and `/version` export engine `4.7.2-stable`; drive the WebGL
    canvas via real UI controls and keyboard instead of injecting lens state
-   or screenshots as a substitute. Use API reference reads independently to
-   assert exact selected location membership and physical counts.
+   or screenshots as a substitute. Obtain the test scope independently with
+   inspection GETs: page the visible journal (50 rows per page, at most 32
+   pages within the producer horizon) in ascending order. Choose the first
+   actor/target receipt with a later visible sequence in the same tick and
+   a body present at its following full boundary. Confirm both the explicit
+   prefix and the full boundary through state GETs. The body must have a
+   mapped location and region there for the drill test. Assert this
+   prerequisite with a scrubbed diagnostic if it fails; do not substitute a
+   final-event seek or skip. Use the matching location-map GET to assert
+   physical counts. Terminal boundary 256 validates the producer and
+   publication; it is not assumed to contain a usable live body and event.
 2. Traverse Agent → Location → Settlement → Region → World and back using
    controls, scope targets and at least one coarse-glyph drill. Check an
-   individual event matches the wire cursor, explicit seek selects it, a
-   partial prefix clears retained evidence, the same round trip at a full
+   individual event matches the independently selected receipt at the
+   following full boundary, its row seeks to the genuine prefix, the
+   later same-tick event stays out of the visible result set, and
+   prefix scope clears retained evidence. The same round trip at a full
    boundary does not seek, and the matched return preserves selection. Probe
    one interrupted camera transition and an optical zoom that leaves lens
    unchanged. Test the source capability and correct coverage against the
@@ -130,7 +143,8 @@ each lens can and cannot assert.
    keyboard/drill, explicit scope and reframe, exact events, active journey
    vs arrival distinctions, and the view's separate optical zoom, legacy
    population profile, playback LOD and simulation fidelity.
-2. Document settlement anchoring and fallback, evidence classes, trade window
+2. Document settlement anchoring and fallback, the Agent actor/target body
+   filter and recent-tail/partial history semantics, evidence classes, trade window
    and organization ranking rules, explicit publication-only claim lookup,
    partial-prefix behavior, debug access, missing/partial coverage, and
    unplaced rows. State that the base frame is still required at every lens;

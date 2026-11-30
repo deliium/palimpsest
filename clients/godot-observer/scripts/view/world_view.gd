@@ -9,6 +9,7 @@ const BorderOverlay := preload("res://scripts/view/border_overlay.gd")
 const MigrationOverlay := preload("res://scripts/view/migration_overlay.gd")
 const InfrastructureOverlay := preload("res://scripts/view/infrastructure_overlay.gd")
 const TradeOverlay := preload("res://scripts/view/trade_overlay.gd")
+const MultiscaleLayer := preload("res://scripts/view/multiscale_layer.gd")
 
 var playback_speed := 1.0
 var navigation_lens := "location"
@@ -75,12 +76,16 @@ var _borders: Dictionary = {}
 var _migrations: Dictionary = {}
 var _infrastructure: Dictionary = {}
 var _trade: Dictionary = {}
+var _multiscale: Node2D = null
+var _fine_visibility: Dictionary = {}
+var _fine_suppressed := false
 var trade_summary: Variant = null
 
 signal inspect_requested(snapshot: Dictionary)
 signal inspect_cleared
 signal location_selected(location_id: String)
 signal civilization_inspect_requested(summary: Dictionary)
+signal multiscale_glyph_selected(kind: String, row_id: String)
 
 func _ready() -> void:
 	for kind in BORDER_OVERLAY_KINDS:
@@ -117,6 +122,12 @@ func _ready() -> void:
 		_trade[kind] = trade
 	_agents.agent_selected.connect(_on_agent_selected)
 	_agents.selection_cleared.connect(func() -> void: inspect_cleared.emit())
+	_multiscale = MultiscaleLayer.new()
+	_multiscale.name = "MultiscaleLayer"
+	add_child(_multiscale)
+	_multiscale.glyph_selected.connect(func(kind: String, row_id: String) -> void:
+		multiscale_glyph_selected.emit(kind, row_id)
+	)
 	if _locations != null and _locations.has_signal("location_selected"):
 		_locations.location_selected.connect(func(location_id: String) -> void:
 			location_selected.emit(location_id)
@@ -163,6 +174,8 @@ func show_world(world: Variant) -> void:
 	_agents.show_world(world, _centers, _reducer.activity)
 	if _claims != null:
 		_claims.set_centers(_centers)
+	if _multiscale != null:
+		_multiscale.set_centers(_centers)
 	for overlay in _borders.values():
 		overlay.set_centers(_centers)
 	for overlay in _migrations.values():
@@ -397,6 +410,8 @@ func clear_subjective_overlays() -> void:
 
 func clear_world() -> void:
 	## Drop occupancy/overlays for the prior ObserverSource. Bookmarks stay on disk.
+	if _multiscale != null:
+		_multiscale.clear_plan()
 	_agents.clear_motions()
 	_effects.clear_motions()
 	_agents.clear_tokens()
@@ -788,6 +803,41 @@ func zoom_out() -> void:
 
 func set_navigation_lens(value: String) -> void:
 	navigation_lens = value
+	_apply_multiscale_visibility()
+
+func apply_multiscale_plan(plan: Dictionary) -> void:
+	if _multiscale != null:
+		_multiscale.apply_plan(plan)
+
+func multiscale_plan() -> Array:
+	if _multiscale == null:
+		return []
+	return _multiscale.glyph_plan()
+
+func _apply_multiscale_visibility() -> void:
+	var coarse := navigation_lens in ["region", "world"]
+	var settlement := navigation_lens == "settlement"
+	if coarse or settlement:
+		if not _fine_suppressed:
+			_fine_visibility = {
+				"agents": _agents.visible,
+				"objects": _objects.visible,
+				"effects": _effects.visible,
+				"connections": _connections.visible,
+			}
+			_fine_suppressed = true
+		_agents.visible = false
+		_objects.visible = settlement
+		_effects.visible = false
+		_connections.visible = false
+		return
+	if _fine_suppressed:
+		_agents.visible = bool(_fine_visibility.get("agents", true))
+		_objects.visible = bool(_fine_visibility.get("objects", true))
+		_effects.visible = bool(_fine_visibility.get("effects", true))
+		_connections.visible = bool(_fine_visibility.get("connections", true))
+		_fine_suppressed = false
+		_fine_visibility = {}
 
 func displayed_world() -> Variant:
 	return _world_state
