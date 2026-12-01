@@ -198,9 +198,9 @@ offset_bottom = 520.0
 clip_contents = true
 
 [node name="HistoryMapPanel" type="PanelContainer" parent="."]
-offset_left = 16.0
-offset_top = 528.0
-offset_right = 560.0
-offset_bottom = 824.0
+offset_left = 700.0
+offset_top = 180.0
+offset_right = 1260.0
+offset_bottom = 680.0
 clip_contents = true
 script = ExtResource("18_history")

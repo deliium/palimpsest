@@ -178,6 +178,7 @@ func _ensure_layout() -> void:
 	_tick.rounded = true
 	_tick.tooltip_text = "Exact committed boundary"
 	_tick.value_changed.connect(_on_tick_scrub)
+	_tick.get_line_edit().text_submitted.connect(func(_text: String) -> void: _on_tick_seek())
 	_tick_row_fill(tick_row, _tick)
 	_tick_seek = Button.new()
 	_tick_seek.name = "SeekTick"

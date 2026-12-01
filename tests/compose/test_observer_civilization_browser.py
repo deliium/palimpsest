@@ -1126,6 +1126,7 @@ def _set_history_tick(page: Any, console: list[str], tick: int) -> None:
         pytest.fail("control missing id=history_tick")
     page.mouse.click(rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
     page.keyboard.press("Control+A")
+    page.keyboard.press("Backspace")
     page.keyboard.type(str(tick))
     page.keyboard.press("Enter")
 
@@ -1164,7 +1165,7 @@ def test_history_map_browser_real_replay(
     head = int(state.json()["world"]["tick"])
     controls: list[str] = []
     requests: list[dict[str, object]] = []
-    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick=0"
+    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick={head}"
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -1175,7 +1176,7 @@ def test_history_map_browser_real_replay(
                     "--enable-unsafe-swiftshader",
                 ],
             )
-            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
             page.on("console", lambda message: controls.append(message.text))
             page.on(
                 "request",
@@ -1191,7 +1192,7 @@ def test_history_map_browser_real_replay(
             _click(page, controls, "history_mode")
             _wait_history_ready(controls, page)
 
-            targets = sorted({0, max(0, head // 2), head, max(0, head - 1)})
+            targets = sorted({1, max(1, head // 2), head, max(1, head - 1)})
             for tick in targets:
                 start = len(controls)
                 _set_history_tick(page, controls, tick)
@@ -1237,11 +1238,15 @@ def test_history_map_browser_capture_off(
     docker_cli()
     sync_playwright = playwright_api()
     base = stack.base_url
-    manifest = json.loads(seed_civilization(stack))
-    run_id = str(manifest["run_id"])
+    expectation = start_generational(
+        base,
+        control_token=stack.control_token,
+        inspection_token=stack.inspection_token,
+    )
+    run_id = expectation.run_id
     console: list[str] = []
     requests: list[dict[str, object]] = []
-    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick=0"
+    url = f"{base}/?run_id={run_id}"
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -1252,7 +1257,7 @@ def test_history_map_browser_capture_off(
                     "--enable-unsafe-swiftshader",
                 ],
             )
-            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
             page.on("console", lambda message: console.append(message.text))
             page.on(
                 "request",
