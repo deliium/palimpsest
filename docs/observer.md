@@ -313,3 +313,41 @@ and a pinned contiguous commit chain ending at the journal head. It then reads
 the committed event range in bounded pages, publishes through the native
 composer, and writes the anchor after the publication commit. A zero-tick
 bootstrap remains seekable but cannot supply an anchor.
+
+## Historical map (V4-57)
+
+The Godot observer can pin a completed run range and scrub by exact tick,
+admitted generation, or a researcher-defined/default 32-boundary period. Every
+history seek is a tick-only `state?tick=` read: generation markers use their
+server `seek_tick`, periods use their first inclusive boundary, and repeated
+seeks to the same boundary reproduce the same accepted frame. The pinned head
+(`/observer/run` `tick`) advances only through an explicit refresh; the live
+head poll cannot move it. Entry pauses replay, closes the live socket, and
+always proves the cursor with one tick-only seek. Prefix frames are never used
+as full boundaries.
+
+History rendering reads the accepted frame for population, structures, and
+active journeys. Travelers stay at their folded origin; destination occupancy
+is never invented. Optional lanes preserve their own provenance:
+
+- objective infrastructure and migration overlays;
+- analytical settlements, institutions, and technology overlays;
+- trade at the last fully elapsed 32-tick window, pinned to the run head;
+- organization first observation at exact `B` (not founding);
+- fragmentation edges for an explicit 64-hex snapshot digest;
+- owner-qualified `SUBJECTIVE` institution transition markers.
+
+Trade uses the additive `window_index` selector (`32*(window_index+1) <= tick`).
+Organization lineage accepts `first_seen_boundary` at or before `as_of`.
+Civilization transitions accept a 32-aligned `target_window_start`. Each
+selector participates in its own revision/cursor fingerprint only when supplied;
+legacy queries and bytes are unchanged.
+
+Major-event markers page the existing events route with paired inclusive
+`from_tick`/`to_tick` (maximum 32 ticks). The success body returns
+`event_window: {from_tick, to_tick}` so a genuinely empty restricted page is
+distinguishable from a legacy server that ignored the selectors. A receipt at
+`T` navigates to the finalized boundary `T+1`; markers never enter state
+rendering. Category filters apply locally to the loaded page, and paging is
+explicit with bounded continuations.
+

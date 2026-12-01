@@ -544,3 +544,27 @@ authorization or malformed response offers manual retry without a retry storm.
 The coarse renderer caps at 160 glyphs, 80 links and 48 labels; each panel
 section caps at 25 rows. Those are display limits, not a population or server
 capacity claim.
+
+## Historical map mode
+
+**Enter history** pins the current run range and pauses replay. The panel shows
+the pinned head, the requested tick, and the displayed tick separately. A failed
+or superseded read keeps the last valid map under its original tick; it is never
+relabelled as the requested boundary. Plain exit clears history chrome and
+leaves the accepted replay paused. Return to live exits history first.
+
+Historical rendering is retained, not interpolated: the `HistoryMapLayer`
+redraws only when an acknowledged full boundary or a lane update arrives.
+Camera motion changes no glyphs, links, counts, or evidence labels. The layer
+caps drawing at 256 glyphs and 128 links and lists every unplaced row in the
+panel. Objective, subjective, and analytical rows keep distinct labels.
+
+The nine available layers are settlements, infrastructure, migration,
+population, trade, organizations, institutions, technology, and fragmentation.
+Population glyph size reflects exact living bodies at the accepted boundary;
+travelers remain at their origin. Infrastructure requires an explicit location
+or endpoint. Trade and technology links require both typed endpoints. Missing
+placement never fabricates a headquarters, destination, hull, route path, or
+territory. The **Pin** action stores one accepted occupancy map and shows signed
+per-location change against a later displayed boundary; **Unpin** clears it.
+
