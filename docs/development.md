@@ -1082,3 +1082,37 @@ post-page publication recheck. The credential shortcut guard, credential field
 typing, panel stacking, and the bounded details expansion were corrected;
 headless fixtures cover latest-wins supersession, capture-off lane gating and
 explicit later-same-tick prefix exclusion.
+
+**Scope-safety follow-up (2026-12-01):** the remaining review findings were
+closed. A newer non-immediate scope now cancels the live request and replaces
+the old lane queue; request/serial/epoch/credential generation are all checked
+before a response is accepted, and credential replacement or debug revocation
+purges retained rows. Published claims are excluded from partial prefixes and
+the claims toggle resets after a cursor change. Institutions keep their exact
+typed place anchors, and an explicit owner field switches the institution lane
+to `SUBJECTIVE` with that owner only. Settlement activity reports its unique
+visible count; macro-society aggregates moved after the requested Region/World
+priorities; same-bucket or unplaced flows no longer draw invented links;
+fixture playback feeds its bounded local rows into the offline event lane;
+Region/World masks uncapped legacy location paint; source replacement cancels
+the camera tween and pending gestures; and the panel exposes manual Retry.
+`layout_id` now travels with event reads, and the shared `ObserverUrls` /
+`HttpClient` builders are used with the additional closed query selectors.
+
+The follow-up was verified with a local, unattested working-tree image
+`palimpsest-api:v456-fixed`:
+
+- pinned Godot 4.7.2 editor registration plus `run_protocol.gd`:
+  `godot_protocol_tests failed=0`, including new pending-scope supersession,
+  credential-generation isolation, layout/owner query, claims-prefix,
+  fixture-row, placement and paint-mask cases;
+- focused observer/V4/civilization selection: `66 passed` (one concurrent
+  capacity test flaked under parallel load and passed on isolated rerun);
+- architecture/scale/V1/V2 selection: `866 passed, 1 pre-existing skip`;
+- Ruff green on the changed compose tests;
+- published-image browser file: **4 passed, 0 skipped** (`235.45 s`) against
+  `palimpsest-api:v456-fixed`.
+
+The image is intentionally unattested because these follow-up edits were not
+committed when it was built; the earlier `v456-attested` record remains the
+clean revision attestation.

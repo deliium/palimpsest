@@ -114,6 +114,10 @@ static func _build(origin: String, path: String, query: Dictionary, method: Stri
 		"after_agent_id",
 		"after_group_key",
 		"after_generation_index",
+		"include_scan_cursor",
+		"cursor",
+		"revision",
+		"after_key",
 	]
 	for key in query.keys():
 		var name := str(key)

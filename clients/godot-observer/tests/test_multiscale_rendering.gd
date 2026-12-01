@@ -97,6 +97,7 @@ func _lanes(row_count: int = 3) -> Dictionary:
 			"rows": [{
 				"claim_token": "claim-1", "owner_token": "owner", "domain_token": "domain",
 				"status": "active", "location_tokens": ["loc-a"],
+				"boundary_edge_tokens": ["edge-1"],
 			}],
 			"coverage": {"state": "available"},
 			"replay_as_of": false,
@@ -107,7 +108,10 @@ func _lanes(row_count: int = 3) -> Dictionary:
 		},
 		"institutions": {
 			"status": "available",
-			"rows": [{"institution_id": "inst-a", "status": "active", "basis": "office"}],
+			"rows": [
+				{"institution_id": "inst-a", "status": "active", "basis": "office", "placed": true, "location_id": "loc-a"},
+				{"institution_id": "inst-b", "status": "active", "basis": "concept", "placed": false, "location_id": ""},
+			],
 		},
 	}
 
@@ -131,9 +135,9 @@ func _section_order(failures: Array) -> void:
 		"Migration",
 		"Trade",
 		"Major organizations",
-		"Macro-society aggregates",
 		"Society boundaries / claims",
 		"Major events",
+		"Macro-society aggregates",
 	], "region priority order")
 	_expect(failures, _sections("world", true) == region, "world priority order")
 	_expect(failures, not ("Society boundaries / claims" in _sections("region", false)), "claims stay opt-in")
@@ -170,6 +174,54 @@ func _evidence_separation(failures: Array) -> void:
 		if str(section["title"]) == "Major organizations":
 			org_section = section
 	_expect(failures, int(org_section.get("unplaced", 0)) == 1, "organizations stay unplaced")
+	var claim_section: Dictionary = {}
+	for section in plan["sections"]:
+		if str(section["title"]) == "Society boundaries / claims":
+			claim_section = section
+	var has_edge := false
+	for row in claim_section.get("rows", []):
+		if str(row.get("kind", "")) == "claim_edge":
+			has_edge = true
+	_expect(failures, has_edge, "claims keep described edge pairs")
+	var settlement_resolved := _resolved("settlement", "loc-a", {"location_id": "loc-a"})
+	var settlement_plan := Plan.build(
+		settlement_resolved,
+		_world(),
+		_lanes(),
+		Models.summarize_frame(_world(), "settlement", settlement_resolved),
+	)
+	var activity: Dictionary = settlement_plan["sections"][1]
+	_expect(
+		failures,
+		str(activity.get("rows", [{}])[0].get("label", "")).begins_with("Unique visible events · 3"),
+		"settlement shows unique activity count",
+	)
+	var institutions: Dictionary = settlement_plan["sections"][3]
+	var placed := 0
+	var unplaced := 0
+	for row in institutions.get("rows", []):
+		if bool(row.get("placed", false)):
+			placed += 1
+		else:
+			unplaced += 1
+	_expect(failures, placed == 1 and unplaced == 1, "institutions separate placed and unplaced rows")
+	var flow_world := _world()
+	flow_world["agents"] = [{
+		"entity_id": "body-a",
+		"agent_id": "a",
+		"location_id": "loc-a",
+		"life_status": "alive",
+		"journey": {
+			"origin_location_id": "loc-a",
+			"destination_location_id": "loc-a",
+			"phase": "active",
+		},
+	}]
+	var world_resolved := _resolved("world", "world-1", {})
+	var world_summary := Models.summarize_frame(flow_world, "world", world_resolved)
+	var world_plan := Plan.build(world_resolved, flow_world, {}, world_summary)
+	_expect(failures, world_plan.get("links", []).is_empty(), "same-bucket flow stays a list total")
+	_expect(failures, int(world_summary.get("unplaced", 0)) == 0, "same-bucket flow is placed by region")
 
 
 func _frame() -> Variant:
@@ -208,7 +260,8 @@ func _lens_visibility(failures: Array) -> void:
 	view.set_navigation_lens("region")
 	_expect(failures, not view.get_node("AgentLayer").visible, "region hides individual bodies")
 	_expect(failures, not view.get_node("ObjectLayer").visible, "region hides individual objects")
-	_expect(failures, view.get_node("LocationLayer").visible, "region keeps the base layout")
+	_expect(failures, view.get_node("LocationLayer").visible, "region keeps the base geometry")
+	_expect(failures, view.get_node("LocationLayer").is_coarse_masked(), "region masks uncapped legacy location paint")
 	_expect(failures, not view.get_node("AgentLayer").is_processing_unhandled_input(), "region disables fine agent input")
 	_expect(failures, not view.get_node("LocationLayer").is_processing_unhandled_input(), "region disables fine location input")
 	view.set_navigation_lens("settlement")
@@ -217,6 +270,7 @@ func _lens_visibility(failures: Array) -> void:
 	view.set_navigation_lens("location")
 	_expect(failures, view.get_node("AgentLayer").visible, "location restores fine glyphs")
 	_expect(failures, view.get_node("ObjectLayer").visible, "location restores objects")
+	_expect(failures, not view.get_node("LocationLayer").is_coarse_masked(), "location restores legacy paint")
 	_expect(
 		failures,
 		view.get_node("AgentLayer").is_processing_unhandled_input() == bool(fine_input["agents"]),
@@ -271,4 +325,21 @@ func _panel_plan(failures: Array) -> void:
 			(scroll as Control).get_combined_minimum_size().y <= 240.0,
 			"scroll container bounds the panel height",
 		)
+	var region_resolved := _resolved("region", "region-north", {"region_id": "region-north"})
+	var region_plan := Plan.build(
+		region_resolved,
+		_world(),
+		{"trade": {
+			"status": "unavailable",
+			"reason_code": "http_503",
+			"evidence_class": "ANALYTICAL",
+			"rows": [],
+			"truncated": false,
+			"unplaced": 0,
+		}},
+		Models.summarize_frame(_world(), "region", region_resolved),
+	)
+	panel.apply_plan(region_plan)
+	var retry = panel.get_node_or_null("Column/ChooserRow/Retry")
+	_expect(failures, retry != null and bool((retry as Control).visible), "panel exposes manual retry")
 	panel.free()

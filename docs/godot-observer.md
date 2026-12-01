@@ -469,8 +469,10 @@ no cached full frame.
   candidate evidence is unavailable. A non-candidate location is never renamed
   a settlement, and no candidate is inferred from physical counts.
 - **Region** and **World** prioritize migration, trade, major organizations,
-  published society claims and curated major events. Configured regions are
-  layout guides, not sovereignty; macro-society aggregates are never geometry.
+  published society claims and curated major events. Macro-society aggregates
+  are supplementary analytical rows after those requested priorities.
+  Configured regions are layout guides, not sovereignty; macro-society
+  aggregates are never geometry.
 
 Use the scale buttons (Tab/Enter reachable), the scope chooser, the
 breadcrumb, a location or agent click at fine scales, or a coarse glyph to
@@ -478,7 +480,8 @@ drill. `Alt+1`–`Alt+5` select Agent through World without depending on pointer
 focus. `Details` expands the bounded, scrollable evidence rows; the panel
 starts collapsed above the credentials panel and clips its content. While
 expanded it temporarily overlays the lower-left credentials panel, so collapse
-it before editing credentials. `Reframe` re-applies the current scope target. Wheel zoom and
+it before editing credentials. `Retry` re-runs the unavailable evidence lanes
+without a retry storm. `Reframe` re-applies the current scope target. Wheel zoom and
 the existing zoom buttons remain optical only and never choose a lens. The
 camera transition is interruptible; a manual pan/zoom or a new target cancels
 it. Under Region/World, the camera owns the canvas gesture: a press/release
@@ -504,7 +507,9 @@ boundary `B` shows the recent window ending at `B`; a prefix `(T, S)` further
 clips the boundary sequence to `S`. Region filtering uses exact
 origin/destination or journey endpoints; missing endpoints remain
 World-only/unplaced. Unknown wire event types may still be listed; hidden
-objective types are never fabricated.
+objective types are never fabricated. Fixture playback is an explicit offline
+scope: it displays the bounded local event metadata returned by the existing
+fixture pass with partial history and never starts an HTTP read or a seek.
 
 **Research evidence** is default off and requires the debug credential. It
 reads settlement and institution overlays at an exact full boundary, and the
@@ -517,8 +522,9 @@ single `window_index` and labels it as such. Organizations use
 `partial`, `temporary`, `dissolved`, other statuses, then longest
 `last_tick - first_tick`, then organization ID. Organization and
 macro-society rows are run-wide and unplaced; institutions keep exact typed
-place witnesses separate from unplaced rows. No headquarters or polygon is
-invented. V4 and claims responses are capped at 256 KiB per page; objective
+place witnesses separate from unplaced rows. An institution-owner field
+switches the institution lane to `SUBJECTIVE` with that explicit `owner_id`;
+other owners' rows are never reused. No headquarters or polygon is invented. V4 and claims responses are capped at 256 KiB per page; objective
 event responses keep the 1 MiB cap.
 
 **Published claims (not replay as-of)** is a separate default-off Region/World

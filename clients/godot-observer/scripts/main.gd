@@ -25,6 +25,7 @@ var _multiscale_lanes: Dictionary = {}
 var _multiscale_plan: Dictionary = {}
 var _multiscale_research := false
 var _multiscale_claims := false
+var _multiscale_institution_owner := ""
 var _multiscale_v4_supported := false
 var _multiscale_request_key := ""
 var _multiscale_transition := 0
@@ -187,6 +188,8 @@ func _ready() -> void:
 	_ui.multiscale_reframe_requested.connect(_on_multiscale_reframe)
 	_ui.multiscale_research_toggled.connect(_on_multiscale_research)
 	_ui.multiscale_claims_toggled.connect(_on_multiscale_claims)
+	_ui.multiscale_retry_requested.connect(_on_multiscale_retry)
+	_ui.multiscale_institution_owner_changed.connect(_on_multiscale_institution_owner)
 	_ui.multiscale_row_activated.connect(_on_multiscale_row)
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(func() -> void:
@@ -508,6 +511,39 @@ func _play_fixture() -> void:
 	_navigation_offline = true
 	_navigation_waiting = false
 	_navigation.reset_selections()
+	_multiscale_lanes.clear()
+	_settlement_rows = []
+	_multiscale_request_key = ""
+	var cursor: Dictionary = context.get("cursor", {})
+	var tick := int(cursor.get("tick", 0))
+	var through: Variant = cursor.get("sequence", null)
+	var window := MultiscaleModels.event_window(tick, through)
+	var rows: Array = []
+	for row in context.get("events", []):
+		if rows.size() >= MultiscaleModels.MAX_EVENT_ROWS:
+			break
+		if typeof(row) != TYPE_DICTIONARY:
+			continue
+		rows.append({
+			"type": str(row.get("type", "")),
+			"tick": int(row.get("tick", 0)),
+			"sequence": int(row.get("sequence", 0)),
+		})
+	_multiscale_lanes["events"] = {
+		"status": "partial",
+		"reason_code": "offline_fixture",
+		"evidence_class": "OBJECTIVE",
+		"lane": "events",
+		"rows": rows,
+		"row_count": rows.size(),
+		"unplaced": 0,
+		"truncated": bool(context.get("events", []).size() > rows.size()),
+		"window": window,
+		"history": "partial",
+		"pages": 1,
+		"scan_cursor": null,
+		"coverage": {"state": "partial", "reason": "offline_fixture"},
+	}
 	_refresh_multiscale(false)
 	ObserverLog.debug("main", "multiscale_offline_fixture events=%s" % str(context.get("events", []).size()))
 
@@ -803,6 +839,10 @@ func _on_credentials_apply(inspection_token: String, debug_token: String) -> voi
 	var ok := bool(_session.configure_credentials(inspection_token, debug_token))
 	_ui.note_credentials_result(ok, "" if ok else "invalid_credential")
 	ObserverLog.debug("acceptance", "credentials_applied ok=%s" % ok)
+	if ok:
+		_multiscale_lanes.clear()
+		_multiscale_request_key = ""
+		_refresh_multiscale(false)
 	if ok and not _session._opened:
 		_session.retry_start()
 
@@ -810,6 +850,13 @@ func _on_credentials_apply(inspection_token: String, debug_token: String) -> voi
 func _on_credentials_forget() -> void:
 	_session.forget_credentials()
 	_ui.note_credentials_result(true, "")
+	_multiscale_lanes.clear()
+	_multiscale_request_key = ""
+	_multiscale_claims = false
+	_multiscale_institution_owner = ""
+	_ui.set_multiscale_claims(false)
+	_ui.set_multiscale_institution_owner("")
+	_refresh_multiscale(false)
 
 
 func _on_v4_scope_changed(run_id: String, tick: int, through_sequence: Variant, _generation: int) -> void:
@@ -1245,18 +1292,27 @@ func _on_multiscale_reframe() -> void:
 
 
 func _on_multiscale_world_applied(_world_state: Variant) -> void:
+	if _navigation_offline:
+		_multiscale_lanes.clear()
+		_multiscale_request_key = ""
 	_navigation_offline = false
 	_navigation_waiting = false
 	_refresh_multiscale(false)
 
 
 func _on_multiscale_frame_sought(_frame: Variant, _event: Variant, _forward: bool) -> void:
+	if _navigation_offline:
+		_multiscale_lanes.clear()
+		_multiscale_request_key = ""
 	_navigation_offline = false
 	_navigation_waiting = false
 	_refresh_multiscale(false)
 
 
 func _on_multiscale_playback_bundle(_frame: Variant, _cursor: Dictionary, _states: Dictionary) -> void:
+	if _navigation_offline:
+		_multiscale_lanes.clear()
+		_multiscale_request_key = ""
 	_navigation_offline = false
 	_navigation_waiting = false
 	_refresh_multiscale(false)
@@ -1270,7 +1326,9 @@ func _on_multiscale_source_cleared() -> void:
 	_multiscale_lanes.clear()
 	_multiscale_plan = {}
 	_multiscale_request_key = ""
+	_multiscale_institution_owner = ""
 	_navigation.reset_selections()
+	_ui.set_multiscale_institution_owner("")
 	_refresh_multiscale(false)
 	ObserverLog.debug("main", "multiscale_source_cleared")
 
@@ -1280,6 +1338,7 @@ func _on_multiscale_live_event(_event: Variant) -> void:
 		return
 	_navigation_waiting = true
 	_multiscale_lanes.clear()
+	_settlement_rows = []
 	_multiscale_request_key = ""
 	_ui.set_multiscale_waiting(true)
 	ObserverLog.debug("main", "multiscale_cursor_pending code=awaiting_full_frame")
@@ -1312,7 +1371,13 @@ func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: V
 	)
 	if changed:
 		_multiscale_lanes.clear()
+		_settlement_rows = []
 		_multiscale_request_key = ""
+		if _multiscale_claims:
+			_multiscale_claims = false
+			_session.set_multiscale_claims(false)
+			_ui.set_multiscale_claims(false)
+			ObserverLog.debug("acceptance", "multiscale_claims_restart required=true")
 		if through_sequence != null:
 			ObserverLog.debug("acceptance", "multiscale_evidence_cleared scope=prefix")
 	if _navigation_offline or _navigation_waiting:
@@ -1325,8 +1390,11 @@ func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: V
 func _on_multiscale_run_changed(_run_id: String) -> void:
 	_navigation.reset_selections()
 	_multiscale_lanes.clear()
+	_settlement_rows = []
 	_multiscale_plan = {}
 	_multiscale_request_key = ""
+	_multiscale_institution_owner = ""
+	_ui.set_multiscale_institution_owner("")
 	_refresh_multiscale(false)
 	ObserverLog.debug("main", "multiscale_run_reset")
 
@@ -1340,12 +1408,17 @@ func _refresh_multiscale(move_camera: bool) -> bool:
 	_ui.set_multiscale_waiting(_navigation_waiting)
 	_world.set_navigation_lens(_navigation.lens)
 	var summary: Dictionary = MultiscaleModels.summarize_frame(world, _navigation.lens, resolved)
+	var claims_visible := (
+		_multiscale_claims
+		and not _navigation_offline
+		and _navigation_scope.get("through_sequence", null) == null
+	)
 	_multiscale_plan = MultiscalePlan.build(
 		resolved,
 		world,
 		_multiscale_lanes,
 		summary,
-		_multiscale_claims,
+		claims_visible,
 	)
 	_world.apply_multiscale_plan(_multiscale_plan)
 	_ui.set_multiscale_plan(_multiscale_plan)
@@ -1384,6 +1457,7 @@ func _request_multiscale_evidence(immediate: bool) -> void:
 		"through_sequence": through,
 		"lens": _navigation.lens,
 		"scope": resolved,
+		"institution_owner_id": _multiscale_institution_owner,
 		"world": world,
 	}
 	var paused := bool(_session.transport.paused)
@@ -1424,11 +1498,34 @@ func _on_multiscale_research(enabled: bool) -> void:
 
 
 func _on_multiscale_claims(enabled: bool) -> void:
+	if enabled and _navigation_scope.get("through_sequence", null) != null:
+		_multiscale_claims = false
+		_session.set_multiscale_claims(false)
+		_ui.set_multiscale_claims(false)
+		ObserverLog.debug("acceptance", "multiscale_claims_restart required=true code=prefix")
+		return
 	_multiscale_claims = enabled
 	_session.set_multiscale_claims(enabled)
 	_multiscale_request_key = ""
 	_refresh_multiscale(true)
 	ObserverLog.debug("main", "multiscale_claims enabled=%s" % enabled)
+
+
+func _on_multiscale_retry() -> void:
+	_session.retry_multiscale()
+	_multiscale_request_key = ""
+	_refresh_multiscale(true)
+	ObserverLog.debug("main", "multiscale_retry code=requested")
+
+
+func _on_multiscale_institution_owner(owner_id: String) -> void:
+	_multiscale_institution_owner = owner_id.strip_edges()
+	_multiscale_request_key = ""
+	_refresh_multiscale(true)
+	ObserverLog.debug(
+		"main",
+		"multiscale_institution_owner mode=%s" % ("selected" if _multiscale_institution_owner != "" else "analytical"),
+	)
 
 
 func _on_multiscale_row(kind: String, row_id: String, tick: int, sequence: int) -> void:

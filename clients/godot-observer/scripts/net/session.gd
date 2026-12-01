@@ -1282,6 +1282,9 @@ func forget_credentials() -> void:
 		private_lineage.clear()
 	if civilization != null:
 		civilization.clear("credentials_forgotten")
+	if multiscale != null:
+		multiscale.clear("credentials_forgotten")
+		multiscale.set_credentials(false, false)
 	if research_focus != null:
 		research_focus.clear("credentials_forgotten")
 	credentials_changed.emit(false, false)
@@ -1297,6 +1300,7 @@ func request_multiscale(intent: Dictionary, immediate: bool = false) -> void:
 	if multiscale == null:
 		return
 	intent["run_id"] = run_id
+	intent["layout_id"] = _layout_id
 	intent["inspection_present"] = not _inspection_token.is_empty()
 	intent["debug_present"] = not _debug_token.is_empty()
 	multiscale.set_context(run_id, _http_epoch, _credential_generation)

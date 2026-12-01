@@ -308,6 +308,9 @@ static func summarize_frame(world: Variant, lens: String, scope: Dictionary) -> 
 		summary["living_count"] = _count_in_region(body_counts, region_of, region_key)
 		summary["structures"] = _count_in_region(structures, region_of, region_key)
 		summary["flows"] = _region_flows(grouped, region_of, region_key)
+		for flow in summary["flows"]:
+			if str(flow.get("anchor_pair", "")) == "" and int(flow.get("count", 0)) > 0:
+				summary["unplaced"] = int(summary["unplaced"]) + int(flow["count"])
 		return summary
 	summary["living_count"] = _sum_values(body_counts)
 	summary["structures"] = _sum_values(structures)
@@ -623,13 +626,14 @@ static func _local_flows(journeys: Array, location_id: String, region_of: Dictio
 			kind = "outbound"
 		elif journey["origin"] != location_id:
 			kind = "inbound"
+		var drawable := region_of.has(journey["origin"]) and region_of.has(journey["destination"])
 		flows.append({
 			"kind": kind,
-			"origin": journey["origin"],
-			"destination": journey["destination"],
+			"origin": journey["origin"] if drawable else "",
+			"destination": journey["destination"] if drawable else "",
 			"phase": journey["phase"],
 			"count": int(journey["count"]),
-			"anchor_pair": journey["origin"] if region_of.has(journey["origin"]) else "",
+			"anchor_pair": journey["origin"] if drawable else "",
 		})
 	return flows
 
@@ -646,13 +650,14 @@ static func _region_flows(journeys: Array, region_of: Dictionary, region_key: St
 			kind = "outbound"
 		elif destination_region == region_key and origin_region != region_key:
 			kind = "inbound"
+		var drawable := region_of.has(journey["origin"]) and region_of.has(journey["destination"])
 		flows.append({
 			"kind": kind,
-			"origin": journey["origin"],
-			"destination": journey["destination"],
+			"origin": journey["origin"] if drawable else "",
+			"destination": journey["destination"] if drawable else "",
 			"phase": journey["phase"],
 			"count": int(journey["count"]),
-			"anchor_pair": journey["origin"],
+			"anchor_pair": journey["origin"] if drawable else "",
 		})
 	return flows
 
@@ -671,11 +676,13 @@ static func _world_flows(journeys: Array, region_of: Dictionary) -> Array:
 				"count": 0,
 				"anchor_pair": "",
 				"same_bucket": origin_region == destination_region,
+				"summarized": origin_region != destination_region,
 			}
 		groups[key]["count"] = int(groups[key]["count"]) + 1
-		var anchor := "%s|%s" % [journey["origin"], journey["destination"]]
-		if str(groups[key]["anchor_pair"]) == "" or anchor < str(groups[key]["anchor_pair"]):
-			groups[key]["anchor_pair"] = anchor
+		if region_of.has(journey["origin"]) and region_of.has(journey["destination"]):
+			var anchor := "%s|%s" % [journey["origin"], journey["destination"]]
+			if str(groups[key]["anchor_pair"]) == "" or anchor < str(groups[key]["anchor_pair"]):
+				groups[key]["anchor_pair"] = anchor
 	var result: Array = []
 	for key in groups.keys():
 		result.append(groups[key])

@@ -65,6 +65,8 @@ signal multiscale_scope_requested(kind: String, scope_id: String)
 signal multiscale_reframe_requested
 signal multiscale_research_toggled(enabled: bool)
 signal multiscale_claims_toggled(enabled: bool)
+signal multiscale_retry_requested
+signal multiscale_institution_owner_changed(owner_id: String)
 signal multiscale_row_activated(kind: String, row_id: String, tick: int, sequence: int)
 
 var _live_tick := 0
@@ -101,6 +103,12 @@ func _ready() -> void:
 		)
 		multiscale.claims_toggled.connect(func(enabled: bool) -> void:
 			multiscale_claims_toggled.emit(enabled)
+		)
+		multiscale.retry_requested.connect(func() -> void:
+			multiscale_retry_requested.emit()
+		)
+		multiscale.institution_owner_changed.connect(func(owner_id: String) -> void:
+			multiscale_institution_owner_changed.emit(owner_id)
 		)
 		multiscale.row_activated.connect(
 			func(kind: String, row_id: String, tick: int, sequence: int) -> void:
@@ -712,6 +720,18 @@ func set_multiscale_waiting(waiting: bool) -> void:
 	var panel = get_node_or_null("MultiscalePanel")
 	if panel != null:
 		panel.set_waiting_for_frame(waiting)
+
+
+func set_multiscale_claims(enabled: bool) -> void:
+	var panel = get_node_or_null("MultiscalePanel")
+	if panel != null and panel.has_method("set_claims_enabled"):
+		panel.set_claims_enabled(enabled)
+
+
+func set_multiscale_institution_owner(owner_id: String) -> void:
+	var panel = get_node_or_null("MultiscalePanel")
+	if panel != null and panel.has_method("set_institution_owner"):
+		panel.set_institution_owner(owner_id)
 
 
 func multiscale_lens() -> String:

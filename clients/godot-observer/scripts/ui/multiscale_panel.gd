@@ -21,6 +21,8 @@ signal scope_requested(kind: String, scope_id: String)
 signal reframe_requested
 signal research_toggled(enabled: bool)
 signal claims_toggled(enabled: bool)
+signal retry_requested
+signal institution_owner_changed(owner_id: String)
 signal row_activated(kind: String, row_id: String, tick: int, sequence: int)
 
 var _updating := false
@@ -39,6 +41,8 @@ var _research: CheckBox
 var _claims: CheckBox
 var _details: Button
 var _drill: Button
+var _retry: Button
+var _owner: LineEdit
 var _lane_scroll: ScrollContainer
 var _lanes: VBoxContainer
 var _plan: Dictionary = {}
@@ -104,6 +108,16 @@ func _ensure_layout() -> void:
 	_drill.tooltip_text = "Open the first coarse target in this lens"
 	_drill.pressed.connect(_on_drill_pressed)
 	chooser_row.add_child(_drill)
+	_retry = Button.new()
+	_retry.name = "Retry"
+	_retry.text = "Retry"
+	_retry.tooltip_text = "Retry the unavailable evidence lane"
+	_retry.visible = false
+	_retry.pressed.connect(func() -> void:
+		ObserverLog.debug("ui", "multiscale_intent action=retry")
+		retry_requested.emit()
+	)
+	chooser_row.add_child(_retry)
 	var evidence_row := HBoxContainer.new()
 	evidence_row.name = "EvidenceRow"
 	column.add_child(evidence_row)
@@ -119,6 +133,14 @@ func _ensure_layout() -> void:
 	_claims.tooltip_text = "Read published society claims with the debug credential"
 	_claims.toggled.connect(_on_claims_toggled)
 	evidence_row.add_child(_claims)
+	_owner = LineEdit.new()
+	_owner.name = "InstitutionOwner"
+	_owner.placeholder_text = "Institution owner"
+	_owner.tooltip_text = "Read SUBJECTIVE institutions for this explicit owner"
+	_owner.custom_minimum_size = Vector2(140, 0)
+	_owner.text_submitted.connect(func(_text: String) -> void: _emit_owner())
+	_owner.focus_exited.connect(_emit_owner)
+	evidence_row.add_child(_owner)
 	_details = Button.new()
 	_details.name = "Details"
 	_details.text = "Details"
@@ -164,6 +186,17 @@ func _bind_existing() -> void:
 	_claims = get_node_or_null("Column/EvidenceRow/PublishedClaims") as CheckBox
 	if _claims != null and not _claims.toggled.is_connected(_on_claims_toggled):
 		_claims.toggled.connect(_on_claims_toggled)
+	_owner = get_node_or_null("Column/EvidenceRow/InstitutionOwner") as LineEdit
+	if _owner != null:
+		if not _owner.text_submitted.is_connected(func(_text: String) -> void: _emit_owner()):
+			_owner.text_submitted.connect(func(_text: String) -> void: _emit_owner())
+		if not _owner.focus_exited.is_connected(_emit_owner):
+			_owner.focus_exited.connect(_emit_owner)
+	_retry = get_node_or_null("Column/ChooserRow/Retry") as Button
+	if _retry != null:
+		_retry.visible = false
+		if not _retry.pressed.is_connected(func() -> void: retry_requested.emit()):
+			_retry.pressed.connect(func() -> void: retry_requested.emit())
 	_details = get_node_or_null("Column/EvidenceRow/Details") as Button
 	if _details != null and not _details.toggled.is_connected(_on_details_toggled):
 		_details.toggled.connect(_on_details_toggled)
@@ -193,9 +226,7 @@ func _on_drill_pressed() -> void:
 		var kind := str(glyph.get("kind", ""))
 		var row_id := str(glyph.get("id", ""))
 		if kind in ["agent", "location", "settlement", "region"] and row_id != "":
-			ObserverLog.debug(
-				"acceptance", "coarse_drill kind=%s id=%s" % [kind, row_id]
-			)
+			ObserverLog.debug("acceptance", "coarse_drill kind=%s" % kind)
 			scope_requested.emit(kind, row_id)
 			return
 	ObserverLog.debug("acceptance", "coarse_drill code=missing")
@@ -240,12 +271,43 @@ func _on_claims_toggled(enabled: bool) -> void:
 	claims_toggled.emit(enabled)
 
 
+func _emit_owner() -> void:
+	if _updating or _owner == null:
+		return
+	var owner_id := _owner.text.strip_edges()
+	ObserverLog.debug(
+		"ui",
+		"multiscale_intent action=institution_owner mode=%s" % ("selected" if owner_id != "" else "analytical"),
+	)
+	institution_owner_changed.emit(owner_id)
+
+
 func research_enabled() -> bool:
 	return _research != null and _research.button_pressed
 
 
 func claims_enabled() -> bool:
 	return _claims != null and _claims.button_pressed
+
+
+func set_claims_enabled(enabled: bool) -> void:
+	if _claims == null:
+		return
+	_updating = true
+	_claims.button_pressed = enabled
+	_updating = false
+
+
+func set_institution_owner(owner_id: String) -> void:
+	if _owner == null:
+		return
+	_updating = true
+	_owner.text = owner_id
+	_updating = false
+
+
+func institution_owner() -> String:
+	return "" if _owner == null else _owner.text.strip_edges()
 
 
 func apply_plan(plan: Dictionary) -> void:
@@ -314,6 +376,13 @@ func _render_plan() -> void:
 			suffix.append("unplaced %d" % int(section.get("unplaced", 0)))
 		footer.text = " · ".join(suffix)
 		_lanes.add_child(footer)
+	if _retry != null:
+		var retryable := false
+		for section in _plan.get("sections", []):
+			if str(section.get("status", "")) == "unavailable" and str(section.get("reason_code", "")) != "":
+				retryable = true
+				break
+		_retry.visible = retryable
 	call_deferred("_log_acceptance_rows")
 
 
@@ -354,6 +423,8 @@ func set_available(available: bool, reason_code: String = "") -> void:
 		button.disabled = not available
 	if _reframe != null:
 		_reframe.disabled = not available
+	if not available and _retry != null:
+		_retry.visible = false
 	_refresh_availability()
 
 
@@ -540,18 +611,18 @@ func _log_acceptance_rows() -> void:
 		return
 	await get_tree().process_frame
 	await get_tree().process_frame
+	var index := 0
 	for child in _lanes.get_children():
 		if not (child is Button) or not child.has_meta("row_kind"):
 			continue
 		var button := child as Button
 		var rect := button.get_global_rect()
 		var kind := str(button.get_meta("row_kind", ""))
-		var row_id := str(button.get_meta("row_id", "")).replace(" ", "_").replace("/", "_")
 		ObserverLog.debug(
 			"acceptance",
-			"control id=multiscale_row_%s_%s x=%s y=%s w=%s h=%s kind=%s tick=%s sequence=%s" % [
+			"control id=multiscale_row_%s_%d x=%s y=%s w=%s h=%s kind=%s tick=%s sequence=%s" % [
 				kind,
-				row_id,
+				index,
 				rect.position.x,
 				rect.position.y,
 				rect.size.x,
@@ -561,3 +632,4 @@ func _log_acceptance_rows() -> void:
 				int(button.get_meta("row_sequence", -1)),
 			],
 		)
+		index += 1

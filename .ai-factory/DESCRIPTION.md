@@ -1235,3 +1235,15 @@ strict parser. No command, event, replay/codec pair, result schema, observer
 semantic type, metric family, runner configuration, API version or SQL migration
 is added; `/v1`, `palimpsest.v1`, v1 frames, Alembic `0018` and all writers stay
 unchanged.
+
+V4-56 (Godot multi-scale world, 2026-12-01) is presentation-only work over the
+V4-55 observer and existing objective/civilization/V4 GETs. The Godot client
+adds five memory-only lenses (Agent, Location, Settlement, Region, World), an
+interruptible single-camera reframe, cursor-clipped event reads, exact full-
+boundary optional evidence, and a bounded latest-wins read slot. Scope and
+rendering never alter accepted frames, replay, playback settings, simulation
+fidelity, wire contracts, the pinned Godot 4.7.2 Web export, or any writer.
+No command, event, replay/codec pair, result schema, observer semantic type,
+metric family, runner configuration, HTTP route, API version, or SQL migration
+is added; `/v1`, `palimpsest.v1`, v1 frames, `observer-protocol-v1`, and
+Alembic `0018` stay unchanged. See `docs/godot-observer.md`.

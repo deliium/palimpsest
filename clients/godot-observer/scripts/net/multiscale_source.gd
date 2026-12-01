@@ -12,6 +12,7 @@ signal busy_changed(busy: bool)
 
 const Models := preload("res://scripts/protocol/multiscale_models.gd")
 const Civ := preload("res://scripts/protocol/civilization.gd")
+const HttpClient := preload("res://scripts/net/http_client.gd")
 const ObserverLog := preload("res://scripts/log.gd")
 
 const LANE_EVENTS := "events"
@@ -91,20 +92,43 @@ func set_transport(callable: Callable) -> void:
 
 
 func set_context(run_id: String, epoch: int, credential_generation: int) -> void:
-	if run_id != _run_id:
-		clear("source_changed")
+	var changed := (
+		run_id != _run_id
+		or epoch != _epoch
+		or credential_generation != _credential_generation
+	)
+	if changed:
+		var reason := "source_changed" if run_id != _run_id or epoch != _epoch else "credential_changed"
+		clear(reason)
 	_run_id = run_id
 	_epoch = epoch
 	_credential_generation = credential_generation
 
 
 func set_credentials(inspection_present: bool, debug_present: bool) -> void:
+	var changed := inspection_present != _inspection_present or debug_present != _debug_present
 	_inspection_present = inspection_present
 	_debug_present = debug_present
+	if not changed:
+		return
+	_cancel_live_request()
+	_generation += 1
+	_queue.clear()
+	_pending_intent = {}
 	if not inspection_present:
 		clear("credentials")
-	elif not debug_present:
-		_clear_lanes([LANE_SETTLEMENTS, LANE_INSTITUTIONS, LANE_TRADE, LANE_ORGANIZATIONS, LANE_MACRO, LANE_CLAIMS])
+		return
+	_clear_lanes([LANE_SETTLEMENTS, LANE_INSTITUTIONS, LANE_TRADE, LANE_ORGANIZATIONS, LANE_MACRO, LANE_CLAIMS])
+	_claims_summary = {}
+	_claims_rows = []
+	_claims_pages = 0
+	_claims_cursor = null
+	_claims_recheck = false
+	_claims_expected = {}
+	_v4_revision = {}
+	_v4_after_key = {}
+	_v4_pages = {}
+	_v4_rows = {}
 
 
 func set_capabilities(v4_supported: bool) -> void:
@@ -116,6 +140,9 @@ func set_research(enabled: bool) -> void:
 		return
 	_research = enabled
 	if not enabled:
+		if _inflight != "" and _inflight != LANE_EVENTS:
+			_cancel_live_request()
+			_generation += 1
 		_clear_lanes([LANE_SETTLEMENTS, LANE_INSTITUTIONS, LANE_TRADE, LANE_ORGANIZATIONS, LANE_MACRO, LANE_CLAIMS])
 		_claims_summary = {}
 
@@ -125,6 +152,9 @@ func set_claims(enabled: bool) -> void:
 		return
 	_claims = enabled
 	if not enabled:
+		if _inflight == LANE_CLAIMS:
+			_cancel_live_request()
+			_generation += 1
 		_clear_lanes([LANE_CLAIMS])
 		_claims_summary = {}
 
@@ -171,12 +201,17 @@ func request_scope(intent: Dictionary, immediate: bool = false) -> void:
 		_start_next()
 		return
 	if _inflight != "":
+		# A newer accepted cursor supersedes the whole remaining lane queue.
 		_pending_intent = next
+		_cancel_live_request()
+		if _coalesce.is_stopped():
+			_coalesce.start()
 		return
 	var since := Time.get_ticks_msec() - _last_start_msec
 	if since < COALESCE_MSEC:
 		_pending_intent = next
-		_coalesce.start()
+		if _coalesce.is_stopped():
+			_coalesce.start()
 		return
 	_intent = next
 	_queue = _lane_order(next)
@@ -254,9 +289,13 @@ func _normalize_intent(intent: Dictionary) -> Dictionary:
 		"location_id": str(anchors.get("location_id", "")),
 		"region_id": anchors.get("region_id", null),
 		"settlement_candidate_id": str(anchors.get("settlement_candidate_id", "")),
+		"institution_owner_id": str(intent.get("institution_owner_id", "")),
+		"layout_id": str(intent.get("layout_id", "")),
+		"research": _research,
+		"claims": _claims,
 		"world": intent.get("world", null),
 	}
-	normalized["key"] = "%s|%s|%s|%s|%s|%s|%s" % [
+	normalized["key"] = "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [
 		normalized["run_id"],
 		normalized["tick"],
 		str(normalized["through_sequence"]),
@@ -264,6 +303,10 @@ func _normalize_intent(intent: Dictionary) -> Dictionary:
 		normalized["scope_kind"],
 		normalized["scope_id"],
 		str(normalized["location_id"]),
+		str(normalized["institution_owner_id"]),
+		str(normalized["layout_id"]),
+		str(normalized["research"]),
+		str(normalized["claims"]),
 	]
 	return normalized
 
@@ -281,11 +324,14 @@ func _lane_order(intent: Dictionary) -> Array:
 			order.append(LANE_TRADE)
 			order.append(LANE_ORGANIZATIONS)
 			order.append(LANE_MACRO)
-		elif _claims:
-			order.append(LANE_CLAIMS)
 	elif lens == "location":
 		order.append(LANE_INSTITUTIONS)
-	if _claims and lens in ["region", "world"] and LANE_CLAIMS not in order:
+	if (
+		_claims
+		and lens in ["region", "world"]
+		and intent.get("through_sequence", null) == null
+		and LANE_CLAIMS not in order
+	):
 		order.append(LANE_CLAIMS)
 	return order
 
@@ -314,6 +360,11 @@ func _start_pending() -> void:
 func _start_next() -> void:
 	if _inflight != "":
 		return
+	if not _pending_intent.is_empty():
+		_intent = _pending_intent
+		_pending_intent = {}
+		_queue = _lane_order(_intent)
+		_scope_changed()
 	if _queue.is_empty():
 		busy_changed.emit(false)
 		if not _pending_intent.is_empty():
@@ -321,10 +372,18 @@ func _start_next() -> void:
 		return
 	var lane: String = str(_queue.pop_front())
 	if lane != LANE_EVENTS and (not _research or not _debug_present):
+		_set_lane(lane, _unavailable(lane, "restricted", _evidence_for(lane)))
+		_start_next()
+		return
+	if lane == LANE_CLAIMS and not _claims:
 		_set_lane(lane, _unavailable(lane, "restricted", "ANALYTICAL"))
 		_start_next()
 		return
 	if lane in [LANE_SETTLEMENTS, LANE_INSTITUTIONS] and _intent.get("through_sequence", null) != null:
+		_set_lane(lane, _unavailable(lane, "finalized_boundary_required", _evidence_for(lane)))
+		_start_next()
+		return
+	if lane == LANE_CLAIMS and _intent.get("through_sequence", null) != null:
 		_set_lane(lane, _unavailable(lane, "finalized_boundary_required", "ANALYTICAL"))
 		_start_next()
 		return
@@ -380,20 +439,25 @@ func _start_lane(lane: String) -> void:
 				"agent_id": _intent.get("entity_id", "") if _intent.get("lens", "") == "agent" else "",
 				"location_id": _intent.get("location_id", "") if _intent.get("lens", "") in ["location", "settlement"] else "",
 			})
+			if str(_intent.get("layout_id", "")) != "":
+				query["layout_id"] = str(_intent.get("layout_id", ""))
 			var interval_cursor: Variant = interval.get("cursor", null)
 			if interval_cursor != null:
 				query["after_tick"] = int(interval_cursor.get("after_tick", 0))
 				query["after_sequence"] = int(interval_cursor.get("after_sequence", 0))
 		LANE_SETTLEMENTS, LANE_INSTITUTIONS:
 			path = "/v1/simulations/%s/observer/civilization/overlays" % str(_intent["run_id"]).uri_encode()
+			var owner_id := str(_intent.get("institution_owner_id", "")) if lane == LANE_INSTITUTIONS else ""
 			query = {
 				"tick": int(_intent["tick"]),
 				"layer": "settlements" if lane == LANE_SETTLEMENTS else "institutions",
-				"evidence_class": "ANALYTICAL",
+				"evidence_class": "SUBJECTIVE" if owner_id != "" else "ANALYTICAL",
 				"limit": Models.PAGE_LIMIT,
 			}
-			if lane == LANE_SETTLEMENTS:
+			if lane == LANE_SETTLEMENTS or lane == LANE_INSTITUTIONS:
 				query["location_id"] = str(_intent.get("location_id", ""))
+			if owner_id != "":
+				query["owner_id"] = owner_id
 		LANE_TRADE, LANE_ORGANIZATIONS, LANE_MACRO:
 			path = "/v1/simulations/%s/observer/representations/ANALYTICAL/%s" % [
 				str(_intent["run_id"]).uri_encode(), _family_for(lane),
@@ -438,17 +502,13 @@ func _start_lane(lane: String) -> void:
 	if not _transport.is_null():
 		_transport.call(lane, path, query)
 		return
-	var url := "%s%s" % [_origin, path]
-	if not query.is_empty():
-		var parts: Array[String] = []
-		for key in query.keys():
-			parts.append("%s=%s" % [str(key), str(query[key]).uri_encode()])
-		url += "?" + "&".join(parts)
-	var headers := PackedStringArray(["Accept: application/json"])
+	var built := ObserverUrls.build_get(_origin, path, query)
+	if not bool(built.get("ok", false)):
+		_on_response(lane, 0, "", _request_serial)
+		return
 	var token := _token_for(_capability_for(lane))
-	if not token.is_empty():
-		headers.append("x-palimpsest-token: %s" % token)
-	var err := _http.request(url, headers, HTTPClient.METHOD_GET)
+	var headers := HttpClient.build_headers(token)
+	var err := _http.request(str(built["url"]), headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		_on_response(lane, 0, "", _request_serial)
 
@@ -474,6 +534,14 @@ func _on_response(lane: String, response_code: int, body_text: String, serial: i
 	if lane != _inflight or serial != int(_request_meta.get("serial", -1)):
 		return
 	if int(_request_meta.get("generation", -1)) != _generation:
+		return
+	if (
+		int(_request_meta.get("epoch", -1)) != _epoch
+		or int(_request_meta.get("credential_generation", -1)) != _credential_generation
+	):
+		_inflight = ""
+		_request_meta = {}
+		busy_changed.emit(false)
 		return
 	_inflight = ""
 	busy_changed.emit(false)
@@ -522,6 +590,22 @@ func _apply_events(parsed: Dictionary) -> void:
 		return
 	var cursor: Variant = page.get("scan_cursor", null)
 	var prior: Variant = interval.get("cursor", null)
+	if cursor != null:
+		for row in page.get("rows", []):
+			var row_tick := int(row.get("tick", -1))
+			var row_sequence := int(row.get("sequence", -1))
+			if (
+				row_tick > int(cursor.get("after_tick", -1))
+				or (
+					row_tick == int(cursor.get("after_tick", -1))
+					and row_sequence > int(cursor.get("after_sequence", -1))
+				)
+			):
+				interval["done"] = true
+				interval["complete"] = false
+				_event_partial_reason = "event_scan_behind_row"
+				_advance_event_interval()
+				return
 	if cursor != null and prior != null:
 		var regression := (
 			int(cursor.get("after_tick", 0)) < int(prior.get("after_tick", 0))
@@ -640,14 +724,19 @@ func _apply_civilization(lane: String, parsed: Dictionary) -> void:
 		return
 	var model = decoded["value"]
 	var requested_tick := int(_intent.get("tick", -1))
+	var owner_id := str(_intent.get("institution_owner_id", "")) if lane == LANE_INSTITUTIONS else ""
+	var expected_evidence := "SUBJECTIVE" if owner_id != "" else "ANALYTICAL"
 	if model.run_id != str(_intent.get("run_id", "")) or int(model.requested_tick) != requested_tick:
-		_set_lane(lane, _unavailable(lane, "civilization_cursor_mismatch", "ANALYTICAL"))
+		_set_lane(lane, _unavailable(lane, "civilization_cursor_mismatch", expected_evidence))
 		return
-	if model.scope.evidence_class != "ANALYTICAL":
-		_set_lane(lane, _unavailable(lane, "civilization_evidence_mismatch", "ANALYTICAL"))
+	if model.scope.evidence_class != expected_evidence:
+		_set_lane(lane, _unavailable(lane, "civilization_evidence_mismatch", expected_evidence))
+		return
+	if owner_id != "" and str(model.scope.owner_id) != owner_id:
+		_set_lane(lane, _unavailable(lane, "civilization_owner_mismatch", expected_evidence))
 		return
 	if model.availability == "unavailable":
-		_set_lane(lane, _unavailable(lane, str(model.reason), "ANALYTICAL"))
+		_set_lane(lane, _unavailable(lane, str(model.reason), expected_evidence))
 		return
 	var rows: Array = []
 	for row in model.rows:
@@ -675,7 +764,7 @@ func _apply_civilization(lane: String, parsed: Dictionary) -> void:
 				"placed": place != "",
 				"location_id": place,
 			})
-	_set_lane(lane, _page_state(lane, "ANALYTICAL", {
+	_set_lane(lane, _page_state(lane, expected_evidence, {
 		"rows": rows.slice(0, Models.MAX_OPTIONAL_ROWS),
 		"truncated": rows.size() > Models.MAX_OPTIONAL_ROWS,
 		"coverage": model.coverage,
@@ -864,7 +953,11 @@ func _clear_lanes(targets: Array) -> void:
 
 
 func _evidence_for(lane: String) -> String:
-	return "OBJECTIVE" if lane == LANE_EVENTS else "ANALYTICAL"
+	if lane == LANE_EVENTS:
+		return "OBJECTIVE"
+	if lane == LANE_INSTITUTIONS and str(_intent.get("institution_owner_id", "")) != "":
+		return "SUBJECTIVE"
+	return "ANALYTICAL"
 
 
 func _family_for(lane: String) -> String:

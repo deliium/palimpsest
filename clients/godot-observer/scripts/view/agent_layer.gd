@@ -65,19 +65,21 @@ func _log_acceptance_tokens() -> void:
 		return
 	await get_tree().process_frame
 	await get_tree().process_frame
-	for entity_id in _tokens.keys():
-		var token = _tokens[entity_id]
+	var index := 0
+	for token_key in _tokens.keys():
+		var token = _tokens[token_key]
 		if token == null or not token.is_inside_tree():
 			continue
 		var center: Vector2 = get_global_transform_with_canvas() * token.position
 		ObserverLog.debug(
 			"acceptance",
-			"control id=agent_token_%s x=%s y=%s w=0 h=0" % [
-				str(entity_id).replace(" ", "_"),
+			"control id=agent_token_%d x=%s y=%s w=0 h=0" % [
+				index,
 				center.x,
 				center.y,
 			],
 		)
+		index += 1
 
 
 func set_presentation_detail(lod: String) -> void:

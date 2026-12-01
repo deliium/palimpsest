@@ -27,31 +27,32 @@ static func build(resolved: Dictionary, world: Variant, lanes: Dictionary, summa
 			sections.append(_events_section(lanes.get("events", {}), "Recent activity"))
 		"settlement":
 			sections.append(_population_section(summary, lanes.get("settlements", {})))
-			sections.append(_events_section(lanes.get("events", {}), "Activity"))
+			sections.append(_events_section(lanes.get("events", {}), "Activity", true))
 			sections.append(_structures_section(summary))
 			sections.append(_institutions_section(lanes.get("institutions", {})))
 		"region":
 			sections.append(_migration_section(summary))
 			sections.append(_trade_section(lanes.get("trade", {})))
 			sections.append(_organizations_section(lanes.get("organizations", {})))
-			sections.append(_macro_section(lanes.get("macro_society", {})))
 			if claims_enabled:
 				sections.append(_claims_section(lanes.get("claims", {})))
 			sections.append(_events_section(lanes.get("events", {}), "Major events"))
+			sections.append(_macro_section(lanes.get("macro_society", {})))
 		_:
 			sections.append(_migration_section(summary))
 			sections.append(_trade_section(lanes.get("trade", {})))
 			sections.append(_organizations_section(lanes.get("organizations", {})))
-			sections.append(_macro_section(lanes.get("macro_society", {})))
 			if claims_enabled:
 				sections.append(_claims_section(lanes.get("claims", {})))
 			sections.append(_events_section(lanes.get("events", {}), "Major events"))
+			sections.append(_macro_section(lanes.get("macro_society", {})))
 	var kept: Array = []
 	for section in sections:
 		if section.is_empty():
 			continue
-		section["rows"] = section.get("rows", []).slice(0, MAX_SECTION_ROWS)
-		section["truncated"] = bool(section.get("truncated", false)) or section.get("rows", []).size() >= MAX_SECTION_ROWS
+		var raw_rows: Array = section.get("rows", [])
+		section["truncated"] = bool(section.get("truncated", false)) or raw_rows.size() > MAX_SECTION_ROWS
+		section["rows"] = raw_rows.slice(0, MAX_SECTION_ROWS)
 		kept.append(section)
 	return {
 		"ok": true,
@@ -183,8 +184,26 @@ static func _structures_section(summary: Dictionary) -> Dictionary:
 	}
 
 
-static func _events_section(lane: Dictionary, title: String) -> Dictionary:
+static func _events_section(lane: Dictionary, title: String, include_count: bool = false) -> Dictionary:
 	var rows: Array = []
+	var window: Variant = lane.get("window", null)
+	var window_text := ""
+	if typeof(window) == TYPE_DICTIONARY:
+		window_text = "t%d–t%d" % [
+			int(window.get("lower_tick", 0)),
+			int(window.get("upper_tick", 0)),
+		]
+	if include_count:
+		rows.append({
+			"kind": "event_summary",
+			"id": "activity_count",
+			"label": "Unique visible events · %d · %s" % [
+				lane.get("rows", []).size(),
+				window_text if window_text != "" else "window unavailable",
+			],
+			"tick": 2147483647,
+			"sequence": 2147483647,
+		})
 	for event in lane.get("rows", []):
 		rows.append({
 			"kind": "event",
@@ -197,24 +216,36 @@ static func _events_section(lane: Dictionary, title: String) -> Dictionary:
 			"location_id": str(event.get("origin_location_id", "")) if event.get("origin_location_id", null) != null else "",
 		})
 	rows.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
-		if int(left["tick"]) != int(right["tick"]):
-			return int(left["tick"]) > int(right["tick"])
-		return int(left["sequence"]) > int(right["sequence"])
+		var left_tick := int(left.get("tick", -1))
+		var right_tick := int(right.get("tick", -1))
+		if left_tick != right_tick:
+			return left_tick > right_tick
+		return int(left.get("sequence", -1)) > int(right.get("sequence", -1))
 	)
 	return _section(title, "OBJECTIVE", lane, rows)
 
 
 static func _institutions_section(lane: Dictionary) -> Dictionary:
 	var rows: Array = []
+	var unplaced := 0
 	for row in lane.get("rows", []):
+		var location_id := str(row.get("location_id", ""))
+		var placed := bool(row.get("placed", false)) and location_id != ""
+		if not placed:
+			unplaced += 1
 		rows.append({
 			"kind": "institution",
 			"id": str(row.get("institution_id", "")),
-			"label": "Institution · %s · %s" % [str(row.get("status", "")), str(row.get("basis", ""))],
-			"placed": false,
+			"label": "Institution · %s · %s · %s" % [
+				str(row.get("status", "")),
+				str(row.get("basis", "")),
+				location_id if placed else "unplaced",
+			],
+			"location_id": location_id if placed else "",
+			"placed": placed,
 		})
-	var section := _section("Institutions", "ANALYTICAL", lane, rows)
-	section["unplaced"] = rows.size()
+	var section := _section("Institutions", str(lane.get("evidence_class", "ANALYTICAL")), lane, rows)
+	section["unplaced"] = unplaced
 	return section
 
 
@@ -224,22 +255,26 @@ static func _migration_section(summary: Dictionary) -> Dictionary:
 		var count := int(flow.get("count", 0))
 		if count <= 0:
 			continue
+		var same_bucket := bool(flow.get("same_bucket", false))
+		var anchor_pair := str(flow.get("anchor_pair", ""))
 		var label := "%s → %s · %s ×%d" % [
 			str(flow.get("origin", flow.get("origin_region", ""))),
 			str(flow.get("destination", flow.get("destination_region", ""))),
 			str(flow.get("phase", "")),
 			count,
 		]
-		if bool(flow.get("same_bucket", false)):
+		if same_bucket:
 			label = "%s internal · %s ×%d" % [
 				str(flow.get("origin_region", "")), str(flow.get("phase", "")), count,
 			]
+		elif bool(flow.get("summarized", false)):
+			label = "%s · summarized" % label
 		rows.append({
 			"kind": "location",
-			"id": str(flow.get("anchor_pair", "")),
+			"id": anchor_pair,
 			"label": label,
-			"origin": str(flow.get("origin", "")),
-			"destination": str(flow.get("destination", "")),
+			"origin": "" if same_bucket or anchor_pair == "" else str(flow.get("origin", "")),
+			"destination": "" if same_bucket or anchor_pair == "" else str(flow.get("destination", "")),
 		})
 	rows.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
 		return str(left["label"]) < str(right["label"])
@@ -326,6 +361,14 @@ static func _claims_section(lane: Dictionary) -> Dictionary:
 			],
 			"location_id": str(tokens[0]) if not tokens.is_empty() else "",
 		})
+		var edges: Array = row.get("boundary_edge_tokens", [])
+		for edge in edges:
+			rows.append({
+				"kind": "claim_edge",
+				"id": "%s:%s" % [str(row.get("claim_token", "")), str(edge)],
+				"label": "Claim edge · %s → %s" % [str(row.get("claim_token", "")), str(edge)],
+				"location_id": "",
+			})
 	var section := _section("Society boundaries / claims", "CLAIM", lane, rows)
 	section["replay_as_of"] = false
 	return section

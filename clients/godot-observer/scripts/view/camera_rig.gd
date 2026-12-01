@@ -28,6 +28,16 @@ func _ready() -> void:
 func set_coarse_input(enabled: bool, hit_resolver: Callable = Callable()) -> void:
 	_coarse_input = enabled
 	_hit_resolver = hit_resolver
+	reset_gesture()
+
+
+func reset_gesture() -> void:
+	_press_position = null
+	_dragging = false
+
+
+func cancel_transition() -> void:
+	_cancel_transition()
 
 
 func _unhandled_input(event: InputEvent) -> void:

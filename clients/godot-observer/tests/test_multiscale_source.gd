@@ -20,6 +20,9 @@ func run() -> Array:
 	_v4_continuation(failures)
 	_claims_recheck(failures)
 	_latest_wins(failures)
+	_pending_scope_supersedes(failures)
+	_credential_generation_isolation(failures)
+	_layout_owner_and_claims_prefix(failures)
 	_capture_off_lanes(failures)
 	_frame_summary(failures)
 	return failures
@@ -504,6 +507,92 @@ func _latest_wins(failures: Array) -> void:
 	source.deliver("events", 200, JSON.stringify(_page([_event(40, 1, "AGENT_WAITED", "loc-b")], {"after_tick": 41, "after_sequence": 0})))
 	var rows: Array = source.lanes.get("events", {}).get("rows", [])
 	_expect(failures, rows.size() == 1 and str(rows[0].get("origin_location_id", "")) == "loc-b", "newest scope owns the final rows")
+	source.free()
+
+
+func _pending_scope_supersedes(failures: Array) -> void:
+	var source := _source()
+	var calls: Array = []
+	source.set_transport(func(lane: String, _path: String, query: Dictionary) -> void:
+		calls.append({"lane": lane, "query": query})
+	)
+	source.request_scope(_intent("location", {
+		"scope_kind": "location",
+		"scope_id": "loc-a",
+		"anchors": {"location_id": "loc-a", "entity_id": "", "agent_id": "", "region_id": "region-north"},
+	}), true)
+	var first_serial := int(source._request_meta.get("serial", -1))
+	var second := _intent("location", {
+		"scope_kind": "location",
+		"scope_id": "loc-b",
+		"anchors": {"location_id": "loc-b", "entity_id": "", "agent_id": "", "region_id": "region-south"},
+	})
+	source.request_scope(second, false)
+	_expect(failures, source._inflight == "", "non-immediate supersession releases the old slot")
+	_expect(failures, not source._pending_intent.is_empty(), "newest non-immediate scope stays pending")
+	source._start_pending()
+	_expect(failures, source._inflight == "events", "newest scope starts after supersession")
+	source.deliver("events", 200, JSON.stringify(_page([_event(40, 0, "AGENT_WAITED", "loc-a")], {"after_tick": 41, "after_sequence": 0})), first_serial)
+	_expect(failures, source.lanes.is_empty(), "old queued scope cannot publish after replacement")
+	source.deliver("events", 200, JSON.stringify(_page([_event(40, 1, "AGENT_WAITED", "loc-b")], {"after_tick": 41, "after_sequence": 0})))
+	var rows: Array = source.lanes.get("events", {}).get("rows", [])
+	_expect(failures, rows.size() == 1 and str(rows[0].get("origin_location_id", "")) == "loc-b", "newest non-immediate scope owns final rows")
+	source.free()
+
+
+func _credential_generation_isolation(failures: Array) -> void:
+	var source := _source()
+	source.set_transport(func(_lane: String, _path: String, _query: Dictionary) -> void: pass)
+	source.request_scope(_intent(), true)
+	var old_serial := int(source._request_meta.get("serial", -1))
+	source.set_context(RUN, 1, 2)
+	source.deliver("events", 200, JSON.stringify(_page([_event(40, 0)], {"after_tick": 41, "after_sequence": 0})), old_serial)
+	_expect(failures, source.lanes.is_empty(), "credential generation change purges old responses")
+	source.request_scope(_intent(), true)
+	var analytical_serial := int(source._request_meta.get("serial", -1))
+	source.set_credentials(true, false)
+	source.deliver("events", 200, JSON.stringify(_page([_event(40, 1)], {"after_tick": 41, "after_sequence": 0})), analytical_serial)
+	_expect(failures, source.lanes.is_empty(), "debug revocation purges in-flight rows")
+	source.free()
+
+
+func _layout_owner_and_claims_prefix(failures: Array) -> void:
+	var source := _source()
+	source.set_research(true)
+	var calls: Array = []
+	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+		calls.append({"lane": lane, "path": path, "query": query})
+	)
+	var agent_intent := _intent("agent", {
+		"scope_kind": "agent",
+		"scope_id": "body-a",
+		"anchors": {"location_id": "loc-a", "entity_id": "body-a", "agent_id": "", "region_id": "region-north"},
+	})
+	agent_intent["layout_id"] = "custom-layout"
+	source.request_scope(agent_intent, true)
+	_expect(failures, str(calls[0]["query"].get("layout_id", "")) == "custom-layout", "event query keeps the active layout")
+	source.clear("test")
+	calls.clear()
+	var owner_intent := _intent("settlement", {
+		"scope_kind": "settlement",
+		"scope_id": "settle-a",
+		"anchors": {"location_id": "loc-a", "entity_id": "", "agent_id": "", "region_id": "region-north"},
+	})
+	owner_intent["institution_owner_id"] = "agent-owner"
+	source._intent = source._normalize_intent(owner_intent)
+	source._queue = ["institutions"]
+	source._start_next()
+	_expect(failures, calls.size() == 1, "institution owner starts one lane")
+	var query: Dictionary = calls[0]["query"]
+	_expect(failures, str(query.get("evidence_class", "")) == "SUBJECTIVE", "institution owner reads subjective evidence")
+	_expect(failures, str(query.get("owner_id", "")) == "agent-owner", "institution owner is explicit")
+	_expect(failures, str(query.get("location_id", "")) == "loc-a", "institution join uses exact location")
+	source.clear("test")
+	var prefix := _intent("world")
+	prefix["through_sequence"] = 3
+	source.set_claims(true)
+	var order: Array = source._lane_order(source._normalize_intent(prefix))
+	_expect(failures, not ("claims" in order), "claims stay hidden on partial prefixes")
 	source.free()
 
 

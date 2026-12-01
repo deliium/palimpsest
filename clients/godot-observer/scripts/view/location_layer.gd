@@ -14,6 +14,7 @@ var _depleted := {}
 var _scarce := {}
 var _season: Variant = null
 var _rings := {}
+var _coarse_masked := false
 
 
 func _ready() -> void:
@@ -124,7 +125,20 @@ func zone_center(location_id: String) -> Vector2:
 	return rect.position + rect.size * 0.5
 
 
+func set_coarse_masked(masked: bool) -> void:
+	if _coarse_masked == masked:
+		return
+	_coarse_masked = masked
+	queue_redraw()
+
+
+func is_coarse_masked() -> bool:
+	return _coarse_masked
+
+
 func _draw() -> void:
+	if _coarse_masked:
+		return
 	var font := ThemeDB.fallback_font
 	var font_size := ThemeDB.fallback_font_size
 	# Region envelopes group visual rectangles only; they never define adjacency.

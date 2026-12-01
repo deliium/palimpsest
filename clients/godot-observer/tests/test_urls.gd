@@ -32,6 +32,22 @@ func run() -> Array:
 		failures.append("complete resume pair was dropped")
 	if pair["method"] != "GET":
 		failures.append("url builder is not GET-only")
+	var multiscale: Dictionary = Urls.build_get(ORIGIN, EVENTS, {
+		"include_scan_cursor": "true",
+		"layout_id": "custom-layout",
+		"cursor": "opaque-cursor",
+		"revision": "revision-1",
+		"after_key": "key-1",
+	})
+	for key in [
+		"include_scan_cursor=true",
+		"layout_id=custom-layout",
+		"cursor=opaque-cursor",
+		"revision=revision-1",
+		"after_key=key-1",
+	]:
+		if key not in str(multiscale["url"]):
+			failures.append("multiscale allowlist missing %s" % key)
 	var posted: Dictionary = Urls.build(ORIGIN, EVENTS, {}, "POST")
 	if posted["ok"] or posted["reason_code"] != "read_only":
 		failures.append("non-GET was accepted")

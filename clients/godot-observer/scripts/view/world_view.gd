@@ -423,6 +423,8 @@ func clear_subjective_overlays() -> void:
 
 func clear_world() -> void:
 	## Drop occupancy/overlays for the prior ObserverSource. Bookmarks stay on disk.
+	_camera.cancel_transition()
+	_camera.reset_gesture()
 	if _multiscale != null:
 		_multiscale.clear_plan()
 	_agents.clear_motions()
@@ -843,6 +845,7 @@ func select_coarse_glyph() -> bool:
 func _apply_multiscale_visibility() -> void:
 	var coarse := navigation_lens in ["region", "world"]
 	var settlement := navigation_lens == "settlement"
+	_locations.set_coarse_masked(coarse)
 	if coarse or settlement:
 		if not _fine_suppressed:
 			_fine_visibility = {

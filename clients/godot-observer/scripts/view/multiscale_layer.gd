@@ -67,8 +67,8 @@ func _log_acceptance_controls() -> void:
 		var center: Vector2 = get_global_transform_with_canvas() * Vector2(_centers[location_id])
 		ObserverLog.debug(
 			"acceptance",
-			"control id=multiscale_glyph_%s x=%s y=%s w=0 h=0 kind=%s" % [
-				str(glyph.get("id", "")).replace(" ", "_"),
+			"control id=multiscale_glyph_%d x=%s y=%s w=0 h=0 kind=%s" % [
+				count,
 				center.x,
 				center.y,
 				str(glyph.get("kind", "")),

@@ -255,6 +255,9 @@ func _camera_transition(failures: Array) -> void:
 	_expect(failures, camera.is_transitioning(), "animated transition starts")
 	camera.transition_to(Vector2(30, 30), 0.6, true)
 	_expect(failures, first != null and not first.is_valid(), "new transition cancels the previous tween")
+	camera.cancel_transition()
+	_expect(failures, not camera.is_transitioning(), "source/replacement cancellation stops the transition")
+	camera.transition_to(Vector2(5, 5), 1.0, true)
 	camera.focus_on(Vector2(2, 2))
 	_expect(failures, not camera.is_transitioning(), "manual focus cancels the transition")
 	camera.free()
@@ -511,6 +514,20 @@ func _composition_lifecycle(failures: Array) -> void:
 			panel_rect, credentials_rect,
 		],
 	)
+
+	main.call("_on_multiscale_lens", "agent")
+	main.call("_on_multiscale_claims", true)
+	var scope_before: Dictionary = main.get("_navigation_scope")
+	main.call("_on_multiscale_scope_changed", "run-a", 10, 2, 1)
+	_expect(failures, not bool(main.get("_multiscale_claims")), "prefix clears published claims")
+	_expect(failures, not ui.claims_enabled(), "prefix clears the claims toggle")
+	_expect(failures, scope_before.get("run_id", "") != "run-a", "prefix scope was applied")
+
+	main.call("_play_fixture")
+	var fixture_events: Dictionary = main.get("_multiscale_lanes").get("events", {})
+	_expect(failures, int(fixture_events.get("row_count", 0)) > 0, "fixture playback exposes local event rows")
+	_expect(failures, str(fixture_events.get("history", "")) == "partial", "fixture history is explicit")
+	_expect(failures, bool(main.get("_navigation_offline")), "fixture playback stays offline")
 
 	session.source_cleared.emit()
 	_expect(failures, view.displayed_world() == null, "source replacement clears the displayed world")
