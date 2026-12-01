@@ -1735,6 +1735,15 @@ func _refresh_history_render() -> void:
 	)
 	_world.apply_history_map(model)
 	_ui.apply_history_render(model)
+	ObserverLog.debug(
+		"acceptance",
+		"history_render tick=%s glyphs=%s links=%s unplaced=%s" % [
+			int(model.get("tick", -1)),
+			int(model.get("drawn_glyphs", 0)),
+			int(model.get("drawn_links", 0)),
+			int(model.get("total_unplaced", 0)),
+		],
+	)
 
 
 func _on_history_snapshot(value: String) -> void:
@@ -1808,6 +1817,14 @@ func _on_history_state_changed(state: Dictionary) -> void:
 				_refresh_history_render()
 	_ui.bind_history_model(_history_model)
 	_ui.apply_history_runtime(state)
+	ObserverLog.debug(
+		"acceptance",
+		"history_seek_state requested=%s displayed=%s status=%s" % [
+			int(state.get("requested_tick", -1)),
+			int(state.get("displayed_tick", -1)),
+			str(state.get("state", "off")),
+		],
+	)
 	if not _history_plan.is_empty():
 		_ui.apply_history_plan(_history_plan)
 

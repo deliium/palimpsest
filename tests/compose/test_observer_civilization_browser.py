@@ -1118,3 +1118,163 @@ def test_multiscale_browser_capture_off(
             browser.close()
     except BaseException:
         pytest.fail(redact_secrets("\n".join(console[-300:])))
+
+
+def _set_history_tick(page: Any, console: list[str], tick: int) -> None:
+    rect = _controls(console).get("history_tick")
+    if rect is None:
+        pytest.fail("control missing id=history_tick")
+    page.mouse.click(rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
+    page.keyboard.press("Control+A")
+    page.keyboard.type(str(tick))
+    page.keyboard.press("Enter")
+
+
+def _wait_history_ready(console: list[str], page: Any) -> None:
+    _wait_for(
+        console,
+        page,
+        lambda text: "history_seek_state" in text and "status=ready" in text,
+    )
+
+
+def test_history_map_browser_real_replay(
+    published_civilization_stack: GenerationalStack,
+) -> None:
+    stack = published_civilization_stack
+    docker_cli()
+    sync_playwright = playwright_api()
+    base = stack.base_url
+    _expect_asset(f"{base}/", "text/html")
+    _expect_asset(f"{base}/index.js", "text/javascript")
+    _expect_asset(f"{base}/index.wasm", "application/wasm", minimum=4096)
+    _expect_asset(f"{base}/index.pck", "application/octet-stream")
+    version = httpx.get(f"{base}/version", timeout=10.0).json()
+    assert version["export_engine"] == "4.7.2-stable"
+    manifest = json.loads(seed_civilization(stack))
+    run_id = str(manifest["run_id"])
+    head = int(version.get("observer_head_tick", 256))
+    state = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/state",
+        params={"tick": head, "layout_id": "regional-migration-ay-v1"},
+        headers={"x-palimpsest-token": stack.inspection_token},
+        timeout=60.0,
+    )
+    assert state.status_code == 200
+    head = int(state.json()["world"]["tick"])
+    controls: list[str] = []
+    requests: list[dict[str, object]] = []
+    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick=0"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.on("console", lambda message: controls.append(message.text))
+            page.on(
+                "request",
+                lambda request: requests.append(
+                    {"method": request.method, "path": urlsplit(request.url).path}
+                )
+                if "/v1/" in request.url
+                else None,
+            )
+            page.goto(url, wait_until="domcontentloaded")
+            _authenticate(page, controls, stack)
+            _wait_for(controls, page, lambda text: "map_built" in text)
+            _click(page, controls, "history_mode")
+            _wait_history_ready(controls, page)
+
+            targets = sorted({0, max(0, head // 2), head, max(0, head - 1)})
+            for tick in targets:
+                start = len(controls)
+                _set_history_tick(page, controls, tick)
+                _click(page, controls, "history_seek_tick")
+                _wait_for(
+                    controls,
+                    page,
+                    lambda text: "history_render tick=" in text,
+                )
+                _wait_history_ready(controls, page)
+                assert any(
+                    f"history_render tick={tick} " in line for line in controls[start:]
+                ), f"history render missing tick={tick}"
+
+            backward = max(0, head // 2)
+            start = len(controls)
+            _set_history_tick(page, controls, backward)
+            _click(page, controls, "history_seek_tick")
+            _wait_history_ready(controls, page)
+            _set_history_tick(page, controls, head)
+            _click(page, controls, "history_seek_tick")
+            _wait_history_ready(controls, page)
+            _set_history_tick(page, controls, backward)
+            _click(page, controls, "history_seek_tick")
+            _wait_history_ready(controls, page)
+            assert any(
+                f"history_render tick={backward} " in line for line in controls[start:]
+            )
+            assert all(item["method"] == "GET" for item in requests)
+            _click(page, controls, "history_mode")
+            browser.close()
+    finally:
+        assert all(
+            "x-palimpsest-token=" not in str(item.get("path", ""))
+            for item in requests
+        )
+
+
+def test_history_map_browser_capture_off(
+    published_civilization_capture_off: GenerationalStack,
+) -> None:
+    stack = published_civilization_capture_off
+    docker_cli()
+    sync_playwright = playwright_api()
+    base = stack.base_url
+    manifest = json.loads(seed_civilization(stack))
+    run_id = str(manifest["run_id"])
+    console: list[str] = []
+    requests: list[dict[str, object]] = []
+    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick=0"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.on("console", lambda message: console.append(message.text))
+            page.on(
+                "request",
+                lambda request: requests.append(
+                    {"method": request.method, "path": urlsplit(request.url).path}
+                )
+                if "/v1/" in request.url
+                else None,
+            )
+            page.goto(url, wait_until="domcontentloaded")
+            _authenticate(page, console, stack, debug=False)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _click(page, console, "history_mode")
+            _wait_history_ready(console, page)
+            debug_paths = [
+                item
+                for item in requests
+                if "representations/ANALYTICAL" in str(item["path"])
+            ]
+            assert debug_paths == [], "debug lanes must not be requested without debug"
+            assert all(item["method"] == "GET" for item in requests)
+            _click(page, console, "history_mode")
+            browser.close()
+    finally:
+        assert not any("analy" in str(item.get("path", "")) for item in requests)

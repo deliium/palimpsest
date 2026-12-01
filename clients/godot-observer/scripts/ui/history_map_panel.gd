@@ -80,6 +80,42 @@ var _mode_active := false
 func _ready() -> void:
 	_ensure_layout()
 	_render()
+	call_deferred("_log_acceptance_controls")
+
+
+func _log_acceptance_controls() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var controls := {
+		"history_mode": _mode_button,
+		"history_refresh": _refresh,
+		"history_tick": _tick,
+		"history_seek_tick": _tick_seek,
+		"history_generation": _generation,
+		"history_generation_first": _generation_first,
+		"history_generation_previous": _generation_previous,
+		"history_generation_next": _generation_next,
+		"history_period": _period,
+		"history_seek_period": _period_seek,
+		"history_pin": _pin,
+	}
+	for layer in _layer_boxes.keys():
+		controls["history_layer_%s" % layer] = _layer_boxes[layer]
+	for category in _marker_boxes.keys():
+		controls["history_marker_%s" % category] = _marker_boxes[category]
+	for key in controls.keys():
+		var control = controls[key]
+		if control == null:
+			continue
+		var rect: Rect2 = (control as Control).get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=%s x=%s y=%s w=%s h=%s" % [
+				key, rect.position.x, rect.position.y, rect.size.x, rect.size.y,
+			],
+		)
 
 
 func _ensure_layout() -> void:
