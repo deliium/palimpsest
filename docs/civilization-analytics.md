@@ -184,6 +184,17 @@ uv run --frozen --python 3.12.14 pytest \
   tests/architecture/test_civilization_analytics_boundaries.py -q
 ```
 
+## V4-57 target-window selector
+
+`GET .../civilization-analytics/transitions` accepts optional
+`target_window_start`, which must be a nonnegative 32-aligned tick, no later
+than the pinned artifact and no later than `through_tick` when that is supplied.
+Rows from other target windows are filtered before paging, so a preceding page
+of unrelated transitions cannot hide the requested window. Ordering, digest,
+output schema, and `through_tick` semantics are unchanged. The selector enters
+the purpose-bound cursor fingerprint only when supplied; legacy queries keep
+their existing bytes and cursors.
+
 ## See also
 
 - [Macro-societies](macro-societies.md)

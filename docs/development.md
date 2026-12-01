@@ -1116,3 +1116,34 @@ The follow-up was verified with a local, unattested working-tree image
 The image is intentionally unattested because these follow-up edits were not
 committed when it was built; the earlier `v456-attested` record remains the
 clean revision attestation.
+
+## V4-57 historical map acceptance
+
+Headless parity and compatibility lanes:
+
+```bash
+"${GODOT_BIN}" --headless --editor --path clients/godot-observer --quit
+"${GODOT_BIN}" --headless --path clients/godot-observer \
+  --script res://tests/run_protocol.gd
+
+uv run --frozen --python 3.12.14 pytest --cov --cov-report=term -q \
+  tests/architecture tests/unit/test_v1_regression_gate.py \
+  tests/unit/test_v2_scientific_invariants.py
+```
+
+Historical-map browser cases belong to the existing required civilization
+browser file:
+
+```bash
+PALIMPSEST_V3_ACCEPTANCE_REQUIRED=1 PALIMPSEST_API_IMAGE="$IMAGE" \
+PALIMPSEST_API_PUBLISH_PORT=8080 \
+  uv run --frozen --python 3.12.14 pytest --cov --cov-report=term -m compose -q \
+  tests/compose/test_observer_civilization_browser.py
+```
+
+Execution record for V4-57: the headless editor load, full pinned protocol
+suite (`godot_protocol_tests failed=0`, including the five history suites), and
+the architecture/V1/V2 selection (`862 passed, 1 skipped`) were executed and
+passed. The real-image Chromium history cases remain **unexecuted** because no
+attested `PALIMPSEST_API_IMAGE` prerequisite was available in this environment;
+that gate is recorded separately and is not claimed as passed.

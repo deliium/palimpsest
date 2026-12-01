@@ -96,6 +96,16 @@ are unchanged.
   transfers.
 - Ending a run or losing owner coverage never invents dissolution.
 
+## V4-57 first-observation selector
+
+`GET .../organizations/historical-lineage` accepts an optional
+`first_seen_boundary` (nonnegative, no later than the resolved `as_of`). It is
+applied before slicing and returns only nodes whose first observation is exactly
+that boundary. The coverage fold and `as_of` semantics are unchanged. The
+selector joins the cursor fingerprint only when supplied, so legacy queries and
+cursors remain byte-compatible. Cursors cannot be replayed under a different
+boundary.
+
 ## Verification
 
 Focused commands live in [Development](development.md). Pins remain runner
