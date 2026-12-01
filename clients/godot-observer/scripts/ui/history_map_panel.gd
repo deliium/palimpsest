@@ -26,6 +26,7 @@ signal owner_changed(owner_id: String)
 signal marker_categories_changed(categories: Array)
 signal marker_seek_requested(boundary: int)
 signal marker_first_requested
+signal marker_previous_requested
 signal marker_next_requested
 
 var _model: TimelineModel = null
@@ -60,6 +61,8 @@ var _owner: LineEdit
 var _marker_boxes: Dictionary = {}
 var _marker_list: VBoxContainer
 var _marker_status: Label
+var _marker_rows: Array = []
+var _marker_state: Dictionary = {}
 var _mode_active := false
 
 
@@ -258,6 +261,11 @@ func _ensure_layout() -> void:
 	marker_first.text = "First"
 	marker_first.pressed.connect(func() -> void: marker_first_requested.emit())
 	marker_row.add_child(marker_first)
+	var marker_previous := Button.new()
+	marker_previous.name = "MarkerPrevious"
+	marker_previous.text = "Previous"
+	marker_previous.pressed.connect(func() -> void: marker_previous_requested.emit())
+	marker_row.add_child(marker_previous)
 	var marker_next := Button.new()
 	marker_next.name = "MarkerNext"
 	marker_next.text = "Next"
@@ -422,6 +430,8 @@ func _emit_marker_categories() -> void:
 		if box.button_pressed:
 			categories.append(category)
 	marker_categories_changed.emit(categories)
+	if not _marker_state.is_empty():
+		apply_history_markers(_marker_rows, _marker_state)
 
 
 func marker_categories() -> Array:
@@ -442,18 +452,25 @@ func set_marker_category(category: String, enabled: bool) -> void:
 func apply_history_markers(rows: Array, state: Dictionary) -> void:
 	if _marker_list == null:
 		return
+	_marker_rows = rows.duplicate(true)
+	_marker_state = state.duplicate(true)
+	var enabled := marker_categories()
 	for child in _marker_list.get_children():
 		_marker_list.remove_child(child)
 		child.queue_free()
 	var status := str(state.get("status", "off"))
+	var visible: Array = []
+	for row in _marker_rows:
+		if str(row.get("category", "")) in enabled:
+			visible.append(row)
 	if _marker_status != null:
 		var reason := str(state.get("reason_code", ""))
 		_marker_status.text = (
 			"No matching markers on this page"
-			if status in ["available", "empty"] and rows.is_empty()
+			if status in ["available", "empty"] and visible.is_empty()
 			else "Markers %s%s" % [status, (" (%s)" % reason) if reason != "" else ""]
 		)
-	for row in rows:
+	for row in visible:
 		var button := Button.new()
 		button.flat = true
 		button.text = "%s  %s  T%d" % [

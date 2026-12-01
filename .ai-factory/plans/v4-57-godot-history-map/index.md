@@ -129,7 +129,7 @@ the meaning of a frame, event or publication. The roadmap sets milestone scope.
 - [x] Task 4: Attach all nine channels with explicit temporal meaning ([details](phase-02-evidence.md#task-4-attach-all-nine-channels-with-explicit-temporal-meaning)) (depends on 3)
 
 ### Phase 3: Markers and rendering
-- [ ] Task 5: Add configurable major-event markers ([details](phase-03-markers-and-rendering.md#task-5-add-configurable-major-event-markers)) (depends on 2, 3)
+- [x] Task 5: Add configurable major-event markers ([details](phase-03-markers-and-rendering.md#task-5-add-configurable-major-event-markers)) (depends on 2, 3)
 - [ ] Task 6: Draw evidence using exact state and spatial anchors ([details](phase-03-markers-and-rendering.md#task-6-draw-evidence-using-exact-state-and-spatial-anchors)) (depends on 4, 5)
 
 ### Phase 4: Replay parity, Web acceptance, and documentation

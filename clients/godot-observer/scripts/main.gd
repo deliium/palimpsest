@@ -42,6 +42,7 @@ var _history_owner := ""
 var _history_marker_categories: Array = ["population", "environment", "infrastructure", "movement"]
 var _history_marker_cursor := ""
 var _history_marker_previous: Array = []
+var _history_markers_disabled := false
 
 
 func _ready() -> void:
@@ -240,6 +241,7 @@ func _ready() -> void:
 	_ui.history_marker_categories_changed.connect(_on_history_marker_categories)
 	_ui.history_marker_seek_requested.connect(_on_history_tick_seek)
 	_ui.history_marker_first_requested.connect(_on_history_marker_first)
+	_ui.history_marker_previous_requested.connect(_on_history_marker_previous)
 	_ui.history_marker_next_requested.connect(_on_history_marker_next)
 	_ui.bind_history_model(_history_model)
 	_refresh_multiscale(false)
@@ -1625,7 +1627,7 @@ func _history_descriptors(plan: Dictionary) -> Array:
 						from_event, to_event, _history_marker_cursor,
 						",".join(_history_marker_categories),
 					],
-					"enabled_categories": _history_marker_categories.duplicate(),
+					"enabled_categories": ["population", "environment", "infrastructure", "movement"],
 					"page_rows": 50,
 					"single_page": true,
 					"cursor_param": "scan",
@@ -1646,15 +1648,37 @@ func _on_history_owner(owner_id: String) -> void:
 
 func _on_history_marker_categories(categories: Array) -> void:
 	_history_marker_categories = categories.duplicate()
+	if _history_marker_categories.is_empty():
+		_history_markers_disabled = true
+		_ui.apply_history_markers([], {"status": "off"})
+		if not _history_plan.is_empty() and _session.is_history_mode():
+			_session.request_history_read_plan(_history_descriptors(_history_plan))
+		return
+	if _history_markers_disabled:
+		_history_markers_disabled = false
+		_history_marker_cursor = ""
+		_history_marker_previous = []
+		if not _history_plan.is_empty() and _session.is_history_mode():
+			_session.request_history_read_plan(_history_descriptors(_history_plan))
+		return
+	# Filtering an already-read page must not issue another network read.
+	_ui.apply_history_markers(
+		_session.history_lane_snapshot().get("markers", {}).get("rows", []),
+		_session.history_lane_snapshot().get("markers", {}),
+	)
+
+
+func _on_history_marker_first() -> void:
 	_history_marker_cursor = ""
 	_history_marker_previous = []
 	if not _history_plan.is_empty() and _session.is_history_mode():
 		_session.request_history_read_plan(_history_descriptors(_history_plan))
 
 
-func _on_history_marker_first() -> void:
-	_history_marker_cursor = ""
-	_history_marker_previous = []
+func _on_history_marker_previous() -> void:
+	if _history_marker_previous.is_empty():
+		return
+	_history_marker_cursor = str(_history_marker_previous.pop_back())
 	if not _history_plan.is_empty() and _session.is_history_mode():
 		_session.request_history_read_plan(_history_descriptors(_history_plan))
 

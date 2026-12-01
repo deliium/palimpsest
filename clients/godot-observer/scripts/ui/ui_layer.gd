@@ -87,6 +87,7 @@ signal history_owner_changed(owner_id: String)
 signal history_marker_categories_changed(categories: Array)
 signal history_marker_seek_requested(boundary: int)
 signal history_marker_first_requested
+signal history_marker_previous_requested
 signal history_marker_next_requested
 
 var _live_tick := 0
@@ -194,6 +195,9 @@ func _ready() -> void:
 		)
 		history_panel.marker_first_requested.connect(func() -> void:
 			history_marker_first_requested.emit()
+		)
+		history_panel.marker_previous_requested.connect(func() -> void:
+			history_marker_previous_requested.emit()
 		)
 		history_panel.marker_next_requested.connect(func() -> void:
 			history_marker_next_requested.emit()
