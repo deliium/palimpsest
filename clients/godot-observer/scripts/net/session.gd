@@ -13,6 +13,8 @@ const GenerationalSourceScript := preload("res://scripts/net/generational_source
 const LineageSourceScript := preload("res://scripts/net/lineage_source.gd")
 const CivilizationSourceScript := preload("res://scripts/net/civilization_source.gd")
 const MultiscaleSourceScript := preload("res://scripts/net/multiscale_source.gd")
+const HistoryMapSourceScript := preload("res://scripts/net/history_map_source.gd")
+const HistoryTimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
 const ResearchFocusScript := preload("res://scripts/net/research_focus.gd")
 
 const PAGE_LIMIT := 100
@@ -57,12 +59,16 @@ signal v4_scope_changed(run_id: String, tick: int, through_sequence: Variant, ge
 signal multiscale_lane_changed(lane: String, state: Dictionary)
 signal multiscale_scope_started(intent: Dictionary)
 signal multiscale_busy_changed(busy: bool)
+signal history_changed
+signal history_mode_changed(active: bool)
+signal history_state_changed(state: Dictionary)
 
 const NAV_STACK_LIMIT := 16
 const BRANCH_PAGE_LIMIT := 50
 const MARKER_TYPE_BUDGET := 3
 const FOCUS_PROBE_LIMIT := 32
 const PLAYBACK_PRESENTATION_DEADLINE_MS := 2000
+const HISTORY_DEBOUNCE_MS := 120
 const REQUEST_LOG_LIMIT := 128
 const SEEK_META_LIMIT := 1
 
@@ -104,6 +110,7 @@ var generational
 var private_lineage
 var civilization
 var multiscale
+var history
 var _http: Node
 var _stream: Node
 var _pending := {}
@@ -148,6 +155,18 @@ var _playback_staged_count := 0
 var _playback_accepted_count := 0
 var _playback_skipped_count := 0
 var _playback_deadline: Timer
+var _history_debounce: Timer
+var _history_mode := false
+var _history_epoch := 0
+var _history_entry_intent := ""
+var _history_intent: Dictionary = {}
+var _history_pending: Dictionary = {}
+var _history_state := "off"
+var _history_reason := ""
+var _history_requested_tick := -1
+var _history_displayed_tick := -1
+var _history_entry_hint := -1
+var _history_last_valid_frame: Variant = null
 var recorded_boundaries_only := false
 
 
@@ -191,6 +210,15 @@ func _ready() -> void:
 	multiscale.busy_changed.connect(func(busy: bool) -> void:
 		multiscale_busy_changed.emit(busy)
 	)
+	history = HistoryMapSourceScript.new()
+	history.set_request_sink(Callable(self, "_request_path"))
+	history.changed.connect(_on_history_source_changed)
+	_history_debounce = Timer.new()
+	_history_debounce.one_shot = true
+	_history_debounce.wait_time = float(HISTORY_DEBOUNCE_MS) / 1000.0
+	_history_debounce.name = "HistoryDebounce"
+	add_child(_history_debounce)
+	_history_debounce.timeout.connect(_on_history_debounce)
 	research_focus = ResearchFocusScript.new()
 	research_focus.set_request_sink(Callable(self, "_request_path"))
 	research_focus.changed.connect(func() -> void: research_focus_changed.emit())
@@ -230,6 +258,8 @@ func begin() -> void:
 
 
 func apply_web_query(search: String) -> bool:
+	if _history_mode:
+		exit_history(false)
 	var state: Dictionary = Origin.web_debugger_state(search)
 	var reason := str(state.get("reason_code", ""))
 	if reason != "":
@@ -1236,6 +1266,10 @@ func configure_credentials(inspection_token: String, debug_token: String) -> boo
 		if inspection_changed:
 			generational.clear()
 		generational.set_context(run_id, _http_epoch, _credential_generation)
+	if history != null:
+		if inspection_changed:
+			history.clear("credentials")
+		history.set_context(run_id, _http_epoch, _credential_generation)
 	if private_lineage != null:
 		private_lineage.clear()
 		private_lineage.set_context(run_id, _http_epoch, _credential_generation)
@@ -1259,6 +1293,40 @@ func configure_credentials(inspection_token: String, debug_token: String) -> boo
 			_credential_generation,
 		],
 	)
+	if _opened and _history_mode:
+		var retry_tick := _history_requested_tick
+		if retry_tick < 0:
+			retry_tick = _history_displayed_tick
+		_history_epoch += 1
+		_history_intent = {}
+		_history_pending = {}
+		_history_entry_intent = ""
+		_seek_serial += 1
+		_seek_meta.clear()
+		if inspection_changed:
+			_history_state = "unavailable"
+			_history_reason = "credential_replaced"
+			_history_displayed_tick = -1
+			_history_last_valid_frame = null
+			world = null
+			_last_frame = null
+			cursor_after_tick = null
+			cursor_after_sequence = null
+			world_replaced.emit(null)
+			_history_entry_hint = retry_tick
+			if history != null:
+				history.clear("credential_replaced")
+				history.set_context(run_id, _http_epoch, _credential_generation)
+				_history_entry_intent = "history-reauth-%d" % _history_epoch
+				history.request_head(_history_entry_intent)
+		else:
+			_history_state = "loading"
+			_history_reason = ""
+			if retry_tick >= 0:
+				_history_pending = {"tick": retry_tick, "intent_id": ""}
+			_dispatch_history_target()
+		_emit_history_state()
+		return true
 	if _opened and inspection_changed:
 		if _stream != null:
 			_stream.close_stream(false)
@@ -1278,6 +1346,8 @@ func forget_credentials() -> void:
 	_cancel_http("credentials_forgotten")
 	if generational != null:
 		generational.clear()
+	if history != null:
+		history.clear("credentials_forgotten")
 	if private_lineage != null:
 		private_lineage.clear()
 	if civilization != null:
@@ -1289,6 +1359,25 @@ func forget_credentials() -> void:
 		research_focus.clear("credentials_forgotten")
 	credentials_changed.emit(false, false)
 	ObserverLog.info("session", "credentials_forgotten generation=%s" % _credential_generation)
+	if _history_mode:
+		_history_epoch += 1
+		_history_intent = {}
+		_history_pending = {}
+		_history_entry_intent = ""
+		_seek_serial += 1
+		_seek_meta.clear()
+		_history_state = "unavailable"
+		_history_reason = "credentials_missing"
+		_history_requested_tick = -1
+		_history_displayed_tick = -1
+		_history_last_valid_frame = null
+		world = null
+		_last_frame = null
+		cursor_after_tick = null
+		cursor_after_sequence = null
+		world_replaced.emit(null)
+		_emit_history_state()
+		return
 	if _opened:
 		if _stream != null:
 			_stream.close_stream(false)
@@ -1327,6 +1416,399 @@ func retry_multiscale() -> void:
 		multiscale.retry()
 
 
+func request_history_head() -> void:
+	if history == null:
+		return
+	history.set_context(run_id, _http_epoch, _credential_generation)
+	history.request_head()
+
+
+func request_history_markers_first() -> void:
+	if history == null:
+		return
+	history.set_context(run_id, _http_epoch, _credential_generation)
+	history.request_first_markers()
+
+
+func request_history_markers_next() -> void:
+	if history == null:
+		return
+	history.set_context(run_id, _http_epoch, _credential_generation)
+	history.request_next_markers()
+
+
+func request_history_markers_previous() -> void:
+	if history == null:
+		return
+	history.set_context(run_id, _http_epoch, _credential_generation)
+	history.request_previous_markers()
+
+
+func history_snapshot() -> Dictionary:
+	if history == null:
+		return {}
+	return history.snapshot()
+
+
+func is_history_mode() -> bool:
+	return _history_mode
+
+
+func history_runtime_snapshot() -> Dictionary:
+	var head := -1
+	if history != null:
+		head = int(history.head)
+	return {
+		"mode": "history" if _history_mode else "off",
+		"state": _history_state,
+		"reason_code": _history_reason,
+		"requested_tick": _history_requested_tick,
+		"displayed_tick": _history_displayed_tick,
+		"head": head,
+		"epoch": _history_epoch,
+		"pending": 1 if not _history_pending.is_empty() else 0,
+		"active": 1 if not _history_intent.is_empty() else 0,
+	}
+
+
+func enter_history() -> void:
+	if _history_mode:
+		return
+	if not _opened or world == null:
+		status_changed.emit("history_unavailable", "not_ready")
+		ObserverLog.debug("session", "history_entry_rejected reason_code=not_ready")
+		return
+	_history_mode = true
+	_history_epoch += 1
+	_history_state = "loading_head"
+	_history_reason = ""
+	_history_requested_tick = -1
+	_history_displayed_tick = -1
+	_history_last_valid_frame = null
+	_history_intent = {}
+	_history_pending = {}
+	_history_entry_hint = _current_displayed_tick()
+	_playing = false
+	pause()
+	_enter_replay()
+	if _stream != null:
+		_stream.close_stream(true)
+	_cancel_playback_staging("history_entry", false)
+	if _history_debounce != null:
+		_history_debounce.stop()
+	_seek_serial += 1
+	_seek_meta.clear()
+	_pending_deeplink = {}
+	_pending_focus = {}
+	_cancel_http("history_entry")
+	if history != null:
+		history.clear("history_entry")
+		history.set_context(run_id, _http_epoch, _credential_generation)
+		_history_entry_intent = "history-entry-%d" % _history_epoch
+		history.request_head(_history_entry_intent)
+	history_mode_changed.emit(true)
+	_emit_history_state()
+	ObserverLog.info(
+		"session",
+		"history_entered epoch=%s hint=%s" % [_history_epoch, _history_entry_hint],
+	)
+
+
+func exit_history(return_live: bool = false) -> void:
+	if not _history_mode:
+		return
+	_history_mode = false
+	_history_epoch += 1
+	_history_entry_intent = ""
+	_history_intent = {}
+	_history_pending = {}
+	_history_state = "off"
+	_history_reason = ""
+	_history_requested_tick = -1
+	_history_displayed_tick = -1
+	_seek_serial += 1
+	_seek_meta.clear()
+	if _history_debounce != null:
+		_history_debounce.stop()
+	if history != null:
+		history.invalidate_pending("history_exit")
+	history_mode_changed.emit(false)
+	_emit_history_state()
+	ObserverLog.info("session", "history_exited epoch=%s return_live=%s" % [
+		_history_epoch, 1 if return_live else 0,
+	])
+	if return_live:
+		return_to_live()
+
+
+func refresh_history_range() -> void:
+	if not _history_mode or history == null:
+		return
+	history.set_context(run_id, _http_epoch, _credential_generation)
+	history.request_head("history-refresh-%d" % _history_epoch)
+	ObserverLog.debug("session", "history_refresh_requested")
+
+
+func seek_history_tick(tick_value: Variant, intent_id: String = "") -> void:
+	_accept_history_target(tick_value, true, intent_id)
+
+
+func queue_history_tick(tick_value: Variant, immediate: bool = false) -> void:
+	_accept_history_target(tick_value, immediate, "")
+
+
+func _accept_history_target(tick_value: Variant, immediate: bool, intent_id: String) -> void:
+	if not _history_mode:
+		return
+	var parsed := HistoryTimelineModel.tick_value(tick_value)
+	if not bool(parsed.get("ok", false)):
+		_fail_history_target("invalid_tick")
+		return
+	var target := int(parsed["value"])
+	var head := -1 if history == null else int(history.head)
+	if head < 0:
+		_fail_history_target("head_unavailable")
+		return
+	if target > head:
+		_fail_history_target("out_of_range")
+		return
+	if not _history_intent.is_empty():
+		if int(_history_intent.get("tick", -1)) == target and _history_pending.is_empty():
+			return
+		_history_pending = {"tick": target, "intent_id": intent_id}
+		_history_requested_tick = target
+		_emit_history_state()
+		return
+	if not _history_pending.is_empty() and int(_history_pending.get("tick", -1)) == target:
+		return
+	if target == _history_displayed_tick and _history_state == "ready":
+		return
+	_history_pending = {"tick": target, "intent_id": intent_id}
+	_history_requested_tick = target
+	_history_state = "loading"
+	_history_reason = ""
+	_emit_history_state()
+	if immediate:
+		if _history_debounce != null:
+			_history_debounce.stop()
+		_dispatch_history_target()
+	else:
+		if _history_debounce != null:
+			_history_debounce.start()
+		ObserverLog.debug("session", "history_scrub_queued tick=%s" % target)
+
+
+func _on_history_debounce() -> void:
+	if not _history_mode:
+		return
+	_dispatch_history_target()
+
+
+func _dispatch_history_target() -> void:
+	if not _history_mode or not _history_intent.is_empty() or _history_pending.is_empty():
+		return
+	var pending: Dictionary = _history_pending
+	_history_pending = {}
+	var target := int(pending.get("tick", -1))
+	var head := -1 if history == null else int(history.head)
+	if target < 0 or head < 0 or target > head:
+		_fail_history_target("out_of_range")
+		return
+	_begin_seek(target, 0, null, "history", false)
+	_history_intent = {
+		"id": str(pending.get("intent_id", "")) if str(pending.get("intent_id", "")) != "" else "history-%d-%d" % [_history_epoch, _seek_serial],
+		"tick": target,
+		"epoch": _history_epoch,
+		"run_id": run_id,
+		"layout_id": _layout_id,
+	}
+	_history_requested_tick = target
+	_history_state = "loading"
+	_history_reason = str(pending.get("reason", ""))
+	var request_id := _request(
+		"state_tick",
+		{"tick": target},
+		_seek_serial,
+		{
+			"history_intent": str(_history_intent["id"]),
+			"history_tick": target,
+			"history_epoch": _history_epoch,
+			"history_layout": _layout_id,
+		},
+	)
+	if request_id.is_empty() and _http != null:
+		_retire_history_intent("request_failed", true)
+		return
+	_emit_history_state()
+	ObserverLog.debug(
+		"session",
+		"history_seek_dispatched tick=%s epoch=%s" % [target, _history_epoch],
+	)
+
+
+func _on_history_source_changed() -> void:
+	history_changed.emit()
+	if not _history_mode:
+		return
+	var snapshot: Dictionary = history.snapshot()
+	if _history_entry_intent != "":
+		var intent := str(snapshot.get("head_intent", ""))
+		if intent != _history_entry_intent:
+			return
+		if str(snapshot.get("head_state", "")) == "available" and int(snapshot.get("head", -1)) >= 0:
+			_begin_history_entry(snapshot)
+			return
+		if str(snapshot.get("head_state", "")) == "unavailable":
+			_history_entry_intent = ""
+			_history_state = "unavailable"
+			_history_reason = str(snapshot.get("head_reason", "head_unavailable"))
+			_emit_history_state()
+			return
+	_emit_history_state()
+
+
+func _begin_history_entry(snapshot: Dictionary) -> void:
+	_history_entry_intent = ""
+	var head := int(snapshot.get("head", -1))
+	var target := _history_entry_hint
+	var reason := ""
+	if target < 0 or target > head:
+		target = head
+		reason = "range_clamped"
+	if (
+		world != null
+		and cursor_after_tick != null
+		and cursor_after_sequence != null
+		and int(world.tick) == int(cursor_after_tick)
+	):
+		# A genuine event prefix shows the start-of-tick state; a tick-only
+		# seek proves the full boundary instead of seeding from the prefix.
+		target = int(world.tick)
+	_history_pending = {"tick": target, "intent_id": "history-entry-seek-%d" % _history_epoch, "reason": reason}
+	_history_state = "loading"
+	_history_reason = reason
+	ObserverLog.debug(
+		"session",
+		"history_entry_head tick=%s target=%s prefix=%s" % [
+			head,
+			target,
+			1 if int(world.tick if world != null else -1) == int(cursor_after_tick if cursor_after_tick != null else -1) else 0,
+		],
+	)
+	_dispatch_history_target()
+
+
+func _retire_history_intent(reason: String, failed: bool) -> void:
+	if _history_intent.is_empty():
+		return
+	var target := int(_history_intent.get("tick", -1))
+	_history_intent = {}
+	if failed:
+		_history_state = "unavailable"
+		_history_reason = reason
+		if not _history_pending.is_empty() and int(_history_pending.get("tick", -1)) == target:
+			_history_pending = {}
+	else:
+		_history_state = "ready"
+		_history_reason = ""
+	_emit_history_state()
+	if not _history_pending.is_empty():
+		_dispatch_history_target()
+
+
+func _fail_history_target(reason: String) -> void:
+	_history_pending = {}
+	if not _history_intent.is_empty():
+		_retire_history_intent(reason, true)
+		return
+	_history_state = "unavailable"
+	_history_reason = reason
+	_emit_history_state()
+
+
+func _emit_history_state() -> void:
+	history_state_changed.emit(history_runtime_snapshot())
+
+
+func _current_displayed_tick() -> int:
+	if _history_displayed_tick >= 0:
+		return _history_displayed_tick
+	if _playback_last_accepted_tick >= 0:
+		return _playback_last_accepted_tick
+	if world != null:
+		return int(world.tick)
+	return int(transport.tick)
+
+
+func _handle_history_state_response(
+	meta: Dictionary,
+	body: Variant,
+	reason_code: String,
+	seek_id: int,
+) -> void:
+	if _history_intent.is_empty():
+		ObserverLog.debug("session", "history_ignored reason_code=no_active_intent")
+		return
+	var intent_id := str(meta.get("history_intent", ""))
+	if intent_id != str(_history_intent.get("id", "")):
+		ObserverLog.debug("session", "history_ignored reason_code=stale_intent")
+		return
+	if int(meta.get("history_epoch", -1)) != _history_epoch:
+		ObserverLog.debug("session", "history_ignored reason_code=stale_epoch")
+		return
+	var target := int(_history_intent.get("tick", -1))
+	if str(meta.get("history_layout", "")) != _layout_id:
+		_retire_history_intent("layout_changed", true)
+		return
+	if reason_code != "":
+		_retire_history_intent(reason_code, true)
+		return
+	if not _valid_history_body(body, target):
+		_retire_history_intent("history_frame_mismatch", true)
+		return
+	var parsed = Protocol.parse_frame(body)
+	if not parsed.ok:
+		_retire_history_intent(parsed.reason_code, true)
+		return
+	if transport.mode != TransportScript.MODE_REPLAY:
+		_retire_history_intent("not_replay", true)
+		return
+	_history_displayed_tick = target
+	_history_last_valid_frame = parsed.value
+	_apply_sought_frame(parsed.value, seek_id)
+	_retire_history_intent("", false)
+
+
+func _valid_history_body(body: Variant, target: int) -> bool:
+	if typeof(body) != TYPE_DICTIONARY:
+		return false
+	var world_body: Variant = body.get("world", null)
+	var cursor_body: Variant = body.get("cursor", null)
+	if typeof(world_body) != TYPE_DICTIONARY or typeof(cursor_body) != TYPE_DICTIONARY:
+		return false
+	if not _integral_number(world_body.get("tick")):
+		return false
+	if int(world_body["tick"]) != target:
+		return false
+	if str(cursor_body.get("run_id", "")) != run_id:
+		return false
+	var after_tick: Variant = cursor_body.get("after_tick", null)
+	var after_sequence: Variant = cursor_body.get("after_sequence", null)
+	if after_tick == null:
+		return after_sequence == null
+	if not _integral_number(after_tick) or not _integral_number(after_sequence):
+		return false
+	return int(after_tick) < target
+
+
+static func _integral_number(value: Variant) -> bool:
+	if typeof(value) == TYPE_INT:
+		return true
+	if typeof(value) == TYPE_FLOAT:
+		return is_finite(value) and float(value) == floor(float(value))
+	return false
+
+
 func credential_generation() -> int:
 	return _credential_generation
 
@@ -1361,12 +1843,16 @@ func has_debug_credential() -> bool:
 
 
 func _teardown_source() -> void:
+	if _history_mode:
+		exit_history(false)
 	if generational != null:
 		generational.clear()
 	if private_lineage != null:
 		private_lineage.clear()
 	if civilization != null:
 		civilization.clear("switch_run")
+	if history != null:
+		history.clear("switch_run")
 	_switching = true
 	status_changed.emit("switching_run", "Switching run")
 	if _stream != null:
@@ -1439,6 +1925,8 @@ func _start() -> void:
 		credentials_changed.emit(false, false)
 	_credential_origin = resolved_origin
 	origin = resolved_origin
+	if history != null:
+		history.set_context(run_id, _http_epoch, _credential_generation)
 	if multiscale != null:
 			multiscale.configure(origin, Callable(self, "_token_for"))
 	if _inspection_token.is_empty() and _credential_generation == 0:
@@ -1482,6 +1970,9 @@ func _fail(reason_code: String) -> void:
 
 
 func seek_event(event_tick: int, event_sequence: int, event: Variant = null) -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "event_seek_rejected reason_code=history_mode")
+		return
 	_begin_seek(event_tick, event_sequence, event, "event")
 	_request(
 		"state_cursor",
@@ -1491,6 +1982,9 @@ func seek_event(event_tick: int, event_sequence: int, event: Variant = null) -> 
 
 
 func seek_tick(event_tick: int) -> void:
+	if _history_mode:
+		seek_history_tick(event_tick)
+		return
 	_begin_seek(event_tick, 0, null, "tick")
 	_request("state_tick", {"tick": event_tick}, _seek_serial)
 
@@ -1515,7 +2009,13 @@ func fetch_run(seek_id: int = -1) -> void:
 	_request("run", {}, seek_id)
 
 
-func _begin_seek(event_tick: int, event_sequence: int, event: Variant, request_kind: String) -> void:
+func _begin_seek(
+	event_tick: int,
+	event_sequence: int,
+	event: Variant,
+	request_kind: String,
+	with_events: bool = true,
+) -> void:
 	var forward := _is_forward(event_tick, event_sequence)
 	_enter_replay()
 	_cancel_playback_staging("seek", false)
@@ -1536,8 +2036,9 @@ func _begin_seek(event_tick: int, event_sequence: int, event: Variant, request_k
 		"seek_started tick=%s sequence=%s" % [event_tick, event_sequence],
 	)
 	status_changed.emit("seeking", "Seeking")
-	var before := _events_before(event_tick, event_sequence)
-	fetch_events(before.get("after_tick", null), before.get("after_sequence", null), _seek_serial)
+	if with_events:
+		var before := _events_before(event_tick, event_sequence)
+		fetch_events(before.get("after_tick", null), before.get("after_sequence", null), _seek_serial)
 
 
 func _cancel_http(reason: String) -> void:
@@ -1546,6 +2047,8 @@ func _cancel_http(reason: String) -> void:
 	if _http != null and _http.has_method("clear_queue"):
 		_http.clear_queue()
 	cancel_marker_enrichment()
+	if history != null:
+		history.invalidate_pending(reason)
 	ObserverLog.debug("session", "queue_cleared reason=%s epoch=%s" % [reason, _http_epoch])
 
 
@@ -1560,7 +2063,7 @@ func _events_before(event_tick: int, event_sequence: int) -> Dictionary:
 func _enter_replay() -> void:
 	var entering := transport.mode != TransportScript.MODE_REPLAY
 	transport.set_mode(TransportScript.MODE_REPLAY)
-	if entering:
+	if entering and _stream != null:
 		_stream.close_stream(true)
 
 
@@ -1941,6 +2444,8 @@ func _request_path(
 		)
 		if str(meta.get("source", "")) == "civilization" and civilization != null:
 			civilization.handle_response(meta, null, reason, 0)
+		if str(meta.get("source", "")) == "history" and history != null:
+			history.handle_response(meta, null, reason, 0)
 		if str(meta.get("source", "")) == "research_focus" and research_focus != null:
 			research_focus.handle_response(meta, null, reason, 0)
 		elif kind == "metric_catalog" or kind == "metric_document":
@@ -2069,6 +2574,9 @@ func _on_http(route: String, status: int, body: Variant, reason_code: String) ->
 			)
 			return
 		_stage_playback_frame(playback_frame.value, int(meta.get("playback_epoch", -1)))
+		return
+	if str(meta.get("source", "")) == "history":
+		history.handle_response(meta, body, reason_code, status)
 		return
 	if str(meta.get("source", "")) == "generational":
 		generational.handle_response(meta, body, reason_code, status)
@@ -2376,6 +2884,9 @@ func _on_http(route: String, status: int, body: Variant, reason_code: String) ->
 			_apply_pending_switch_seek()
 			_apply_pending_deeplink()
 		return
+	if _history_mode and kind == "state_tick":
+		_handle_history_state_response(meta, body, reason_code, seek_id)
+		return
 	if kind == "state_cursor" or kind == "state_tick":
 		var sought = Protocol.parse_frame(body)
 		if not sought.ok:
@@ -2522,8 +3033,9 @@ func _apply_sought_frame(frame: Variant, seek_id: int) -> void:
 			_emit_v4_scope(focus_tick, focus_sequence)
 	else:
 		_emit_v4_scope(int(frame.world.tick), null)
-	_apply_pending_focus()
-	_generational_frame(frame)
+	if not _history_mode:
+		_apply_pending_focus()
+	_generational_frame(frame, not _history_mode)
 	if _playing:
 		_schedule_step()
 
@@ -2569,6 +3081,9 @@ func _finish_acceptance_seeks() -> void:
 
 
 func _open_socket() -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "socket_suppressed reason_code=history_mode")
+		return
 	if _failed or world == null:
 		return
 	var path := "/v1/simulations/%s/observer/stream" % run_id
@@ -2588,6 +3103,8 @@ func _open_socket() -> void:
 
 
 func _on_envelope(payload: Dictionary) -> void:
+	if _history_mode:
+		return
 	if transport.mode == TransportScript.MODE_REPLAY:
 		return
 	var kind := str(payload.get("kind", ""))
@@ -2685,6 +3202,9 @@ func _hello_is_newer(cursor: Variant) -> bool:
 
 
 func _on_socket_closed(reason_code: String) -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "socket_closed_ignored reason_code=history_mode")
+		return
 	if _failed:
 		return
 	if CLOSE_REASONS.has(reason_code):
@@ -2697,6 +3217,9 @@ func _on_socket_closed(reason_code: String) -> void:
 
 
 func play() -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "play_rejected reason_code=history_mode")
+		return
 	transport.set_paused(false)
 	if transport.mode == TransportScript.MODE_LIVE:
 		_playing = false
@@ -2730,6 +3253,9 @@ func pause() -> void:
 
 
 func next_event() -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "event_navigation_rejected reason_code=history_mode")
+		return
 	if transport.speed >= TransportScript.WHOLE_TICK_SPEED:
 		next_tick()
 		return
@@ -2749,6 +3275,9 @@ func next_event() -> void:
 
 
 func previous_event() -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "event_navigation_rejected reason_code=history_mode")
+		return
 	if transport.sequence != null and int(transport.sequence) > 0:
 		var target := TransportScript.previous_event(transport.tick, transport.sequence, null, null)
 		_seek_target(target)
@@ -2760,6 +3289,9 @@ func previous_event() -> void:
 
 
 func next_tick() -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "tick_navigation_rejected reason_code=history_mode")
+		return
 	var neighbor := _next_tick_record(transport.tick)
 	var target: Dictionary = TransportScript.next_tick(neighbor.get("tick", null), neighbor.get("last", null))
 	if target["found"]:
@@ -2770,6 +3302,9 @@ func next_tick() -> void:
 
 
 func previous_tick() -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "tick_navigation_rejected reason_code=history_mode")
+		return
 	if transport.tick <= 0:
 		return
 	var neighbor := _previous_tick_record(transport.tick)
@@ -2782,14 +3317,22 @@ func previous_tick() -> void:
 
 
 func jump_to_tick(event_tick: int) -> void:
+	if _history_mode:
+		seek_history_tick(event_tick)
+		return
 	seek_tick(event_tick)
 
 
 func jump_to_event(event_tick: int, event_sequence: int) -> void:
+	if _history_mode:
+		ObserverLog.debug("session", "event_jump_rejected reason_code=history_mode")
+		return
 	seek_event(event_tick, event_sequence, _known_event(event_tick, event_sequence))
 
 
 func return_to_live() -> void:
+	if _history_mode:
+		exit_history(false)
 	_playing = false
 	_cancel_playback_staging("return_live", false)
 	_live_buffer.clear()
@@ -2814,6 +3357,8 @@ func set_speed(next_speed: float) -> void:
 
 
 func _poll_live_head() -> void:
+	if _history_mode:
+		return
 	if transport.mode != TransportScript.MODE_REPLAY or run_id == "":
 		return
 	fetch_run(-1)

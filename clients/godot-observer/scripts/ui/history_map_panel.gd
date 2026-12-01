@@ -1,0 +1,581 @@
+extends PanelContainer
+
+## Historical-map controls. Presentation-only: every action is an intent that
+## main.gd dispatches through Session. The panel never seeks on its own and
+## never derives a boundary, generation, or period from displayed animation.
+
+const ObserverLog := preload("res://scripts/log.gd")
+const TimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
+
+signal range_requested
+signal entry_requested
+signal exit_requested
+signal refresh_requested
+signal tick_scrub_requested(tick: int)
+signal tick_seek_requested(tick: int)
+signal generation_seek_requested(generation_index: int)
+signal generation_first_requested
+signal generation_next_requested
+signal generation_previous_requested
+signal period_seek_requested(tick: int)
+signal period_add_requested(label: String, start: int, end: int)
+signal period_rename_requested(from_label: String, to_label: String)
+signal period_remove_requested(label: String)
+
+var _model: TimelineModel = null
+var _updating := false
+
+var _title: Label
+var _mode_button: Button
+var _refresh: Button
+var _runtime: Label
+var _head_label: Label
+var _status: Label
+var _range: Button
+var _tick: SpinBox
+var _tick_seek: Button
+var _generation: OptionButton
+var _generation_first: Button
+var _generation_next: Button
+var _generation_previous: Button
+var _generation_status: Label
+var _period: OptionButton
+var _period_seek: Button
+var _period_label: LineEdit
+var _period_start: SpinBox
+var _period_end: SpinBox
+var _period_add: Button
+var _period_rename: Button
+var _period_remove: Button
+var _period_status: Label
+var _mode_active := false
+
+
+func _ready() -> void:
+	_ensure_layout()
+	_render()
+
+
+func _ensure_layout() -> void:
+	if get_node_or_null("Column") != null:
+		_bind_existing()
+		return
+	var column := VBoxContainer.new()
+	column.name = "Column"
+	add_child(column)
+	_title = Label.new()
+	_title.name = "Title"
+	_title.text = "History map"
+	column.add_child(_title)
+	var mode_row := HBoxContainer.new()
+	mode_row.name = "ModeRow"
+	column.add_child(mode_row)
+	_mode_button = Button.new()
+	_mode_button.name = "HistoryMode"
+	_mode_button.text = "Enter history"
+	_mode_button.tooltip_text = "Pin the run range and render exact replay frames"
+	_mode_button.pressed.connect(_on_mode_pressed)
+	mode_row.add_child(_mode_button)
+	_refresh = Button.new()
+	_refresh.name = "RefreshRange"
+	_refresh.text = "Refresh range"
+	_refresh.tooltip_text = "Read a fresh pinned run head; the displayed tick does not move"
+	_refresh.pressed.connect(func() -> void: refresh_requested.emit())
+	mode_row.add_child(_refresh)
+	_runtime = Label.new()
+	_runtime.name = "Runtime"
+	_runtime.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_runtime)
+	_head_label = Label.new()
+	_head_label.name = "Head"
+	_head_label.text = "Range not loaded"
+	column.add_child(_head_label)
+	_status = Label.new()
+	_status.name = "Status"
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_status)
+	_range = Button.new()
+	_range.name = "LoadRange"
+	_range.text = "Load range"
+	_range.tooltip_text = "Read the pinned run head and admitted-generation markers"
+	_range.pressed.connect(func() -> void: range_requested.emit())
+	column.add_child(_range)
+
+	var tick_row := HBoxContainer.new()
+	tick_row.name = "TickRow"
+	column.add_child(tick_row)
+	_tick = SpinBox.new()
+	_tick.name = "Tick"
+	_tick.min_value = 0.0
+	_tick.max_value = 0.0
+	_tick.step = 1.0
+	_tick.rounded = true
+	_tick.tooltip_text = "Exact committed boundary"
+	_tick.value_changed.connect(_on_tick_scrub)
+	_tick_row_fill(tick_row, _tick)
+	_tick_seek = Button.new()
+	_tick_seek.name = "SeekTick"
+	_tick_seek.text = "Seek tick"
+	_tick_seek.pressed.connect(_on_tick_seek)
+	tick_row.add_child(_tick_seek)
+
+	var generation_row := HBoxContainer.new()
+	generation_row.name = "GenerationRow"
+	column.add_child(generation_row)
+	_generation = OptionButton.new()
+	_generation.name = "Generation"
+	_generation.tooltip_text = "Admitted generations only"
+	_generation.item_selected.connect(_on_generation_selected)
+	_tick_row_fill(generation_row, _generation)
+	_generation_first = Button.new()
+	_generation_first.name = "GenerationFirst"
+	_generation_first.text = "First"
+	_generation_first.pressed.connect(func() -> void: generation_first_requested.emit())
+	generation_row.add_child(_generation_first)
+	_generation_previous = Button.new()
+	_generation_previous.name = "GenerationPrevious"
+	_generation_previous.text = "Previous"
+	_generation_previous.pressed.connect(func() -> void: generation_previous_requested.emit())
+	generation_row.add_child(_generation_previous)
+	_generation_next = Button.new()
+	_generation_next.name = "GenerationNext"
+	_generation_next.text = "Next"
+	_generation_next.pressed.connect(func() -> void: generation_next_requested.emit())
+	generation_row.add_child(_generation_next)
+	_generation_status = Label.new()
+	_generation_status.name = "GenerationStatus"
+	_generation_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_generation_status)
+
+	var period_row := HBoxContainer.new()
+	period_row.name = "PeriodRow"
+	column.add_child(period_row)
+	_period = OptionButton.new()
+	_period.name = "Period"
+	_period.tooltip_text = "Default 32-boundary grid and session-local named periods"
+	_period.item_selected.connect(_on_period_selected)
+	_tick_row_fill(period_row, _period)
+	_period_seek = Button.new()
+	_period_seek.name = "SeekPeriod"
+	_period_seek.text = "Seek start"
+	_period_seek.pressed.connect(_on_period_seek)
+	period_row.add_child(_period_seek)
+
+	var named_row := HBoxContainer.new()
+	named_row.name = "NamedRow"
+	column.add_child(named_row)
+	_period_label = LineEdit.new()
+	_period_label.name = "PeriodLabel"
+	_period_label.placeholder_text = "Period label"
+	_period_label.custom_minimum_size = Vector2(120, 0)
+	_tick_row_fill(named_row, _period_label)
+	_period_start = SpinBox.new()
+	_period_start.name = "PeriodStart"
+	_period_start.min_value = 0.0
+	_period_start.max_value = 0.0
+	_period_start.step = 1.0
+	_period_start.rounded = true
+	_period_start.custom_minimum_size = Vector2(84, 0)
+	named_row.add_child(_period_start)
+	_period_end = SpinBox.new()
+	_period_end.name = "PeriodEnd"
+	_period_end.min_value = 0.0
+	_period_end.max_value = 0.0
+	_period_end.step = 1.0
+	_period_end.rounded = true
+	_period_end.custom_minimum_size = Vector2(84, 0)
+	named_row.add_child(_period_end)
+	_period_add = Button.new()
+	_period_add.name = "AddPeriod"
+	_period_add.text = "Add"
+	_period_add.pressed.connect(_on_period_add)
+	named_row.add_child(_period_add)
+	_period_rename = Button.new()
+	_period_rename.name = "RenamePeriod"
+	_period_rename.text = "Rename"
+	_period_rename.pressed.connect(_on_period_rename)
+	named_row.add_child(_period_rename)
+	_period_remove = Button.new()
+	_period_remove.name = "RemovePeriod"
+	_period_remove.text = "Remove"
+	_period_remove.pressed.connect(_on_period_remove)
+	named_row.add_child(_period_remove)
+	_period_status = Label.new()
+	_period_status.name = "PeriodStatus"
+	_period_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_period_status)
+
+
+func _tick_row_fill(row: HBoxContainer, control: Control) -> void:
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(control)
+
+
+func _bind_existing() -> void:
+	_mode_button = get_node_or_null("Column/ModeRow/HistoryMode") as Button
+	if _mode_button != null:
+		_mode_button.pressed.connect(_on_mode_pressed)
+	_refresh = get_node_or_null("Column/ModeRow/RefreshRange") as Button
+	if _refresh != null:
+		_refresh.pressed.connect(func() -> void: refresh_requested.emit())
+	_runtime = get_node_or_null("Column/Runtime") as Label
+	_head_label = get_node_or_null("Column/Head") as Label
+	_status = get_node_or_null("Column/Status") as Label
+	_range = get_node_or_null("Column/LoadRange") as Button
+	if _range != null:
+		_range.pressed.connect(func() -> void: range_requested.emit())
+	_tick = get_node_or_null("Column/TickRow/Tick") as SpinBox
+	if _tick != null and not _tick.value_changed.is_connected(_on_tick_scrub):
+		_tick.value_changed.connect(_on_tick_scrub)
+	_tick_seek = get_node_or_null("Column/TickRow/SeekTick") as Button
+	if _tick_seek != null:
+		_tick_seek.pressed.connect(_on_tick_seek)
+	_generation = get_node_or_null("Column/GenerationRow/Generation") as OptionButton
+	if _generation != null:
+		_generation.item_selected.connect(_on_generation_selected)
+	_generation_first = get_node_or_null("Column/GenerationRow/GenerationFirst") as Button
+	if _generation_first != null:
+		_generation_first.pressed.connect(func() -> void: generation_first_requested.emit())
+	_generation_previous = get_node_or_null("Column/GenerationRow/GenerationPrevious") as Button
+	if _generation_previous != null:
+		_generation_previous.pressed.connect(func() -> void: generation_previous_requested.emit())
+	_generation_next = get_node_or_null("Column/GenerationRow/GenerationNext") as Button
+	if _generation_next != null:
+		_generation_next.pressed.connect(func() -> void: generation_next_requested.emit())
+	_generation_status = get_node_or_null("Column/GenerationStatus") as Label
+	_period = get_node_or_null("Column/PeriodRow/Period") as OptionButton
+	if _period != null:
+		_period.item_selected.connect(_on_period_selected)
+	_period_seek = get_node_or_null("Column/PeriodRow/SeekPeriod") as Button
+	if _period_seek != null:
+		_period_seek.pressed.connect(_on_period_seek)
+	_period_label = get_node_or_null("Column/NamedRow/PeriodLabel") as LineEdit
+	_period_start = get_node_or_null("Column/NamedRow/PeriodStart") as SpinBox
+	_period_end = get_node_or_null("Column/NamedRow/PeriodEnd") as SpinBox
+	_period_add = get_node_or_null("Column/NamedRow/AddPeriod") as Button
+	if _period_add != null:
+		_period_add.pressed.connect(_on_period_add)
+	_period_rename = get_node_or_null("Column/NamedRow/RenamePeriod") as Button
+	if _period_rename != null:
+		_period_rename.pressed.connect(_on_period_rename)
+	_period_remove = get_node_or_null("Column/NamedRow/RemovePeriod") as Button
+	if _period_remove != null:
+		_period_remove.pressed.connect(_on_period_remove)
+	_period_status = get_node_or_null("Column/PeriodStatus") as Label
+
+
+func bind_model(model: TimelineModel) -> void:
+	_model = model
+	_render()
+
+
+func apply_model(model: TimelineModel) -> void:
+	bind_model(model)
+
+
+func set_status(text: String) -> void:
+	if _status != null:
+		_status.text = text
+
+
+func set_mode(active: bool) -> void:
+	_mode_active = active
+	if _mode_button != null:
+		_mode_button.text = "Exit history" if active else "Enter history"
+	if _refresh != null:
+		_refresh.disabled = not active
+
+
+func apply_runtime(runtime: Dictionary) -> void:
+	set_mode(str(runtime.get("mode", "off")) == "history")
+	var requested := int(runtime.get("requested_tick", -1))
+	var displayed := int(runtime.get("displayed_tick", -1))
+	var head := int(runtime.get("head", -1))
+	var parts: Array[String] = []
+	if head >= 0:
+		parts.append("Head tick %d" % head)
+	if displayed >= 0:
+		parts.append("Displayed tick %d" % displayed)
+	if requested >= 0 and requested != displayed:
+		parts.append("Requested tick %d" % requested)
+	if _runtime != null:
+		_runtime.text = " · ".join(parts) if not parts.is_empty() else "No historical boundary"
+	var state := str(runtime.get("state", "off"))
+	var reason := str(runtime.get("reason_code", ""))
+	match state:
+		"loading_head":
+			set_status("Loading pinned range")
+		"loading":
+			set_status(
+				"Loading exact boundary"
+				if requested < 0
+				else "Loading exact boundary at tick %d" % requested
+			)
+		"ready":
+			set_status("Exact replay boundary displayed")
+		"unavailable":
+			set_status("History unavailable (%s)" % (reason if reason != "" else "unavailable"))
+		_:
+			pass
+
+
+func _on_mode_pressed() -> void:
+	if _mode_active:
+		ObserverLog.debug("ui", "history_intent action=exit")
+		exit_requested.emit()
+	else:
+		ObserverLog.debug("ui", "history_intent action=entry")
+		entry_requested.emit()
+
+
+func _on_tick_scrub(value: float) -> void:
+	if _updating or _model == null or not _model.has_head():
+		return
+	var tick := int(value)
+	if not _model.in_range(tick):
+		return
+	ObserverLog.debug("ui", "history_intent action=scrub tick=%s" % tick)
+	tick_scrub_requested.emit(tick)
+
+
+func _render() -> void:
+	_updating = true
+	var has_head := _model != null and _model.has_head()
+	var head := -1 if _model == null else _model.head
+	_range.disabled = _model == null
+	if _head_label != null:
+		_head_label.text = (
+			"Range not loaded"
+			if not has_head
+			else "Pinned head: tick %d" % head
+		)
+	if _tick != null:
+		_tick.max_value = float(head) if has_head else 0.0
+		_tick.editable = has_head
+		if not has_head:
+			_tick.value = 0.0
+		_tick.step = 1.0
+	if _tick_seek != null:
+		_tick_seek.disabled = not has_head
+	if _generation != null:
+		_generation.clear()
+		_generation.disabled = not has_head or _model == null or _model.marker_count() == 0
+		if _model != null:
+			for row in _model.marker_page:
+				var index := int(row.get("generation_index", 0))
+				var label := "Gen %d @ %d" % [
+					index, int(row.get("seek_tick", 0)),
+				]
+				_generation.add_item(label)
+				_generation.set_item_metadata(_generation.item_count - 1, index)
+			if _model.selected_generation != null:
+				for item in _generation.item_count:
+					if int(_generation.get_item_metadata(item)) == int(_model.selected_generation):
+						_generation.select(item)
+						break
+	if _generation_first != null:
+		_generation_first.disabled = not has_head
+	if _generation_previous != null:
+		_generation_previous.disabled = not has_head
+	if _generation_next != null:
+		_generation_next.disabled = not has_head or _model == null or not _model.has_next_marker_page()
+	if _generation_status != null:
+		_generation_status.text = _generation_text()
+	if _period != null:
+		_period.clear()
+		_period.disabled = not has_head
+		if _model != null and has_head:
+			var selected := _model.selected_period
+			for row in _model.visible_periods():
+				var label := str(row.get("label", ""))
+				if _is_selected_period(row, selected):
+					label = "* %s" % label
+				_period.add_item(label)
+				_period.set_item_metadata(_period.item_count - 1, row)
+			for row in _model.named_periods:
+				var label := str(row.get("label", ""))
+				if _is_selected_period(row, selected):
+					label = "* %s" % label
+				_period.add_item(label)
+				_period.set_item_metadata(_period.item_count - 1, row)
+	if _period_seek != null:
+		_period_seek.disabled = not has_head
+	for control in [_period_label, _period_start, _period_end, _period_add, _period_rename, _period_remove]:
+		if control != null:
+			control.visible = has_head
+	if _period_start != null:
+		_period_start.max_value = float(head) if has_head else 0.0
+	if _period_end != null:
+		_period_end.max_value = float(head) if has_head else 0.0
+	if _period_status != null:
+		_period_status.text = _period_text()
+	_updating = false
+
+
+func _is_selected_period(row: Dictionary, selected: Dictionary) -> bool:
+	if row.is_empty() or selected.is_empty():
+		return false
+	return (
+		str(row.get("kind", "")) == str(selected.get("kind", ""))
+		and str(row.get("label", "")) == str(selected.get("label", ""))
+		and int(row.get("start", -1)) == int(selected.get("start", -2))
+		and int(row.get("end", -1)) == int(selected.get("end", -2))
+	)
+
+
+func _generation_text() -> String:
+	if _model == null or not _model.has_head():
+		return "Generation unavailable"
+	match _model.marker_state:
+		"empty":
+			return "No admitted-generation markers in this range"
+		"unavailable":
+			return "Generation markers unavailable (%s)" % (
+				_model.marker_reason if _model.marker_reason != "" else "unavailable"
+			)
+		"partial":
+			return "Partial page; Next is available"
+		"off":
+			return "Generation markers not loaded"
+		"loading":
+			return "Loading generation markers"
+		_:
+			if _model.marker_count() == 0:
+				return "No admitted-generation markers in this range"
+			return "Admitted generations: %d" % _model.marker_count()
+
+
+func _period_text() -> String:
+	if _model == null or not _model.has_head():
+		return "Periods unavailable"
+	var selected := _model.selected_period
+	if selected.is_empty():
+		return "Default 32-tick grid"
+	return "%s: ticks %d-%d" % [
+		str(selected.get("label", "Period")),
+		int(selected.get("start", 0)),
+		int(selected.get("end", 0)),
+	]
+
+
+func _on_tick_seek() -> void:
+	if _updating or _model == null or not _model.has_head():
+		return
+	var tick := int(_tick.value)
+	if not _model.in_range(tick):
+		set_status("Tick outside the pinned range")
+		return
+	ObserverLog.debug("ui", "history_intent action=tick tick=%s" % tick)
+	tick_seek_requested.emit(tick)
+
+
+func _on_generation_selected(index: int) -> void:
+	if _updating or _generation == null or index < 0:
+		return
+	var metadata: Variant = _generation.get_item_metadata(index)
+	if metadata == null:
+		return
+	ObserverLog.debug("ui", "history_intent action=generation")
+	generation_seek_requested.emit(int(metadata))
+
+
+func _on_period_selected(index: int) -> void:
+	if _updating or _period == null or index < 0:
+		return
+	var metadata: Variant = _period.get_item_metadata(index)
+	if typeof(metadata) != TYPE_DICTIONARY:
+		return
+	ObserverLog.debug("ui", "history_intent action=period")
+	period_seek_requested.emit(int((metadata as Dictionary).get("start", 0)))
+
+
+func _on_period_seek() -> void:
+	if _updating or _model == null or not _model.has_head():
+		return
+	period_seek_requested.emit(int(_model.selected_period.get("start", 0)))
+
+
+func _on_period_add() -> void:
+	if _updating or _model == null or not _model.has_head():
+		return
+	var label := _period_label.text.strip_edges()
+	period_add_requested.emit(label, int(_period_start.value), int(_period_end.value))
+
+
+func _on_period_rename() -> void:
+	if _updating or _model == null or not _model.has_head():
+		return
+	var selected := _model.selected_period
+	var from_label := str(selected.get("label", "")) if str(selected.get("kind", "")) == "named" else ""
+	period_rename_requested.emit(from_label, _period_label.text.strip_edges())
+
+
+func _on_period_remove() -> void:
+	if _updating or _model == null or not _model.has_head():
+		return
+	var selected := _model.selected_period
+	if str(selected.get("kind", "")) != "named":
+		return
+	period_remove_requested.emit(str(selected.get("label", "")))
+
+
+func select_tick_control(tick: int) -> void:
+	if _tick != null:
+		_tick.value = float(tick)
+
+
+func tick_control_value() -> int:
+	return 0 if _tick == null else int(_tick.value)
+
+
+func press_tick_seek() -> void:
+	_on_tick_seek()
+
+
+func prompt_generation(index: int) -> void:
+	_on_generation_selected(index)
+
+
+func select_period_row(index: int) -> void:
+	_on_period_selected(index)
+
+
+func set_named_inputs(label: String, start: int, finish: int) -> void:
+	if _period_label != null:
+		_period_label.text = label
+	if _period_start != null:
+		_period_start.value = float(start)
+	if _period_end != null:
+		_period_end.value = float(finish)
+
+
+func press_period_add() -> void:
+	_on_period_add()
+
+
+func press_period_rename() -> void:
+	_on_period_rename()
+
+
+func press_period_remove() -> void:
+	_on_period_remove()
+
+
+func status_text() -> String:
+	return "" if _status == null else _status.text
+
+
+func head_text() -> String:
+	return "" if _head_label == null else _head_label.text
+
+
+func period_count() -> int:
+	return 0 if _period == null else _period.item_count
+
+
+func generation_count() -> int:
+	return 0 if _generation == null else _generation.item_count
+
+
+func generation_next_enabled() -> bool:
+	return _generation_next != null and not _generation_next.disabled

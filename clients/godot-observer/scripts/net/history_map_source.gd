@@ -1,0 +1,401 @@
+extends RefCounted
+
+## Dedicated, read-only historical reads for the observer.
+##
+## Phase 1 owns the pinned `/observer/run` head and the admitted-generation
+## marker page. Later phases extend this source with the isolated sidecar lane
+## slot. Nothing here mutates the run or the accepted frame.
+
+const Demographics := preload("res://scripts/protocol/demographics.gd")
+const ObserverLog := preload("res://scripts/log.gd")
+
+const MARKER_LIMIT := 50
+const PREVIOUS_STACK_LIMIT := 16
+
+signal changed
+
+
+var run_id := ""
+var head := -1
+var head_state := "unavailable"
+var head_reason := ""
+var head_intent := ""
+var marker_state := "off"
+var marker_reason := ""
+var marker_rows: Array = []
+var marker_next: Variant = null
+var marker_limit := MARKER_LIMIT
+var marker_revision := -1
+var marker_requested_head := -1
+
+var _epoch := 0
+var _credential_generation := 0
+var _sink: Callable
+var _serial := 0
+var _pending: Dictionary = {}
+var _inflight: Dictionary = {}
+var _queued: Dictionary = {}
+var _previous: Array = []
+var _current_cursor: Variant = null
+var _requested_cursor: Variant = null
+var _limit_retried := false
+
+
+func set_request_sink(sink: Callable) -> void:
+	_sink = sink
+
+
+func set_context(next_run_id: String, epoch: int, credential_generation: int) -> void:
+	var changed_run := next_run_id != run_id
+	run_id = next_run_id
+	_epoch = epoch
+	_credential_generation = credential_generation
+	if changed_run:
+		clear("source_changed")
+
+
+func clear(reason: String = "cleared") -> void:
+	head = -1
+	head_state = "unavailable"
+	head_reason = reason
+	head_intent = ""
+	marker_state = "off"
+	marker_reason = ""
+	marker_rows = []
+	marker_next = null
+	marker_revision = -1
+	marker_requested_head = -1
+	_previous = []
+	_current_cursor = null
+	_requested_cursor = null
+	_limit_retried = false
+	_pending.clear()
+	_inflight.clear()
+	_queued.clear()
+	changed.emit()
+
+
+func request_head(intent: String = "") -> void:
+	if _sink.is_null() or run_id.is_empty():
+		return
+	var path := "/v1/simulations/%s/observer/run" % run_id
+	head_state = "loading"
+	head_reason = ""
+	head_intent = intent
+	changed.emit()
+	_request_path(
+		"history_head",
+		path,
+		{
+			"source": "history",
+			"kind": "history_head",
+			"capability": "inspection",
+			"epoch": _epoch,
+			"credential_generation": _credential_generation,
+			"serial": _next_serial("history_head"),
+			"head_intent": intent,
+		},
+		{},
+	)
+
+
+func request_first_markers() -> void:
+	_request_markers(null, true)
+
+
+func request_next_markers() -> void:
+	if marker_next == null or marker_state in ["loading", "unavailable"]:
+		return
+	if _previous.size() >= PREVIOUS_STACK_LIMIT:
+		_previous.pop_front()
+	_previous.append(_current_cursor)
+	_request_markers(marker_next, false)
+
+
+func request_previous_markers() -> void:
+	if _previous.is_empty():
+		return
+	var cursor: Variant = _previous.pop_back()
+	_request_markers(cursor, false)
+
+
+func can_request_markers() -> bool:
+	return head >= 0 and marker_state not in ["loading"]
+
+
+func invalidate_pending(reason: String) -> void:
+	## Transport cancellation clears Session pending metadata; retire our slots
+	## explicitly so a late ignored callback cannot leave a lane stuck loading.
+	var had_work := not _inflight.is_empty() or not _queued.is_empty()
+	_inflight.clear()
+	_queued.clear()
+	_requested_cursor = null
+	if marker_state == "loading":
+		if marker_rows.is_empty():
+			marker_state = "unavailable"
+			marker_reason = reason
+			marker_next = null
+		else:
+			marker_state = "partial" if marker_next != null else "available"
+			marker_reason = ""
+	if had_work:
+		ObserverLog.debug("history", "requests_invalidated reason=%s" % reason)
+		changed.emit()
+
+
+func handle_response(meta: Dictionary, body: Variant, reason: String, status: int) -> void:
+	var kind := str(meta.get("kind", ""))
+	_inflight.erase(kind)
+	if int(meta.get("epoch", _epoch)) != _epoch:
+		ObserverLog.debug("history", "response_ignored kind=%s reason_code=stale_epoch" % kind)
+		_flush_queued(kind)
+		return
+	if int(meta.get("credential_generation", _credential_generation)) != _credential_generation:
+		ObserverLog.debug("history", "response_ignored kind=%s reason_code=stale_credential" % kind)
+		_flush_queued(kind)
+		return
+	if int(meta.get("serial", -1)) != int(_pending.get(kind, -1)):
+		ObserverLog.debug("history", "response_ignored kind=%s reason_code=stale_serial" % kind)
+		_flush_queued(kind)
+		return
+	if kind == "history_head":
+		_apply_head(body, reason, status)
+	elif kind == "history_markers":
+		_apply_markers(meta, body, reason, status)
+	_flush_queued(kind)
+
+
+func snapshot() -> Dictionary:
+	return {
+		"run_id": run_id,
+		"head": head,
+		"head_state": head_state,
+		"head_reason": head_reason,
+		"head_intent": head_intent,
+		"marker_state": marker_state,
+		"marker_reason": marker_reason,
+		"marker_rows": marker_rows.duplicate(true),
+		"marker_next": marker_next,
+		"marker_limit": marker_limit,
+		"marker_revision": marker_revision,
+		"previous_pages": _previous.size(),
+	}
+
+
+func _apply_head(body: Variant, reason: String, status: int) -> void:
+	if reason != "":
+		head_state = "unavailable"
+		head_reason = _safe_reason(reason, status)
+		ObserverLog.warn(
+			"history",
+			"head_unavailable reason_code=%s status=%s" % [head_reason, status],
+		)
+		changed.emit()
+		return
+	if typeof(body) != TYPE_DICTIONARY:
+		head_state = "unavailable"
+		head_reason = "invalid_json"
+		changed.emit()
+		return
+	var tick: Variant = body.get("tick", null)
+	if not _is_nonneg_int(tick):
+		head_state = "unavailable"
+		head_reason = "invalid_head"
+		changed.emit()
+		return
+	var next_head := int(tick)
+	if head >= 0 and next_head < head:
+		# A delayed higher-priority poll must never shrink the pinned range.
+		ObserverLog.debug("history", "head_ignored reason_code=regressed")
+		return
+	if next_head != head:
+		marker_rows = []
+		marker_next = null
+		marker_revision = -1
+		_previous = []
+		_current_cursor = null
+		if marker_state != "off":
+			marker_state = "loading"
+			marker_reason = ""
+	head = next_head
+	head_state = "available"
+	head_reason = ""
+	ObserverLog.debug("history", "head_available tick=%s" % head)
+	changed.emit()
+
+
+func _request_markers(after_cursor: Variant, first: bool) -> void:
+	if _sink.is_null() or run_id.is_empty() or head < 0:
+		return
+	if not first and after_cursor == null and marker_next == null and _current_cursor != null:
+		pass
+	if _inflight.has("history_markers"):
+		_queued["history_markers"] = {
+			"after": after_cursor,
+			"first": first,
+		}
+		return
+	_requested_cursor = after_cursor
+	marker_requested_head = head
+	marker_state = "loading"
+	marker_reason = ""
+	changed.emit()
+	var query := {
+		"tick": head,
+		"from_tick": 0,
+		"to_tick": head,
+		"limit": marker_limit,
+	}
+	if after_cursor != null:
+		query["after_generation_index"] = int(after_cursor)
+	var meta := {
+		"source": "history",
+		"kind": "history_markers",
+		"capability": "inspection",
+		"epoch": _epoch,
+		"credential_generation": _credential_generation,
+		"serial": _next_serial("history_markers"),
+		"requested_head": head,
+		"requested_cursor": after_cursor,
+		"first": first,
+	}
+	_inflight["history_markers"] = true
+	ObserverLog.debug(
+		"history",
+		"markers_requested head=%s first=%s limit=%s" % [
+			head, 1 if first else 0, marker_limit,
+		],
+	)
+	_request_path(
+		"history_markers",
+		"/v1/simulations/%s/observer/generation-markers" % run_id,
+		meta,
+		query,
+	)
+
+
+func _apply_markers(meta: Dictionary, body: Variant, reason: String, status: int) -> void:
+	_inflight.erase("history_markers")
+	if int(meta.get("requested_head", -1)) != head:
+		ObserverLog.debug("history", "markers_ignored reason_code=head_changed")
+		changed.emit()
+		return
+	if reason != "":
+		if (
+			reason == "limit_exceeds_maximum"
+			and bool(meta.get("first", false))
+			and not _limit_retried
+			and marker_limit > 1
+		):
+			_limit_retried = true
+			marker_limit = 1
+			ObserverLog.debug("history", "markers_retry reason_code=limit_exceeds_maximum limit=1")
+			_request_markers(meta.get("requested_cursor", null), true)
+			return
+		marker_state = "unavailable"
+		marker_reason = _safe_reason(reason, status)
+		marker_rows = []
+		marker_next = null
+		ObserverLog.warn(
+			"history",
+			"markers_unavailable reason_code=%s status=%s" % [marker_reason, status],
+		)
+		changed.emit()
+		return
+	var parsed: Dictionary = Demographics.parse_markers(body)
+	if not bool(parsed.get("ok", false)):
+		marker_state = "unavailable"
+		marker_reason = str(parsed.get("reason_code", "markers_invalid"))
+		marker_rows = []
+		marker_next = null
+		changed.emit()
+		return
+	var model = parsed["value"]
+	if model.run_id != run_id:
+		marker_state = "unavailable"
+		marker_reason = "markers_mismatch"
+		marker_rows = []
+		marker_next = null
+		changed.emit()
+		return
+	if model.requested_tick != head or int(meta.get("requested_head", -1)) != head:
+		marker_state = "unavailable"
+		marker_reason = "markers_head_mismatch"
+		marker_rows = []
+		marker_next = null
+		changed.emit()
+		return
+	if model.availability != "available":
+		marker_state = "unavailable"
+		marker_reason = "" if model.reason_code == null else str(model.reason_code)
+		marker_rows = []
+		marker_next = null
+		marker_revision = model.revision
+		changed.emit()
+		return
+	var rows: Array = []
+	for marker in model.markers:
+		rows.append({
+			"generation_index": marker.generation_index,
+			"first_entry_tick": marker.first_entry_tick,
+			"seek_tick": marker.seek_tick,
+			"admitted_count": marker.admitted_count,
+			"label_code": marker.label_code,
+		})
+	marker_rows = rows
+	marker_next = model.next_after_generation_index
+	marker_revision = model.revision
+	_current_cursor = meta.get("requested_cursor", null)
+	_limit_retried = false
+	marker_state = "partial" if marker_next != null else "available"
+	marker_reason = ""
+	ObserverLog.debug(
+		"history",
+		"markers_applied rows=%s continuation=%s limit=%s" % [
+			rows.size(), 1 if marker_next != null else 0, model.limit,
+		],
+	)
+	changed.emit()
+
+
+func _request_path(kind: String, path: String, meta: Dictionary, query: Dictionary) -> void:
+	# Session owns the HTTP transport; this source only shapes a read request.
+	_sink.call(kind, path, meta, query)
+
+
+func _flush_queued(kind: String) -> void:
+	if not _queued.has(kind):
+		return
+	var queued: Dictionary = _queued[kind]
+	_queued.erase(kind)
+	_request_markers(queued.get("after", null), bool(queued.get("first", false)))
+
+
+func _next_serial(kind: String) -> int:
+	_serial += 1
+	_pending[kind] = _serial
+	return _serial
+
+
+static func _safe_reason(reason: String, status: int) -> String:
+	if reason != "":
+		return reason
+	if status == 401:
+		return "unauthorized"
+	if status == 403:
+		return "forbidden"
+	if status == 404:
+		return "unsupported"
+	if status == 410:
+		return "cursor_gone"
+	if status == 503:
+		return "replay_unavailable"
+	return "request_failed"
+
+
+static func _is_nonneg_int(value: Variant) -> bool:
+	if typeof(value) == TYPE_INT:
+		return int(value) >= 0
+	if typeof(value) == TYPE_FLOAT:
+		return is_finite(value) and float(value) == floor(float(value)) and float(value) >= 0.0
+	return false

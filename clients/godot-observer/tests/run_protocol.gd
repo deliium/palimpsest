@@ -57,6 +57,8 @@ const SUITES: Array[String] = [
 	"res://tests/test_multiscale_source.gd",
 	"res://tests/test_multiscale_rendering.gd",
 	"res://tests/test_v4_objective_source.gd",
+	"res://tests/test_history_timeline_model.gd",
+	"res://tests/test_history_map_navigation.gd",
 ]
 
 

@@ -68,6 +68,20 @@ signal multiscale_claims_toggled(enabled: bool)
 signal multiscale_retry_requested
 signal multiscale_institution_owner_changed(owner_id: String)
 signal multiscale_row_activated(kind: String, row_id: String, tick: int, sequence: int)
+signal history_range_requested
+signal history_entry_requested
+signal history_exit_requested
+signal history_refresh_requested
+signal history_tick_scrub_requested(tick: int)
+signal history_tick_seek_requested(tick: int)
+signal history_generation_seek_requested(generation_index: int)
+signal history_generation_first_requested
+signal history_generation_next_requested
+signal history_generation_previous_requested
+signal history_period_seek_requested(tick: int)
+signal history_period_add_requested(label: String, start: int, end: int)
+signal history_period_rename_requested(from_label: String, to_label: String)
+signal history_period_remove_requested(label: String)
 
 var _live_tick := 0
 var _selected_id := ""
@@ -113,6 +127,52 @@ func _ready() -> void:
 		multiscale.row_activated.connect(
 			func(kind: String, row_id: String, tick: int, sequence: int) -> void:
 				multiscale_row_activated.emit(kind, row_id, tick, sequence)
+		)
+	var history_panel = get_node_or_null("HistoryMapPanel")
+	if history_panel != null:
+		history_panel.range_requested.connect(func() -> void:
+			history_range_requested.emit()
+		)
+		history_panel.entry_requested.connect(func() -> void:
+			history_entry_requested.emit()
+		)
+		history_panel.exit_requested.connect(func() -> void:
+			history_exit_requested.emit()
+		)
+		history_panel.refresh_requested.connect(func() -> void:
+			history_refresh_requested.emit()
+		)
+		history_panel.tick_scrub_requested.connect(func(tick: int) -> void:
+			history_tick_scrub_requested.emit(tick)
+		)
+		history_panel.tick_seek_requested.connect(func(tick: int) -> void:
+			history_tick_seek_requested.emit(tick)
+		)
+		history_panel.generation_seek_requested.connect(func(index: int) -> void:
+			history_generation_seek_requested.emit(index)
+		)
+		history_panel.generation_first_requested.connect(func() -> void:
+			history_generation_first_requested.emit()
+		)
+		history_panel.generation_next_requested.connect(func() -> void:
+			history_generation_next_requested.emit()
+		)
+		history_panel.generation_previous_requested.connect(func() -> void:
+			history_generation_previous_requested.emit()
+		)
+		history_panel.period_seek_requested.connect(func(tick: int) -> void:
+			history_period_seek_requested.emit(tick)
+		)
+		history_panel.period_add_requested.connect(
+			func(label: String, start: int, finish: int) -> void:
+				history_period_add_requested.emit(label, start, finish)
+		)
+		history_panel.period_rename_requested.connect(
+			func(from_label: String, to_label: String) -> void:
+				history_period_rename_requested.emit(from_label, to_label)
+		)
+		history_panel.period_remove_requested.connect(func(label: String) -> void:
+			history_period_remove_requested.emit(label)
 		)
 	$PerspectiveControl.labels_cleared.connect(func() -> void:
 		labels_cleared.emit()
@@ -720,6 +780,28 @@ func set_multiscale_waiting(waiting: bool) -> void:
 	var panel = get_node_or_null("MultiscalePanel")
 	if panel != null:
 		panel.set_waiting_for_frame(waiting)
+
+
+func bind_history_model(model: RefCounted) -> void:
+	var panel = get_node_or_null("HistoryMapPanel")
+	if panel != null and panel.has_method("bind_model"):
+		panel.bind_model(model)
+
+
+func set_history_status(text: String) -> void:
+	var panel = get_node_or_null("HistoryMapPanel")
+	if panel != null and panel.has_method("set_status"):
+		panel.set_status(text)
+
+
+func apply_history_runtime(runtime: Dictionary) -> void:
+	var panel = get_node_or_null("HistoryMapPanel")
+	if panel != null and panel.has_method("apply_runtime"):
+		panel.apply_runtime(runtime)
+
+
+func history_panel() -> Node:
+	return get_node_or_null("HistoryMapPanel")
 
 
 func set_multiscale_claims(enabled: bool) -> void:

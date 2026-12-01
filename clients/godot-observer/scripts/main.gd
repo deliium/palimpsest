@@ -9,6 +9,7 @@ const V4ObjectivePanel := preload("res://scripts/ui/v4_objective_panel.gd")
 const MultiscaleNavigation := preload("res://scripts/presentation/multiscale_navigation.gd")
 const MultiscalePlan := preload("res://scripts/presentation/multiscale_plan.gd")
 const MultiscaleModels := preload("res://scripts/protocol/multiscale_models.gd")
+const HistoryTimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
 
 @onready var _world: Node2D = $WorldView
 @onready var _ui: CanvasLayer = $UILayer
@@ -31,6 +32,8 @@ var _multiscale_request_key := ""
 var _multiscale_transition := 0
 var _multiscale_logged := -1
 var _multiscale_started_msec := 0
+var _history_model := HistoryTimelineModel.new()
+var _history_source_generation := -1
 
 
 func _ready() -> void:
@@ -206,6 +209,24 @@ func _ready() -> void:
 	_session.live_event.connect(_on_multiscale_live_event)
 	_session.v4_scope_changed.connect(_on_multiscale_scope_changed)
 	_session.run_id_applied.connect(_on_multiscale_run_changed)
+	_session.history_changed.connect(_on_history_changed)
+	_session.history_mode_changed.connect(_on_history_mode_changed)
+	_session.history_state_changed.connect(_on_history_state_changed)
+	_ui.history_range_requested.connect(_on_history_range)
+	_ui.history_entry_requested.connect(_on_history_entry)
+	_ui.history_exit_requested.connect(_on_history_exit)
+	_ui.history_refresh_requested.connect(_on_history_refresh)
+	_ui.history_tick_scrub_requested.connect(_on_history_scrub)
+	_ui.history_tick_seek_requested.connect(_on_history_tick_seek)
+	_ui.history_generation_seek_requested.connect(_on_history_generation_seek)
+	_ui.history_generation_first_requested.connect(_on_history_generation_first)
+	_ui.history_generation_next_requested.connect(_on_history_generation_next)
+	_ui.history_generation_previous_requested.connect(_on_history_generation_previous)
+	_ui.history_period_seek_requested.connect(_on_history_tick_seek)
+	_ui.history_period_add_requested.connect(_on_history_period_add)
+	_ui.history_period_rename_requested.connect(_on_history_period_rename)
+	_ui.history_period_remove_requested.connect(_on_history_period_remove)
+	_ui.bind_history_model(_history_model)
 	_refresh_multiscale(false)
 	_session.run_id_applied.connect(_reload_bookmarks)
 	_session.begin()
@@ -236,6 +257,8 @@ func _on_status_changed(code: String, _detail: String) -> void:
 
 func _on_source_cleared() -> void:
 	_timeline_initialized = false
+	_history_model.reset()
+	_ui.bind_history_model(_history_model)
 	_ui.clear_civilization_timeline()
 	_world.clear_world()
 	_ui.clear_for_source_switch()
@@ -1389,6 +1412,8 @@ func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: V
 
 func _on_multiscale_run_changed(_run_id: String) -> void:
 	_navigation.reset_selections()
+	_history_model.reset()
+	_ui.bind_history_model(_history_model)
 	_multiscale_lanes.clear()
 	_settlement_rows = []
 	_multiscale_plan = {}
@@ -1397,6 +1422,149 @@ func _on_multiscale_run_changed(_run_id: String) -> void:
 	_ui.set_multiscale_institution_owner("")
 	_refresh_multiscale(false)
 	ObserverLog.debug("main", "multiscale_run_reset")
+
+
+func _on_history_changed() -> void:
+	var snapshot: Dictionary = _session.history_snapshot()
+	if snapshot.is_empty():
+		return
+	var head := int(snapshot.get("head", -1))
+	var head_state := str(snapshot.get("head_state", "unavailable"))
+	if head_state == "available" and head >= 0:
+		var applied: Dictionary = _history_model.set_head(head)
+		if bool(applied.get("ok", false)) and bool(applied.get("changed", false)):
+			_session.request_history_markers_first()
+	var marker_state := str(snapshot.get("marker_state", "off"))
+	if marker_state in ["available", "partial"]:
+		_history_model.apply_marker_page(
+			snapshot.get("marker_rows", []),
+			snapshot.get("marker_next", null),
+			marker_state,
+			str(snapshot.get("marker_reason", "")),
+		)
+	elif marker_state == "unavailable":
+		_history_model.set_marker_error(str(snapshot.get("marker_reason", "unavailable")))
+	_ui.bind_history_model(_history_model)
+	_set_history_status(snapshot)
+	_ui.apply_history_runtime(_session.history_runtime_snapshot())
+
+
+func _set_history_status(snapshot: Dictionary) -> void:
+	var head_state := str(snapshot.get("head_state", "unavailable"))
+	if head_state == "loading":
+		_ui.set_history_status("Loading pinned range")
+		return
+	if head_state != "available":
+		_ui.set_history_status(
+			"Range unavailable (%s)" % str(snapshot.get("head_reason", "unavailable"))
+		)
+		return
+	var marker_state := str(snapshot.get("marker_state", "off"))
+	if marker_state == "loading":
+		_ui.set_history_status("Loading admitted generations")
+	elif marker_state == "unavailable":
+		_ui.set_history_status(
+			"Generation markers unavailable (%s)"
+			% str(snapshot.get("marker_reason", "unavailable"))
+		)
+
+
+func _on_history_range() -> void:
+	_history_model.reset()
+	_ui.bind_history_model(_history_model)
+	_session.request_history_head()
+	ObserverLog.debug("main", "history_range_requested")
+
+
+func _on_history_tick_seek(tick: int) -> void:
+	if not _history_model.in_range(tick):
+		ObserverLog.debug("main", "history_tick_rejected code=out_of_range")
+		_ui.set_history_status("Tick outside the pinned range")
+		return
+	_session.seek_history_tick(tick)
+
+
+func _on_history_scrub(tick: int) -> void:
+	if not _history_model.in_range(tick):
+		return
+	_session.queue_history_tick(tick, false)
+
+
+func _on_history_entry() -> void:
+	_session.enter_history()
+
+
+func _on_history_exit() -> void:
+	_session.exit_history(false)
+
+
+func _on_history_refresh() -> void:
+	_session.refresh_history_range()
+
+
+func _on_history_mode_changed(active: bool) -> void:
+	if not active:
+		_history_model.reset()
+		_ui.bind_history_model(_history_model)
+		_ui.apply_history_runtime(_session.history_runtime_snapshot())
+
+
+func _on_history_state_changed(state: Dictionary) -> void:
+	var displayed := int(state.get("displayed_tick", -1))
+	var reason := str(state.get("reason_code", ""))
+	if str(state.get("state", "")) == "unavailable" and reason in ["credentials_missing", "credential_replaced"]:
+		_history_model.reset()
+	if displayed >= 0 and str(state.get("state", "")) == "ready":
+		_history_model.note_landed_tick(displayed)
+	_ui.bind_history_model(_history_model)
+	_ui.apply_history_runtime(state)
+
+
+func _on_history_generation_seek(index: int) -> void:
+	var selected: Dictionary = _history_model.select_generation(index)
+	if not bool(selected.get("ok", false)):
+		_ui.set_history_status("Select a loaded admitted generation")
+		return
+	_ui.bind_history_model(_history_model)
+	_session.seek_history_tick(int(selected.get("tick", 0)))
+
+
+func _on_history_generation_first() -> void:
+	_session.request_history_markers_first()
+
+
+func _on_history_generation_next() -> void:
+	_session.request_history_markers_next()
+
+
+func _on_history_generation_previous() -> void:
+	_session.request_history_markers_previous()
+
+
+func _on_history_period_add(label: String, start: int, finish: int) -> void:
+	var result: Dictionary = _history_model.add_named_period(label, start, finish)
+	if not bool(result.get("ok", false)):
+		_ui.set_history_status("Period rejected (%s)" % str(result.get("reason", "invalid")))
+		return
+	var period: Dictionary = result.get("period", {})
+	_history_model.select_named_period(str(period.get("label", "")))
+	_ui.bind_history_model(_history_model)
+
+
+func _on_history_period_rename(from_label: String, to_label: String) -> void:
+	var result: Dictionary = _history_model.rename_named_period(from_label, to_label)
+	if not bool(result.get("ok", false)):
+		_ui.set_history_status("Period rename rejected (%s)" % str(result.get("reason", "invalid")))
+		return
+	_ui.bind_history_model(_history_model)
+
+
+func _on_history_period_remove(label: String) -> void:
+	var result: Dictionary = _history_model.remove_named_period(label)
+	if not bool(result.get("ok", false)):
+		_ui.set_history_status("Period removal rejected (%s)" % str(result.get("reason", "invalid")))
+		return
+	_ui.bind_history_model(_history_model)
 
 
 func _refresh_multiscale(move_camera: bool) -> bool:
