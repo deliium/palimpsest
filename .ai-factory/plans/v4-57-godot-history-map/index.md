@@ -133,7 +133,7 @@ the meaning of a frame, event or publication. The roadmap sets milestone scope.
 - [x] Task 6: Draw evidence using exact state and spatial anchors ([details](phase-03-markers-and-rendering.md#task-6-draw-evidence-using-exact-state-and-spatial-anchors)) (depends on 4, 5)
 
 ### Phase 4: Replay parity, Web acceptance, and documentation
-- [ ] Task 7: Prove exact replay and legacy playback parity ([details](phase-04-acceptance.md#task-7-prove-exact-replay-and-legacy-playback-parity)) (depends on 6)
+- [x] Task 7: Prove exact replay and legacy playback parity ([details](phase-04-acceptance.md#task-7-prove-exact-replay-and-legacy-playback-parity)) (depends on 6)
 - [ ] Task 8: Qualify the historical map in the prebuilt Godot Web export ([details](phase-04-acceptance.md#task-8-qualify-the-historical-map-in-the-prebuilt-godot-web-export)) (depends on 7)
 - [ ] Task 9: Document navigation and evidence semantics ([details](phase-04-acceptance.md#task-9-document-navigation-and-evidence-semantics)) (depends on 8)
 
