@@ -82,6 +82,8 @@ signal history_period_seek_requested(tick: int)
 signal history_period_add_requested(label: String, start: int, end: int)
 signal history_period_rename_requested(from_label: String, to_label: String)
 signal history_period_remove_requested(label: String)
+signal history_snapshot_changed(value: String)
+signal history_owner_changed(owner_id: String)
 
 var _live_tick := 0
 var _selected_id := ""
@@ -173,6 +175,12 @@ func _ready() -> void:
 		)
 		history_panel.period_remove_requested.connect(func(label: String) -> void:
 			history_period_remove_requested.emit(label)
+		)
+		history_panel.snapshot_changed.connect(func(value: String) -> void:
+			history_snapshot_changed.emit(value)
+		)
+		history_panel.owner_changed.connect(func(owner_id: String) -> void:
+			history_owner_changed.emit(owner_id)
 		)
 	$PerspectiveControl.labels_cleared.connect(func() -> void:
 		labels_cleared.emit()

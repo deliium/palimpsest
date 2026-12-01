@@ -37,6 +37,8 @@ var _history_model := HistoryTimelineModel.new()
 var _history_source_generation := -1
 var _history_plan: Dictionary = {}
 var _history_pin: Dictionary = {}
+var _history_snapshot := ""
+var _history_owner := ""
 
 
 func _ready() -> void:
@@ -229,6 +231,8 @@ func _ready() -> void:
 	_ui.history_period_add_requested.connect(_on_history_period_add)
 	_ui.history_period_rename_requested.connect(_on_history_period_rename)
 	_ui.history_period_remove_requested.connect(_on_history_period_remove)
+	_ui.history_snapshot_changed.connect(_on_history_snapshot)
+	_ui.history_owner_changed.connect(_on_history_owner)
 	_ui.bind_history_model(_history_model)
 	_refresh_multiscale(false)
 	_session.run_id_applied.connect(_reload_bookmarks)
@@ -1479,6 +1483,136 @@ func _on_history_range() -> void:
 	ObserverLog.debug("main", "history_range_requested")
 
 
+func _history_descriptors(plan: Dictionary) -> Array:
+	var tick := int(plan.get("tick", -1))
+	if tick < 0:
+		return []
+	var run_id: String = _session.run_id
+	var head := int(_session.history_snapshot().get("head", -1))
+	var debug: bool = _session.has_debug_credential()
+	var inspection: bool = _session.has_inspection_credential()
+	var descriptors: Array = []
+	if inspection:
+		descriptors.append({
+			"lane": "infrastructure",
+			"kind": "objective_infrastructure",
+			"path": "/v1/simulations/%s/observer/representations/OBJECTIVE/infrastructure" % run_id,
+			"query": {"tick": tick},
+			"capability": "inspection",
+			"evidence_class": "OBJECTIVE",
+			"scope_key": "infrastructure:%d" % tick,
+			"expected": {"tick": tick},
+		})
+		descriptors.append({
+			"lane": "migration",
+			"kind": "civilization_overlay",
+			"path": "/v1/simulations/%s/observer/civilization/overlays" % run_id,
+			"query": {"tick": tick, "evidence_class": "OBJECTIVE", "layer": "migration"},
+			"capability": "inspection",
+			"evidence_class": "OBJECTIVE",
+			"scope_key": "migration:%d" % tick,
+			"expected": {"tick": tick, "layer": "migration"},
+		})
+	if debug:
+		for layer in ["settlements", "institutions", "technology"]:
+			descriptors.append({
+				"lane": layer,
+				"kind": "civilization_overlay",
+				"path": "/v1/simulations/%s/observer/civilization/overlays" % run_id,
+				"query": {"tick": tick, "evidence_class": "ANALYTICAL", "layer": layer},
+				"capability": "debug",
+				"evidence_class": "ANALYTICAL",
+				"scope_key": "%s:%d" % [layer, tick],
+				"expected": {"tick": tick, "layer": layer},
+			})
+		descriptors.append({
+			"lane": "organizations",
+			"kind": "organization_first_observed",
+			"path": "/v1/simulations/%s/organizations/historical-lineage" % run_id,
+			"query": {"as_of": tick, "first_seen_boundary": tick},
+			"capability": "debug",
+			"evidence_class": "ANALYTICAL",
+			"scope_key": "organizations:%d" % tick,
+			"expected": {"as_of": tick, "first_seen_boundary": tick},
+		})
+		if _history_owner != "":
+			descriptors.append({
+				"lane": "institutions_owner",
+				"kind": "civilization_markers",
+				"path": "/v1/simulations/%s/observer/civilization/markers" % run_id,
+				"query": {
+					"from_tick": tick,
+					"to_tick": tick + 1,
+					"evidence_class": "SUBJECTIVE",
+					"owner_id": _history_owner,
+					"layer": "institutions",
+				},
+				"capability": "debug",
+				"evidence_class": "SUBJECTIVE",
+				"scope_key": "institutions_owner:%d:%s" % [tick, _history_owner],
+				"expected": {
+					"run_id": run_id,
+					"boundary": tick,
+					"marker_type": "institution_transition",
+					"owner_id": _history_owner,
+				},
+			})
+		if tick >= 32 and _multiscale_v4_supported:
+			var window_index := int(tick / 32) - 1
+			descriptors.append({
+				"lane": "trade",
+				"kind": "trade_window",
+				"path": "/v1/simulations/%s/observer/representations/ANALYTICAL/trade" % run_id,
+				"query": {"tick": head, "window_index": window_index},
+				"capability": "debug",
+				"evidence_class": "ANALYTICAL",
+				"window_index": window_index,
+				"scope_key": "trade:%d:%d" % [head, window_index],
+				"window": {"window_index": window_index, "publication_boundary": head},
+				"expected": {"family": "trade", "tick": head, "through_sequence": null},
+			})
+		if tick >= 64 and _history_snapshot.length() == 64:
+			var target_start := int(tick / 32) * 32 - 32
+			descriptors.append({
+				"lane": "fragmentation",
+				"kind": "fragmentation_transitions",
+				"path": "/v1/simulations/%s/civilization-analytics/transitions" % run_id,
+				"query": {
+					"snapshot": _history_snapshot,
+					"through_tick": tick,
+					"target_window_start": target_start,
+				},
+				"capability": "debug",
+				"evidence_class": "ANALYTICAL",
+				"scope_key": "fragmentation:%d:%s" % [tick, _history_snapshot.substr(0, 8)],
+				"window": {"target_window_start": target_start},
+				"expected": {
+					"snapshot_digest": _history_snapshot,
+					"target_window_start": target_start,
+				},
+			})
+	return descriptors
+
+
+func _on_history_owner(owner_id: String) -> void:
+	_history_owner = owner_id.strip_edges()
+	if not _history_plan.is_empty() and _session.is_history_mode():
+		_session.request_history_read_plan(_history_descriptors(_history_plan))
+
+
+func _on_history_snapshot(value: String) -> void:
+	var trimmed := value.strip_edges().to_lower()
+	if trimmed != "" and (
+		trimmed.length() != 64
+		or not trimmed.is_valid_hex_number()
+	):
+		_ui.set_history_status("Snapshot digest must be 64 lowercase hex characters")
+		return
+	_history_snapshot = trimmed
+	if not _history_plan.is_empty() and _session.is_history_mode():
+		_session.request_history_read_plan(_history_descriptors(_history_plan))
+
+
 func _on_history_tick_seek(tick: int) -> void:
 	if not _history_model.in_range(tick):
 		ObserverLog.debug("main", "history_tick_rejected code=out_of_range")
@@ -1532,6 +1666,7 @@ func _on_history_state_changed(state: Dictionary) -> void:
 					"window_index": -1,
 				}
 				_session.set_history_read_scope(scope)
+				_session.request_history_read_plan(_history_descriptors(_history_plan))
 	_ui.bind_history_model(_history_model)
 	_ui.apply_history_runtime(state)
 	if not _history_plan.is_empty():

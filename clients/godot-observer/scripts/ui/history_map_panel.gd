@@ -21,6 +21,8 @@ signal period_seek_requested(tick: int)
 signal period_add_requested(label: String, start: int, end: int)
 signal period_rename_requested(from_label: String, to_label: String)
 signal period_remove_requested(label: String)
+signal snapshot_changed(value: String)
+signal owner_changed(owner_id: String)
 
 var _model: TimelineModel = null
 var _updating := false
@@ -49,6 +51,8 @@ var _period_add: Button
 var _period_rename: Button
 var _period_remove: Button
 var _period_status: Label
+var _snapshot: LineEdit
+var _owner: LineEdit
 var _mode_active := false
 
 
@@ -209,6 +213,28 @@ func _ensure_layout() -> void:
 	_period_status.name = "PeriodStatus"
 	_period_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_period_status)
+	var snapshot_row := HBoxContainer.new()
+	snapshot_row.name = "SnapshotRow"
+	column.add_child(snapshot_row)
+	var snapshot_label := Label.new()
+	snapshot_label.text = "Snapshot"
+	snapshot_row.add_child(snapshot_label)
+	_snapshot = LineEdit.new()
+	_snapshot.name = "Snapshot"
+	_snapshot.placeholder_text = "64-hex civilization-analytics digest"
+	_snapshot.tooltip_text = "Explicit digest for fragmentation windows; never auto-selected"
+	_snapshot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_snapshot.text_submitted.connect(func(value: String) -> void: snapshot_changed.emit(value))
+	_snapshot.focus_exited.connect(func() -> void: snapshot_changed.emit(_snapshot.text))
+	snapshot_row.add_child(_snapshot)
+	_owner = LineEdit.new()
+	_owner.name = "Owner"
+	_owner.placeholder_text = "Institution owner"
+	_owner.tooltip_text = "Read SUBJECTIVE institution markers for this exact owner"
+	_owner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_owner.text_submitted.connect(func(value: String) -> void: owner_changed.emit(value.strip_edges()))
+	_owner.focus_exited.connect(func() -> void: owner_changed.emit(_owner.text.strip_edges()))
+	snapshot_row.add_child(_owner)
 
 
 func _tick_row_fill(row: HBoxContainer, control: Control) -> void:
@@ -268,6 +294,14 @@ func _bind_existing() -> void:
 	if _period_remove != null:
 		_period_remove.pressed.connect(_on_period_remove)
 	_period_status = get_node_or_null("Column/PeriodStatus") as Label
+	_snapshot = get_node_or_null("Column/SnapshotRow/Snapshot") as LineEdit
+	if _snapshot != null:
+		_snapshot.text_submitted.connect(func(value: String) -> void: snapshot_changed.emit(value))
+		_snapshot.focus_exited.connect(func() -> void: snapshot_changed.emit(_snapshot.text))
+	_owner = get_node_or_null("Column/SnapshotRow/Owner") as LineEdit
+	if _owner != null:
+		_owner.text_submitted.connect(func(value: String) -> void: owner_changed.emit(value.strip_edges()))
+		_owner.focus_exited.connect(func() -> void: owner_changed.emit(_owner.text.strip_edges()))
 
 
 func bind_model(model: TimelineModel) -> void:

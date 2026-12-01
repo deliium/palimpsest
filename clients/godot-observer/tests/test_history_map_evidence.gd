@@ -13,7 +13,42 @@ func run() -> Array:
 	_check_trade_parser(failures)
 	_check_organization_parser(failures)
 	_check_fragmentation_parser(failures)
+	_check_civilization_overlay(failures)
 	return failures
+
+
+func _load_fixture(name: String) -> Variant:
+	return JSON.parse_string(FileAccess.get_file_as_string(
+		"res://fixtures/protocol/civilization/" + name
+	))
+
+
+func _check_civilization_overlay(failures: Array) -> void:
+	var expected := {"run_id": "run-capture", "tick": 4, "layer": "settlements"}
+	var parsed: Dictionary = HistoryMapModels.parse_civilization_overlay(
+		_load_fixture("overlay_settlements.json"), expected
+	)
+	if not bool(parsed.get("ok", false)):
+		failures.append("settlement overlay should parse: %s" % str(parsed.get("reason_code", "")))
+	elif (parsed.get("rows", []) as Array).is_empty():
+		failures.append("settlement overlay should retain typed rows")
+	var wrong_layer: Dictionary = HistoryMapModels.parse_civilization_overlay(
+		_load_fixture("overlay_settlements.json"),
+		{"run_id": "run-capture", "tick": 4, "layer": "technology"},
+	)
+	if bool(wrong_layer.get("ok", false)):
+		failures.append("an overlay from another layer must fail closed")
+	var markers = _load_fixture("markers_positive.json")
+	var marker_rows: Dictionary = HistoryMapModels.parse_civilization_markers(
+		markers,
+		{
+			"run_id": str(markers.get("run_id", "")),
+			"boundary": -1,
+			"marker_type": "institution_transition",
+		},
+	)
+	if not bool(marker_rows.get("ok", false)):
+		failures.append("institution marker page should parse")
 
 
 func _frame() -> Dictionary:

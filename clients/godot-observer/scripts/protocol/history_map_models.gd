@@ -8,6 +8,7 @@ extends RefCounted
 
 const MultiscaleModels := preload("res://scripts/protocol/multiscale_models.gd")
 const V4ObjectiveModels := preload("res://scripts/protocol/v4_objective_models.gd")
+const Civilization := preload("res://scripts/protocol/civilization.gd")
 const ObserverLog := preload("res://scripts/log.gd")
 
 const PAGE_ROWS := 25
@@ -65,6 +66,116 @@ static func lane_state(
 		"publication": publication,
 		"window": window,
 		"evidence_class": evidence_class,
+	}
+
+
+static func parse_civilization_overlay(body: Variant, expected: Dictionary) -> Dictionary:
+	var parsed: Dictionary = Civilization.parse_overlay(body)
+	if not bool(parsed.get("ok", false)):
+		return _failure(str(parsed.get("reason_code", "malformed_response")))
+	var model = parsed["value"]
+	if model.run_id != str(expected.get("run_id", "")):
+		return _failure("run_mismatch")
+	if int(model.requested_tick) != int(expected.get("tick", -1)):
+		return _failure("cursor_mismatch")
+	if model.scope == null or str(model.scope.layer) != str(expected.get("layer", "")):
+		return _failure("layer_mismatch")
+	var rows: Array = []
+	if model.availability == "available":
+		for row in model.rows:
+			var location_id: Variant = null
+			if row.context != null:
+				for anchor in row.context.anchors:
+					if anchor.location_id != null:
+						location_id = str(anchor.location_id)
+						break
+			rows.append({
+				"row_id": str(row.context.row_id if row.context != null else ""),
+				"kind": str(row.kind),
+				"location_id": location_id,
+				"placed": location_id != null,
+				"candidate_id": null if row.candidate_id == null else str(row.candidate_id),
+				"institution_id": null if row.institution_id == null else str(row.institution_id),
+				"native_id": null if row.native_id == null else str(row.native_id),
+				"knowledge_id": null if row.knowledge_id == null else str(row.knowledge_id),
+				"attribution": null if row.attribution == null else str(row.attribution),
+				"source_owner_id": null if row.source_owner_id == null else str(row.source_owner_id),
+				"acquisition_boundary": row.acquisition_boundary,
+				"living_holder_count": row.living_holder_count,
+				"eligible_occupancy": int(row.eligible_occupancy),
+				"infrastructure_count": int(row.infrastructure_count),
+				"status": null if row.status == null else str(row.status),
+				"evidence_start_tick": row.evidence_start_tick,
+				"evidence_end_tick": row.evidence_end_tick,
+				"journey_id": null if row.journey_id == null else str(row.journey_id),
+				"origin_location_id": null if row.origin_location_id == null else str(row.origin_location_id),
+				"destination_location_id": null if row.destination_location_id == null else str(row.destination_location_id),
+				"participant_count": int(row.participant_count),
+				"arrival_count": int(row.arrival_count),
+				"ended_count": int(row.ended_count),
+				"started_tick": row.started_tick,
+				"arrived_tick": row.arrived_tick,
+				"ended_tick": row.ended_tick,
+			})
+	return {
+		"ok": true,
+		"reason_code": "",
+		"status": "available" if model.availability == "available" else "unavailable",
+		"coverage": {
+			"status": model.coverage.state if model.coverage != null else "unavailable",
+			"reason": model.reason,
+		},
+		"publication": (
+			null
+			if model.publication == null
+			else {
+				"publication_id": model.publication.publication_id,
+				"digest": model.publication.digest,
+			}
+		),
+		"window": (
+			null
+			if model.window == null
+			else {"start_tick": model.window.start_tick, "end_tick": model.window.end_tick}
+		),
+		"rows": rows,
+		"next_cursor": model.next_cursor,
+	}
+
+
+static func parse_civilization_markers(body: Variant, expected: Dictionary) -> Dictionary:
+	var parsed: Dictionary = Civilization.parse_markers(body)
+	if not bool(parsed.get("ok", false)):
+		return _failure(str(parsed.get("reason_code", "malformed_response")))
+	var model = parsed["value"]
+	if model.run_id != str(expected.get("run_id", "")):
+		return _failure("run_mismatch")
+	var wanted_boundary := int(expected.get("boundary", -1))
+	var rows: Array = []
+	for marker in model.markers:
+		if str(marker.marker_type) != str(expected.get("marker_type", "institution_transition")):
+			continue
+		if expected.get("owner_id", null) != null and str(marker.owner_id) != str(expected.get("owner_id")):
+			continue
+		if int(marker.seek_boundary) != wanted_boundary:
+			continue
+		rows.append({
+			"marker_id": str(marker.marker_id),
+			"marker_type": str(marker.marker_type),
+			"seek_boundary": int(marker.seek_boundary),
+			"owner_id": null if marker.owner_id == null else str(marker.owner_id),
+			"layer": str(marker.layer),
+			"row_id": str(marker.row_id),
+			"placed": false,
+		})
+	return {
+		"ok": true,
+		"reason_code": "",
+		"status": "available",
+		"coverage": null,
+		"publication": null,
+		"rows": rows,
+		"next_cursor": null,
 	}
 
 

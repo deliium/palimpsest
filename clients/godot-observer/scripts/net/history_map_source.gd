@@ -18,6 +18,7 @@ const LANE_IDS: Array[String] = [
 	"trade",
 	"organizations",
 	"institutions",
+	"institutions_owner",
 	"technology",
 	"fragmentation",
 ]
@@ -407,6 +408,10 @@ func _parse_lane(lane: String, body: Variant, descriptor: Dictionary) -> Diction
 	var kind := str(descriptor.get("kind", ""))
 	var expected: Dictionary = descriptor.get("expected", {})
 	match kind:
+		"civilization_overlay":
+			return HistoryMapModels.parse_civilization_overlay(body, expected)
+		"civilization_markers":
+			return HistoryMapModels.parse_civilization_markers(body, expected)
 		"objective_infrastructure":
 			return HistoryMapModels.parse_objective_infrastructure(body, expected)
 		"trade_window":
