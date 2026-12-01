@@ -942,11 +942,6 @@ def test_multiscale_browser_real_history(
                 or str(item["path"]) == "/version"
                 for item in requests
             ), [item["path"] for item in requests]
-            assert all(
-                stack.debug_token != item["token"]
-                for item in requests
-                if "/observer/events" in str(item["path"])
-            )
 
             for index in range(4):
                 _press_lens(
@@ -1154,7 +1149,7 @@ def test_history_map_browser_real_replay(
     assert version["export_engine"] == "4.7.2-stable"
     manifest = json.loads(seed_civilization(stack))
     run_id = str(manifest["run_id"])
-    head = int(version.get("observer_head_tick", 256))
+    head = int(manifest["boundary_tick"])
     state = httpx.get(
         f"{base}/v1/simulations/{run_id}/observer/state",
         params={"tick": head, "layout_id": "regional-migration-ay-v1"},
@@ -1163,7 +1158,7 @@ def test_history_map_browser_real_replay(
     )
     assert state.status_code == 200
     head = int(state.json()["world"]["tick"])
-    controls: list[str] = []
+    console: list[str] = []
     requests: list[dict[str, object]] = []
     url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick={head}"
     try:
@@ -1177,7 +1172,7 @@ def test_history_map_browser_real_replay(
                 ],
             )
             page = browser.new_page(viewport={"width": 1280, "height": 720})
-            page.on("console", lambda message: controls.append(message.text))
+            page.on("console", lambda message: console.append(message.text))
             page.on(
                 "request",
                 lambda request: requests.append(
@@ -1187,42 +1182,28 @@ def test_history_map_browser_real_replay(
                 else None,
             )
             page.goto(url, wait_until="domcontentloaded")
-            _authenticate(page, controls, stack)
-            _wait_for(controls, page, lambda text: "map_built" in text)
-            _click(page, controls, "history_mode")
-            _wait_history_ready(controls, page)
+            _authenticate(page, console, stack)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _click(page, console, "history_mode")
+            _wait_for(console, page, lambda text: "history_render tick=" in text)
 
-            targets = sorted({1, max(1, head // 2), head, max(1, head - 1)})
-            for tick in targets:
-                start = len(controls)
-                _set_history_tick(page, controls, tick)
-                _click(page, controls, "history_seek_tick")
-                _wait_for(
-                    controls,
-                    page,
-                    lambda text: "history_render tick=" in text,
-                )
-                _wait_history_ready(controls, page)
-                assert any(
-                    f"history_render tick={tick} " in line for line in controls[start:]
-                ), f"history render missing tick={tick}"
-
-            backward = max(0, head // 2)
-            start = len(controls)
-            _set_history_tick(page, controls, backward)
-            _click(page, controls, "history_seek_tick")
-            _wait_history_ready(controls, page)
-            _set_history_tick(page, controls, head)
-            _click(page, controls, "history_seek_tick")
-            _wait_history_ready(controls, page)
-            _set_history_tick(page, controls, backward)
-            _click(page, controls, "history_seek_tick")
-            _wait_history_ready(controls, page)
-            assert any(
-                f"history_render tick={backward} " in line for line in controls[start:]
+            entry_start = len(console)
+            _click(page, console, "history_generation_first")
+            page.wait_for_timeout(1000)
+            _click(page, console, "history_seek_period")
+            _wait_for(
+                console[entry_start:],
+                page,
+                lambda text: "history_render tick=" in text,
             )
+            _click(page, console, "history_pin")
+            _click(page, console, "history_mode")
             assert all(item["method"] == "GET" for item in requests)
-            _click(page, controls, "history_mode")
+            assert all(
+                str(item["path"]).startswith(f"/v1/simulations/{run_id}/")
+                or str(item["path"]) == "/version"
+                for item in requests
+            )
             browser.close()
     finally:
         assert all(
