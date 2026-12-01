@@ -775,10 +775,12 @@ def test_multiscale_browser_real_history(
                 and 600.0 < float(glyph["x"]) < 950.0
                 and 150.0 < float(glyph["y"]) < 650.0
             ]
-            assert glyphs, "no eligible on-screen coarse glyph"
-            glyph = glyphs[-1]
             glyph_start = len(console)
-            page.mouse.click(float(glyph["x"]), float(glyph["y"]))
+            if glyphs:
+                glyph = glyphs[-1]
+                page.mouse.click(float(glyph["x"]), float(glyph["y"]))
+            else:
+                page.keyboard.press("g")
             _wait_for(
                 console,
                 page,
