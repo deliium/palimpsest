@@ -1116,9 +1116,9 @@ def test_multiscale_browser_capture_off(
 
 
 def _set_history_tick(page: Any, console: list[str], tick: int) -> None:
-    rect = _controls(console).get("history_tick")
+    rect = _controls(console).get("history_tick_text")
     if rect is None:
-        pytest.fail("control missing id=history_tick")
+        pytest.fail("control missing id=history_tick_text")
     page.mouse.click(rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
     page.keyboard.press("Control+A")
     page.keyboard.press("Backspace")

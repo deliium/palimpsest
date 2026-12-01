@@ -44,6 +44,7 @@ var _head_label: Label
 var _status: Label
 var _range: Button
 var _tick: SpinBox
+var _tick_text: LineEdit
 var _tick_seek: Button
 var _generation: OptionButton
 var _generation_first: Button
@@ -92,6 +93,7 @@ func _log_acceptance_controls() -> void:
 		"history_mode": _mode_button,
 		"history_refresh": _refresh,
 		"history_tick": _tick,
+		"history_tick_text": _tick_text,
 		"history_seek_tick": _tick_seek,
 		"history_generation": _generation,
 		"history_generation_first": _generation_first,
@@ -180,6 +182,13 @@ func _ensure_layout() -> void:
 	_tick.value_changed.connect(_on_tick_scrub)
 	_tick.get_line_edit().text_submitted.connect(func(_text: String) -> void: _on_tick_seek())
 	_tick_row_fill(tick_row, _tick)
+	_tick_text = LineEdit.new()
+	_tick_text.name = "TickText"
+	_tick_text.placeholder_text = "tick"
+	_tick_text.tooltip_text = "Type an exact boundary tick"
+	_tick_text.custom_minimum_size = Vector2(90, 0)
+	_tick_text.text_submitted.connect(func(_value: String) -> void: _on_tick_seek())
+	tick_row.add_child(_tick_text)
 	_tick_seek = Button.new()
 	_tick_seek.name = "SeekTick"
 	_tick_seek.text = "Seek tick"
@@ -374,6 +383,9 @@ func _bind_existing() -> void:
 	if _range != null:
 		_range.pressed.connect(func() -> void: range_requested.emit())
 	_tick = get_node_or_null("Column/TickRow/Tick") as SpinBox
+	_tick_text = get_node_or_null("Column/TickRow/TickText") as LineEdit
+	if _tick_text != null and not _tick_text.text_submitted.is_connected(_on_tick_seek):
+		_tick_text.text_submitted.connect(func(_value: String) -> void: _on_tick_seek())
 	if _tick != null and not _tick.value_changed.is_connected(_on_tick_scrub):
 		_tick.value_changed.connect(_on_tick_scrub)
 	_tick_seek = get_node_or_null("Column/TickRow/SeekTick") as Button
@@ -759,6 +771,8 @@ func _on_tick_seek() -> void:
 	if _updating or _model == null or not _model.has_head():
 		return
 	var tick := int(_tick.value)
+	if _tick_text != null and _tick_text.text.strip_edges() != "":
+		tick = int(_tick_text.text.strip_edges())
 	if not _model.in_range(tick):
 		set_status("Tick outside the pinned range")
 		return
