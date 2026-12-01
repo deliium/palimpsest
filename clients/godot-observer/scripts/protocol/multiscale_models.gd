@@ -10,6 +10,8 @@ const PROTOCOL := "observer-protocol-v1"
 const SCHEMA_VERSION := "observer-v4-representation-v1"
 const WINDOW_TICKS := 32
 const PAGE_LIMIT := 50
+const MAX_SEQUENCE := 2147483647
+const TAIL_TICKS := 4
 const MAX_EVENT_ROWS := 100
 const MAX_OPTIONAL_ROWS := 100
 const MAX_WINDOWS := 2
@@ -51,6 +53,42 @@ static func event_window(tick: int, through_sequence: Variant) -> Dictionary:
 	}
 
 
+static func event_intervals(window: Dictionary, lens: String) -> Array:
+	if bool(window.get("empty", false)):
+		return []
+	var lower := int(window.get("lower_tick", 0))
+	var upper := int(window.get("upper_tick", -1))
+	if upper < lower:
+		return []
+	var through: Variant = window.get("through_sequence", null)
+	var split := lens in ["agent", "region", "world"] and (upper - lower + 1) > TAIL_TICKS
+	if not split:
+		return [{
+			"kind": "whole",
+			"lower_tick": lower,
+			"upper_tick": upper,
+			"through_sequence": through,
+			"budget": 4,
+		}]
+	var tail_lower := maxi(lower, upper - TAIL_TICKS + 1)
+	return [
+		{
+			"kind": "tail",
+			"lower_tick": tail_lower,
+			"upper_tick": upper,
+			"through_sequence": through,
+			"budget": 2,
+		},
+		{
+			"kind": "earlier",
+			"lower_tick": lower,
+			"upper_tick": tail_lower - 1,
+			"through_sequence": null,
+			"budget": 2,
+		},
+	]
+
+
 static func event_query(window: Dictionary, filter: Dictionary) -> Dictionary:
 	var query := {
 		"include_scan_cursor": "true",
@@ -63,7 +101,7 @@ static func event_query(window: Dictionary, filter: Dictionary) -> Dictionary:
 	var lower := int(window.get("lower_tick", 0))
 	if lower > 0:
 		query["after_tick"] = lower - 1
-		query["after_sequence"] = 0
+		query["after_sequence"] = MAX_SEQUENCE
 	return query
 
 
@@ -512,6 +550,26 @@ static func _as_array(value: Variant) -> Array:
 	if value == null or typeof(value) != TYPE_ARRAY:
 		return []
 	return value
+
+
+static func location_summary_rows(world: Variant) -> Array:
+	var rows: Array = []
+	for location in _as_array(_field(world, "locations", [])):
+		var location_id := str(_field(location, "location_id", ""))
+		if location_id == "":
+			continue
+		var region: Variant = _field(location, "region_id", null)
+		rows.append({
+			"id": location_id,
+			"kind": "location",
+			"label": "Location · %s" % (
+				"Unassigned"
+				if region == null or str(region) == ""
+				else str(region)
+			),
+			"location_id": location_id,
+		})
+	return rows
 
 
 static func _world_locations(world: Variant) -> Dictionary:

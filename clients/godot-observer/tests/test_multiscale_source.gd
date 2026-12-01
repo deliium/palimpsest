@@ -12,9 +12,15 @@ func run() -> Array:
 	var failures: Array = []
 	_event_window_and_clip(failures)
 	_event_lanes(failures)
+	_agent_body_filter(failures)
+	_event_tail_first(failures)
 	_source_generations(failures)
 	_optional_lane_gating(failures)
 	_v4_and_claims_parsing(failures)
+	_v4_continuation(failures)
+	_claims_recheck(failures)
+	_latest_wins(failures)
+	_capture_off_lanes(failures)
 	_frame_summary(failures)
 	return failures
 
@@ -117,6 +123,16 @@ func _event_lanes(failures: Array) -> void:
 	var state: Dictionary = source.lanes.get("events", {})
 	_expect(failures, str(state.get("status", "")) == "available", "crossed upper cursor proves completion")
 	_expect(failures, int(state.get("row_count", 0)) == 2, "prefix clips the boundary sequence")
+	var prefix_rows: Array = state.get("rows", [])
+	var saw_prefix := false
+	var saw_later := false
+	for row in prefix_rows:
+		if int(row.get("tick", -1)) == 40 and int(row.get("sequence", -1)) == 2:
+			saw_prefix = true
+		if int(row.get("tick", -1)) == 40 and int(row.get("sequence", -1)) == 5:
+			saw_later = true
+	_expect(failures, saw_prefix, "prefix keeps the last sequence at the boundary")
+	_expect(failures, not saw_later, "prefix excludes a later same-tick event")
 	_expect(failures, bool(source.lanes.has("events")), "events lane remains current")
 
 	source.clear("test")
@@ -151,9 +167,80 @@ func _event_lanes(failures: Array) -> void:
 		_event(39, 1, "AGENT_WAITED", "loc-b"),
 		_event(39, 2, "PROJECT_COMPLETED", "loc-a"),
 	], {"after_tick": 41, "after_sequence": 0})))
+	source.deliver("events", 200, JSON.stringify(_page([], {"after_tick": 37, "after_sequence": 0})))
 	var region_rows: Array = source.lanes.get("events", {}).get("rows", [])
 	_expect(failures, region_rows.size() == 1, "region lens keeps exact endpoint membership")
 	_expect(failures, str(region_rows[0].get("type", "")) == "PROJECT_COMPLETED", "region keeps curated major events")
+	source.free()
+
+
+func _agent_body_filter(failures: Array) -> void:
+	var source := _source()
+	var calls: Array = []
+	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+		calls.append({"lane": lane, "path": path, "query": query})
+	)
+	var agent_intent := _intent("agent", {
+		"scope_kind": "agent",
+		"scope_id": "body-a",
+		"anchors": {
+			"entity_id": "body-a",
+			"agent_id": "registration-a",
+			"location_id": "loc-a",
+			"region_id": "region-north",
+		},
+	})
+	source.request_scope(agent_intent, true)
+	_expect(failures, calls.size() == 1, "agent scope starts one lane")
+	_expect(
+		failures,
+		str(calls[0]["query"].get("agent_id", "")) == "body-a",
+		"agent receipts filter by the displayed body entity_id",
+	)
+	source.clear("test")
+	calls.clear()
+	var null_registration := _intent("agent", {
+		"scope_kind": "agent",
+		"scope_id": "body-null",
+		"anchors": {
+			"entity_id": "body-null",
+			"agent_id": "",
+			"location_id": "loc-a",
+			"region_id": "region-north",
+		},
+	})
+	source.request_scope(null_registration, true)
+	_expect(failures, calls.size() == 1, "agent scope without registration still reads by body")
+	_expect(
+		failures,
+		str(calls[0]["query"].get("agent_id", "")) == "body-null",
+		"null registration does not widen the agent feed",
+	)
+	source.free()
+
+
+func _event_tail_first(failures: Array) -> void:
+	var source := _source()
+	var calls: Array = []
+	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+		calls.append({"lane": lane, "path": path, "query": query})
+	)
+	source.request_scope(_intent("agent", {
+		"scope_kind": "agent",
+		"scope_id": "body-a",
+		"anchors": {"entity_id": "body-a", "agent_id": "a", "location_id": "loc-a", "region_id": "region-north"},
+	}), true)
+	_expect(failures, calls.size() == 1, "tail scan starts one request")
+	_expect(failures, int(calls[0]["query"].get("after_tick", -1)) == 36, "tail starts four ticks before the boundary")
+	_expect(failures, int(calls[0]["query"].get("after_sequence", -1)) == Models.MAX_SEQUENCE, "tail uses the exclusive fence")
+	source.deliver("events", 200, JSON.stringify(_page([_event(40, 2)], {"after_tick": 41, "after_sequence": 0})))
+	_expect(failures, calls.size() == 2, "earlier span follows the completed tail")
+	_expect(failures, int(calls[1]["query"].get("after_tick", -1)) == 8, "earlier span starts at the window lower bound")
+	_expect(failures, int(calls[1]["query"].get("after_sequence", -1)) == Models.MAX_SEQUENCE, "earlier span uses the exclusive fence")
+	source.deliver("events", 200, JSON.stringify(_page([_event(10, 0)], {"after_tick": 37, "after_sequence": 0})))
+	var state: Dictionary = source.lanes.get("events", {})
+	_expect(failures, str(state.get("status", "")) == "available", "both intervals can complete")
+	_expect(failures, int(state.get("row_count", 0)) == 2, "tail and earlier receipts are merged")
 	source.free()
 
 
@@ -297,6 +384,153 @@ func _v4_and_claims_parsing(failures: Array) -> void:
 	_expect(failures, bool(claims.get("ok", false)), "claims page parses")
 	_expect(failures, Models.claim_rows_for_location(claims["items"], "loc-a").size() == 1, "claim token matching")
 	_expect(failures, Models.claim_rows_for_location(claims["items"], "loc-b").is_empty(), "unmatched claim stays unplaced")
+
+
+func _v4_continuation(failures: Array) -> void:
+	var source := _source()
+	source.set_research(true)
+	source.set_capabilities(true)
+	var calls: Array = []
+	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+		calls.append({"lane": lane, "path": path, "query": query})
+	)
+	source._intent = source._normalize_intent(_intent("world"))
+	source._queue = ["trade"]
+	source._start_next()
+	_expect(failures, calls.size() == 1, "trade lane starts once")
+	var first := _v4_payload("trade")
+	first["rows"] = [first["rows"][0]]
+	first["revision"] = "r1"
+	first["next_after_key"] = "k2"
+	first["requested_cursor"] = {"tick": 40}
+	first["resolved_cursor"] = {"tick": 40}
+	source.deliver("trade", 200, JSON.stringify(first))
+	_expect(
+		failures,
+		calls.size() == 2,
+		"continuation requests the next page (%s)" % str(source.lanes.get("trade", {})),
+	)
+	_expect(failures, str(calls[1]["query"].get("revision", "")) == "r1", "continuation pins the revision")
+	_expect(failures, str(calls[1]["query"].get("after_key", "")) == "k2", "continuation sends the after key")
+	var second := _v4_payload("trade")
+	second["rows"] = [second["rows"][1]]
+	second["revision"] = "r1"
+	second["next_after_key"] = null
+	second["requested_cursor"] = {"tick": 40}
+	second["resolved_cursor"] = {"tick": 40}
+	source.deliver("trade", 200, JSON.stringify(second))
+	var lane_state: Dictionary = source.lanes.get("trade", {})
+	_expect(failures, int(lane_state.get("row_count", 0)) >= 1, "continuation rows are published")
+	_expect(failures, calls.size() == 2, "continuation stops at the lane page cap")
+	source.free()
+
+
+func _claims_recheck(failures: Array) -> void:
+	var source := _source()
+	source.set_research(true)
+	source.set_claims(true)
+	var calls: Array = []
+	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+		calls.append({"lane": lane, "path": path, "query": query})
+	)
+	source._intent = source._normalize_intent(_intent("world"))
+	source._queue = ["claims"]
+	source._start_next()
+	_expect(failures, calls.size() == 1 and str(calls[0]["path"]).ends_with("/borders"), "claims starts with the summary")
+	var summary := {
+		"run_id": RUN,
+		"publication_id": "pub-1",
+		"digest": "digest-1",
+		"coverage": "available",
+		"claim_count": 1,
+	}
+	source.deliver("claims", 200, JSON.stringify(summary))
+	_expect(failures, calls.size() == 2 and str(calls[1]["path"]).ends_with("/borders/claims"), "claims pages follow the summary")
+	source.deliver("claims", 200, JSON.stringify({
+		"items": [{
+			"claim_token": "claim-1",
+			"owner_token": "owner-1",
+			"domain_token": "domain-1",
+			"status": "active",
+			"strength": 0.5,
+			"location_tokens": ["loc-a"],
+			"boundary_edge_tokens": [],
+		}],
+		"next_cursor": null,
+	}))
+	_expect(failures, calls.size() == 3 and str(calls[2]["path"]).ends_with("/borders"), "claims rechecks the publication")
+	source.deliver("claims", 200, JSON.stringify(summary))
+	var lane_state: Dictionary = source.lanes.get("claims", {})
+	_expect(failures, int(lane_state.get("row_count", 0)) == 1, "matching publication publishes claims")
+	source.clear("test")
+	calls.clear()
+	source._intent = source._normalize_intent(_intent("world"))
+	source._queue = ["claims"]
+	source._start_next()
+	source.deliver("claims", 200, JSON.stringify(summary))
+	source.deliver("claims", 200, JSON.stringify({"items": [], "next_cursor": null}))
+	var changed := summary.duplicate(true)
+	changed["digest"] = "digest-2"
+	source.deliver("claims", 200, JSON.stringify(changed))
+	var rejected: Dictionary = source.lanes.get("claims", {})
+	_expect(failures, str(rejected.get("reason_code", "")) == "claims_publication_changed", "changed publication discards claims")
+	source.free()
+
+
+func _latest_wins(failures: Array) -> void:
+	var source := _source()
+	var calls: Array = []
+	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+		calls.append({"lane": lane, "path": path, "query": query})
+	)
+	var first := _intent("location", {
+		"scope_kind": "location",
+		"scope_id": "loc-a",
+		"anchors": {"location_id": "loc-a", "entity_id": "", "agent_id": "", "region_id": "region-north"},
+	})
+	source.request_scope(first, true)
+	var first_serial := int(source._request_meta.get("serial", -1))
+	var second := _intent("location", {
+		"scope_kind": "location",
+		"scope_id": "loc-b",
+		"anchors": {"location_id": "loc-b", "entity_id": "", "agent_id": "", "region_id": "region-south"},
+	})
+	source.request_scope(second, true)
+	_expect(failures, int(source._request_meta.get("serial", -1)) > first_serial, "replacement advances the request serial")
+	_expect(failures, source._inflight == "events", "one request remains in flight")
+	source.deliver("events", 200, JSON.stringify(_page([_event(40, 0, "AGENT_WAITED", "loc-a")], {"after_tick": 41, "after_sequence": 0})), first_serial)
+	_expect(failures, source.lanes.is_empty(), "late reply for the superseded scope is ignored")
+	_expect(failures, source._inflight == "events", "late reply does not release the newest slot")
+	source.deliver("events", 200, JSON.stringify(_page([_event(40, 1, "AGENT_WAITED", "loc-b")], {"after_tick": 41, "after_sequence": 0})))
+	var rows: Array = source.lanes.get("events", {}).get("rows", [])
+	_expect(failures, rows.size() == 1 and str(rows[0].get("origin_location_id", "")) == "loc-b", "newest scope owns the final rows")
+	source.free()
+
+
+func _capture_off_lanes(failures: Array) -> void:
+	var source := _source()
+	source.set_research(true)
+	source.set_claims(true)
+	source.set_credentials(true, false)
+	var calls: Array = []
+	source.set_transport(func(lane: String, _path: String, _query: Dictionary) -> void:
+		calls.append(lane)
+	)
+	source.request_scope(_intent("world"), true)
+	source.deliver("events", 200, JSON.stringify(_page([], {"after_tick": 41, "after_sequence": 0})))
+	source.deliver("events", 200, JSON.stringify(_page([], {"after_tick": 37, "after_sequence": 0})))
+	var only_events := true
+	for lane in calls:
+		if str(lane) != "events":
+			only_events = false
+	_expect(failures, calls.size() == 2 and only_events, "capture-off requests objective events only")
+	source._queue = ["trade"]
+	source._inflight = ""
+	source._start_next()
+	var gated: Dictionary = source.lanes.get("trade", {})
+	_expect(failures, str(gated.get("status", "")) == "unavailable", "capture-off reports analytical lanes unavailable")
+	_expect(failures, str(gated.get("reason_code", "")) == "restricted", "capture-off reason is truthful")
+	source.free()
 
 
 func _world() -> Dictionary:

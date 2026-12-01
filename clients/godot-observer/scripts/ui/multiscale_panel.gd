@@ -37,6 +37,9 @@ var _chooser: OptionButton
 var _reframe: Button
 var _research: CheckBox
 var _claims: CheckBox
+var _details: Button
+var _drill: Button
+var _lane_scroll: ScrollContainer
 var _lanes: VBoxContainer
 var _plan: Dictionary = {}
 
@@ -95,6 +98,12 @@ func _ensure_layout() -> void:
 		reframe_requested.emit()
 	)
 	chooser_row.add_child(_reframe)
+	_drill = Button.new()
+	_drill.name = "Drill"
+	_drill.text = "Drill"
+	_drill.tooltip_text = "Open the first coarse target in this lens"
+	_drill.pressed.connect(_on_drill_pressed)
+	chooser_row.add_child(_drill)
 	var evidence_row := HBoxContainer.new()
 	evidence_row.name = "EvidenceRow"
 	column.add_child(evidence_row)
@@ -110,9 +119,25 @@ func _ensure_layout() -> void:
 	_claims.tooltip_text = "Read published society claims with the debug credential"
 	_claims.toggled.connect(_on_claims_toggled)
 	evidence_row.add_child(_claims)
+	_details = Button.new()
+	_details.name = "Details"
+	_details.text = "Details"
+	_details.toggle_mode = true
+	_details.tooltip_text = "Show or hide lens evidence rows"
+	_details.toggled.connect(_on_details_toggled)
+	evidence_row.add_child(_details)
 	_lanes = VBoxContainer.new()
 	_lanes.name = "LaneList"
-	column.add_child(_lanes)
+	_lanes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lanes.visible = false
+	_lane_scroll = ScrollContainer.new()
+	_lane_scroll.name = "LaneScroll"
+	_lane_scroll.custom_minimum_size = Vector2(0, 96)
+	_lane_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_lane_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_lane_scroll.visible = false
+	_lane_scroll.add_child(_lanes)
+	column.add_child(_lane_scroll)
 
 
 func _bind_existing() -> void:
@@ -139,12 +164,66 @@ func _bind_existing() -> void:
 	_claims = get_node_or_null("Column/EvidenceRow/PublishedClaims") as CheckBox
 	if _claims != null and not _claims.toggled.is_connected(_on_claims_toggled):
 		_claims.toggled.connect(_on_claims_toggled)
-	_lanes = get_node_or_null("Column/LaneList") as VBoxContainer
+	_details = get_node_or_null("Column/EvidenceRow/Details") as Button
+	if _details != null and not _details.toggled.is_connected(_on_details_toggled):
+		_details.toggled.connect(_on_details_toggled)
+	_drill = get_node_or_null("Column/ChooserRow/Drill") as Button
+	if _drill != null and not _drill.pressed.is_connected(_on_drill_pressed):
+		_drill.pressed.connect(_on_drill_pressed)
+	_lane_scroll = get_node_or_null("Column/LaneScroll") as ScrollContainer
+	if _lane_scroll != null:
+		_lane_scroll.visible = false
+	_lanes = get_node_or_null("Column/LaneScroll/LaneList") as VBoxContainer
+	if _lanes == null:
+		_lanes = get_node_or_null("Column/LaneList") as VBoxContainer
+	if _lanes != null:
+		_lanes.visible = false
+	if _details != null:
+		_details.button_pressed = false
 
 
 func _on_reframe_pressed() -> void:
 	ObserverLog.debug("ui", "multiscale_intent action=reframe")
 	reframe_requested.emit()
+
+
+func _on_drill_pressed() -> void:
+	ObserverLog.debug("acceptance", "coarse_drill code=pressed")
+	for glyph in _plan.get("glyphs", []):
+		var kind := str(glyph.get("kind", ""))
+		var row_id := str(glyph.get("id", ""))
+		if kind in ["agent", "location", "settlement", "region"] and row_id != "":
+			ObserverLog.debug(
+				"acceptance", "coarse_drill kind=%s id=%s" % [kind, row_id]
+			)
+			scope_requested.emit(kind, row_id)
+			return
+	ObserverLog.debug("acceptance", "coarse_drill code=missing")
+
+
+func _on_details_toggled(enabled: bool) -> void:
+	if _lane_scroll != null:
+		_lane_scroll.visible = enabled
+	if _lanes != null:
+		_lanes.visible = enabled
+	for label in [_scope_label, _availability, _breadcrumbs]:
+		if label != null:
+			label.visible = not enabled
+	var target_height := 420.0 if enabled else 232.0
+	custom_minimum_size = Vector2(custom_minimum_size.x, target_height)
+	size = Vector2(size.x, target_height)
+	_refresh_availability()
+	call_deferred("_log_acceptance_controls")
+	call_deferred("_log_acceptance_rows")
+	ObserverLog.debug("ui", "multiscale_intent action=details enabled=%s" % enabled)
+
+
+func set_details_visible(enabled: bool) -> void:
+	if _details == null:
+		return
+	if _details.button_pressed != enabled:
+		_details.button_pressed = enabled
+	_on_details_toggled(enabled)
 
 
 func _on_research_toggled(enabled: bool) -> void:
@@ -216,6 +295,10 @@ func _render_plan() -> void:
 			var row_id := str(row.get("id", ""))
 			var tick := int(row.get("tick", -1))
 			var sequence := int(row.get("sequence", -1))
+			button.set_meta("row_kind", kind)
+			button.set_meta("row_id", row_id)
+			button.set_meta("row_tick", tick)
+			button.set_meta("row_sequence", sequence)
 			button.pressed.connect(func() -> void:
 				row_activated.emit(kind, row_id, tick, sequence)
 			)
@@ -231,6 +314,7 @@ func _render_plan() -> void:
 			suffix.append("unplaced %d" % int(section.get("unplaced", 0)))
 		footer.text = " · ".join(suffix)
 		_lanes.add_child(footer)
+	call_deferred("_log_acceptance_rows")
 
 
 func _on_lens_pressed(lens: String) -> void:
@@ -390,6 +474,16 @@ func _availability_line(resolved: Dictionary) -> String:
 func _log_acceptance_controls() -> void:
 	if not is_inside_tree():
 		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ObserverLog.debug(
+		"acceptance",
+		"multiscale_panel rect=%s lanes=%s scroll=%s" % [
+			(self as Control).get_global_rect(),
+			"visible" if (_lanes != null and _lanes.visible) else "hidden",
+			"visible" if (_lane_scroll != null and _lane_scroll.visible) else "hidden",
+		],
+	)
 	for lens in _buttons.keys():
 		var button: Button = _buttons[lens]
 		var rect := button.get_global_rect()
@@ -421,5 +515,49 @@ func _log_acceptance_controls() -> void:
 			"acceptance",
 			"control id=multiscale_claims x=%s y=%s w=%s h=%s" % [
 				claims_rect.position.x, claims_rect.position.y, claims_rect.size.x, claims_rect.size.y,
+			],
+		)
+	if _details != null:
+		var details_rect := _details.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=multiscale_details x=%s y=%s w=%s h=%s" % [
+				details_rect.position.x, details_rect.position.y, details_rect.size.x, details_rect.size.y,
+			],
+		)
+	if _drill != null:
+		var drill_rect := _drill.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=multiscale_drill x=%s y=%s w=%s h=%s" % [
+				drill_rect.position.x, drill_rect.position.y, drill_rect.size.x, drill_rect.size.y,
+			],
+		)
+
+
+func _log_acceptance_rows() -> void:
+	if not is_inside_tree() or _lanes == null:
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for child in _lanes.get_children():
+		if not (child is Button) or not child.has_meta("row_kind"):
+			continue
+		var button := child as Button
+		var rect := button.get_global_rect()
+		var kind := str(button.get_meta("row_kind", ""))
+		var row_id := str(button.get_meta("row_id", "")).replace(" ", "_").replace("/", "_")
+		ObserverLog.debug(
+			"acceptance",
+			"control id=multiscale_row_%s_%s x=%s y=%s w=%s h=%s kind=%s tick=%s sequence=%s" % [
+				kind,
+				row_id,
+				rect.position.x,
+				rect.position.y,
+				rect.size.x,
+				rect.size.y,
+				kind,
+				int(button.get_meta("row_tick", -1)),
+				int(button.get_meta("row_sequence", -1)),
 			],
 		)

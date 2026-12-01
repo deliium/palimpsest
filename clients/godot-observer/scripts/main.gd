@@ -29,6 +29,7 @@ var _multiscale_v4_supported := false
 var _multiscale_request_key := ""
 var _multiscale_transition := 0
 var _multiscale_logged := -1
+var _multiscale_started_msec := 0
 
 
 func _ready() -> void:
@@ -138,6 +139,7 @@ func _ready() -> void:
 		)
 	_session.generational_updated.connect(_on_generational_updated)
 	_session.lineage_source_updated.connect(_on_lineage_updated)
+	_session.focus_changed.connect(_on_session_focus_changed)
 	_session.research_focus_changed.connect(func() -> void:
 		_ui.set_research_focus(_session.research_focus.state())
 	)
@@ -447,6 +449,32 @@ func _on_run_loaded(record: Dictionary) -> void:
 
 func _on_event_seek(tick: int, sequence: int) -> void:
 	_session.seek_event(tick, sequence, null)
+
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	if _text_field_focused():
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	if key.keycode == KEY_G:
+		_world.select_coarse_glyph()
+		get_viewport().set_input_as_handled()
+		return
+	if not key.alt_pressed:
+		return
+	var shortcuts := {
+		KEY_1: "agent",
+		KEY_2: "location",
+		KEY_3: "settlement",
+		KEY_4: "region",
+		KEY_5: "world",
+	}
+	if key.keycode in shortcuts:
+		_on_multiscale_lens(str(shortcuts[key.keycode]))
+		get_viewport().set_input_as_handled()
 
 
 func _on_control(action: String) -> void:
@@ -1174,6 +1202,7 @@ func _on_multiscale_lens(lens: String) -> void:
 		ObserverLog.debug("main", "multiscale_lens lens=%s code=rejected" % lens)
 		return
 	_multiscale_transition += 1
+	_multiscale_started_msec = Time.get_ticks_msec()
 	var moved := _refresh_multiscale(true)
 	ObserverLog.debug(
 		"main",
@@ -1200,6 +1229,7 @@ func _on_multiscale_scope(kind: String, scope_id: String) -> void:
 		"world":
 			_navigation.select_world()
 	_multiscale_transition += 1
+	_multiscale_started_msec = Time.get_ticks_msec()
 	var moved := _refresh_multiscale(true)
 	ObserverLog.debug(
 		"main",
@@ -1255,13 +1285,36 @@ func _on_multiscale_live_event(_event: Variant) -> void:
 	ObserverLog.debug("main", "multiscale_cursor_pending code=awaiting_full_frame")
 
 
+func _on_session_focus_changed() -> void:
+	var world: Variant = _world.displayed_world()
+	if world == null:
+		return
+	if _session.focus_agent_id != "":
+		_navigation.select_entity(_session.focus_agent_id, world)
+	elif _session.focus_location_id != "":
+		_navigation.select_location(_session.focus_location_id, world)
+	_refresh_multiscale(false)
+
+
 func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: Variant, generation: int) -> void:
+	var prior := _navigation_scope.duplicate(true)
 	_navigation_scope = {
 		"run_id": run_id,
 		"tick": tick,
 		"through_sequence": through_sequence,
 		"generation": generation,
 	}
+	var changed := (
+		prior.is_empty()
+		or str(prior.get("run_id", "")) != run_id
+		or int(prior.get("tick", -1)) != tick
+		or str(prior.get("through_sequence", "")) != str(through_sequence)
+	)
+	if changed:
+		_multiscale_lanes.clear()
+		_multiscale_request_key = ""
+		if through_sequence != null:
+			ObserverLog.debug("acceptance", "multiscale_evidence_cleared scope=prefix")
 	if _navigation_offline or _navigation_waiting:
 		return
 	if _world.displayed_world() == null:
@@ -1354,6 +1407,11 @@ func _on_multiscale_lane(lane: String, state: Dictionary) -> void:
 		"main",
 		"multiscale_lane lane=%s status=%s rows=%s" % [lane, str(state.get("status", "")), int(state.get("row_count", 0))],
 	)
+	if str(state.get("status", "")) == "unavailable":
+		ObserverLog.debug(
+			"acceptance",
+			"lane_unavailable lane=%s reason=%s" % [lane, str(state.get("reason_code", ""))],
+		)
 
 
 func _on_multiscale_research(enabled: bool) -> void:
@@ -1403,9 +1461,12 @@ func _log_multiscale_rendered() -> void:
 			coverage_codes.append(coverage.get_slice(" ", 0))
 	glyphs = _multiscale_plan.get("glyphs", []).size()
 	links = _multiscale_plan.get("links", []).size()
+	var elapsed_ms := 0
+	if _multiscale_started_msec > 0:
+		elapsed_ms = Time.get_ticks_msec() - _multiscale_started_msec
 	ObserverLog.debug(
 		"acceptance",
-		"lens_rendered transition=%s lens=%s sections=%s glyphs=%s links=%s labels=%s coverage=%s" % [
+		"lens_rendered transition=%s lens=%s sections=%s glyphs=%s links=%s labels=%s coverage=%s elapsed_ms=%s" % [
 			_multiscale_transition,
 			_navigation.lens,
 			sections,
@@ -1413,6 +1474,7 @@ func _log_multiscale_rendered() -> void:
 			links,
 			mini(labels, 48),
 			",".join(coverage_codes) if not coverage_codes.is_empty() else "-",
+			elapsed_ms,
 		],
 	)
 

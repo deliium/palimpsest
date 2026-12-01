@@ -201,16 +201,32 @@ func _lens_visibility(failures: Array) -> void:
 	_root().add_child(view)
 	view.show_world(frame.world)
 	var before: String = view.semantic_digest()
+	var fine_input := {
+		"agents": view.get_node("AgentLayer").is_processing_unhandled_input(),
+		"locations": view.get_node("LocationLayer").is_processing_unhandled_input(),
+	}
 	view.set_navigation_lens("region")
 	_expect(failures, not view.get_node("AgentLayer").visible, "region hides individual bodies")
 	_expect(failures, not view.get_node("ObjectLayer").visible, "region hides individual objects")
 	_expect(failures, view.get_node("LocationLayer").visible, "region keeps the base layout")
+	_expect(failures, not view.get_node("AgentLayer").is_processing_unhandled_input(), "region disables fine agent input")
+	_expect(failures, not view.get_node("LocationLayer").is_processing_unhandled_input(), "region disables fine location input")
 	view.set_navigation_lens("settlement")
 	_expect(failures, not view.get_node("AgentLayer").visible, "settlement replaces crowd glyphs")
 	_expect(failures, view.get_node("ObjectLayer").visible, "settlement keeps structures")
 	view.set_navigation_lens("location")
 	_expect(failures, view.get_node("AgentLayer").visible, "location restores fine glyphs")
 	_expect(failures, view.get_node("ObjectLayer").visible, "location restores objects")
+	_expect(
+		failures,
+		view.get_node("AgentLayer").is_processing_unhandled_input() == bool(fine_input["agents"]),
+		"location restores the prior agent input state",
+	)
+	_expect(
+		failures,
+		view.get_node("LocationLayer").is_processing_unhandled_input() == bool(fine_input["locations"]),
+		"location restores the prior location input state",
+	)
 	view.apply_multiscale_plan(Plan.build(_resolved("location", "loc-a", {"location_id": "loc-a"}), frame.world, _lanes(), {}, false))
 	_expect(failures, view.multiscale_plan().size() > 0, "coarse plan reaches the layer")
 	_expect(failures, view.semantic_digest() == before, "render plan never changes the accepted semantic digest")
@@ -228,18 +244,10 @@ func _layer_hit_test(failures: Array) -> void:
 		],
 		"links": [{"id": "l", "origin": "loc-a", "destination": "loc-b", "evidence_class": "OBJECTIVE"}],
 	})
-	var hit: Dictionary = layer._hit(Vector2(12, 10))
+	var hit: Dictionary = layer.hit_at(Vector2(12, 10))
 	_expect(failures, str(hit.get("id", "")) == "a", "hit tie-breaks by stable id")
-	_expect(failures, layer._hit(Vector2(60, 60)).is_empty(), "hit radius is bounded")
-	var selected: Array = []
-	layer.glyph_selected.connect(func(kind: String, row_id: String) -> void: selected.append([kind, row_id]))
-	layer._press_position = Vector2(10, 10)
-	var release := InputEventMouseButton.new()
-	release.button_index = MOUSE_BUTTON_LEFT
-	release.pressed = false
-	release.position = Vector2(60, 60)
-	layer._unhandled_input(release)
-	_expect(failures, selected.is_empty(), "drag never triggers drill-down")
+	_expect(failures, layer.hit_at(Vector2(60, 60)).is_empty(), "hit radius is bounded")
+	_expect(failures, not layer.is_processing_unhandled_input(), "draw layer exposes hits but owns no input handler")
 	layer.free()
 
 
@@ -255,4 +263,12 @@ func _panel_plan(failures: Array) -> void:
 	panel.apply_plan(plan)
 	_expect(failures, panel.lane_titles() == ["Population", "Structures", "Recent activity"], "panel section order")
 	_expect(failures, panel.lane_row_texts().size() > 0, "panel renders bounded rows")
+	var scroll = panel.get_node_or_null("Column/LaneScroll")
+	_expect(failures, scroll != null, "panel keeps rows in a scroll container")
+	if scroll != null:
+		_expect(
+			failures,
+			(scroll as Control).get_combined_minimum_size().y <= 240.0,
+			"scroll container bounds the panel height",
+		)
 	panel.free()

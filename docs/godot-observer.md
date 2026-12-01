@@ -457,8 +457,9 @@ frame is still required at every lens; the lenses add no server aggregate and
 no cached full frame.
 
 - **Agent** shows one present body and its individual actor/target event
-  receipts. Dead or absent preferred IDs remain available for historical
-  back-navigation but no absent body is drawn.
+  receipts. Receipts are filtered by the displayed body `entity_id`, not by a
+  separate registration ID. Dead or absent preferred IDs remain available for
+  historical back-navigation but no absent body is drawn.
 - **Location** prioritizes the local living roster, structures and recent
   visible activity.
 - **Settlement** prioritizes population, activity, structures and institutions.
@@ -473,9 +474,17 @@ no cached full frame.
 
 Use the scale buttons (Tab/Enter reachable), the scope chooser, the
 breadcrumb, a location or agent click at fine scales, or a coarse glyph to
-drill. `Reframe` re-applies the current scope target. Wheel zoom and the
-existing zoom buttons remain optical only and never choose a lens. The camera
-transition is interruptible; a manual pan/zoom or a new target cancels it.
+drill. `Alt+1`–`Alt+5` select Agent through World without depending on pointer
+focus. `Details` expands the bounded, scrollable evidence rows; the panel
+starts collapsed above the credentials panel and clips its content. While
+expanded it temporarily overlays the lower-left credentials panel, so collapse
+it before editing credentials. `Reframe` re-applies the current scope target. Wheel zoom and
+the existing zoom buttons remain optical only and never choose a lens. The
+camera transition is interruptible; a manual pan/zoom or a new target cancels
+it. Under Region/World, the camera owns the canvas gesture: a press/release
+below 8 viewport pixels dispatches the nearest coarse glyph, while a longer
+movement pans and suppresses the click. Hidden fine and legacy-overlay handlers
+are disabled for the coarse lenses and restore their prior state on drill-in.
 Existing follow applies in Agent/Location and is suspended, not disabled, at
 coarser lenses.
 
@@ -488,32 +497,38 @@ selections while retaining the chosen lens.
 
 Objective events use the existing authenticated observer event GET with
 `include_scan_cursor=true` and a 50-row page. Agent filters by the displayed
-frame's `agent_id`; Location and Settlement filter by `location_id`;
-Region/World read one unfiltered feed. A full boundary `B` shows the recent
-window ending at `B`; a prefix `(T, S)` further clips the boundary sequence to
-`S`. Region filtering uses exact origin/destination or journey endpoints;
-missing endpoints remain World-only/unplaced. Unknown wire event types may
-still be listed; hidden objective types are never fabricated.
+frame's body `entity_id`; Location and Settlement filter by `location_id`;
+Region/World read one unfiltered feed with a recent-tail-first read and an
+earlier disjoint span, both bounded by the same four-page budget. A full
+boundary `B` shows the recent window ending at `B`; a prefix `(T, S)` further
+clips the boundary sequence to `S`. Region filtering uses exact
+origin/destination or journey endpoints; missing endpoints remain
+World-only/unplaced. Unknown wire event types may still be listed; hidden
+objective types are never fabricated.
 
 **Research evidence** is default off and requires the debug credential. It
 reads settlement and institution overlays at an exact full boundary, and the
 closed `ANALYTICAL` trade / organizations / macro-society pairs only when
-`/version` advertises `observer-v4-representations-v1`. Trade selects the
-highest loaded single `window_index` and labels it as such. Organizations use
+`/version` advertises `observer-v4-representations-v1`. V4 lanes continue at
+most two pages with the same `revision` and the returned `after_key`; a
+changed revision discards the staged rows. Trade selects the highest loaded
+single `window_index` and labels it as such. Organizations use
 **observed continuity** ranking: `recognized`, `fragmented`, `disputed`,
 `partial`, `temporary`, `dissolved`, other statuses, then longest
 `last_tick - first_tick`, then organization ID. Organization and
 macro-society rows are run-wide and unplaced; institutions keep exact typed
 place witnesses separate from unplaced rows. No headquarters or polygon is
-invented.
+invented. V4 and claims responses are capped at 256 KiB per page; objective
+event responses keep the 1 MiB cap.
 
 **Published claims (not replay as-of)** is a separate default-off Region/World
 lookup over the debug-gated `/borders` and `/borders/claims` GETs. It verifies
 the publication and digest before and after the bounded claim pages and only
-matches location tokens to displayed known locations. Unmatched claims stay
-unplaced; overlapping claims remain separate rows. There is no fill or
-sovereignty inference. The lookup is unavailable on partial prefixes and must
-be restarted after a cursor or credential change.
+matches location tokens to displayed known locations. A changed publication or
+digest discards the staged rows. Unmatched claims stay unplaced; overlapping
+claims remain separate rows. There is no fill or sovereignty inference. The
+lookup is unavailable on partial prefixes and must be restarted after a cursor
+or credential change.
 
 Coverage is always visible per lane: `available`, `partial`, `empty`,
 `unavailable`, `restricted`, `disabled`, `not_captured`, or

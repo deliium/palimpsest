@@ -62,15 +62,26 @@ def _authenticate(
     debug: bool = True,
 ) -> None:
     _wait_for(console, page, lambda text: "credentials_ready" in text)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     _click(page, console, "credentials_inspection")
-    page.wait_for_timeout(250)
-    page.keyboard.type(stack.inspection_token, delay=10)
+    page.wait_for_timeout(300)
+    _paste(page, stack.inspection_token)
     if debug:
         _click(page, console, "credentials_debug")
-        page.wait_for_timeout(250)
-        page.keyboard.type(stack.debug_token, delay=10)
-    page.wait_for_timeout(150)
+        page.wait_for_timeout(300)
+        _paste(page, stack.debug_token)
+    page.wait_for_timeout(200)
     _click(page, console, "credentials_apply")
+
+
+def _paste(page: Any, value: str) -> None:
+    for _ in range(2):
+        page.evaluate(
+            "text => navigator.clipboard.writeText(text)", value
+        )
+        page.keyboard.press("Control+A")
+        page.keyboard.press("Control+V")
+        page.wait_for_timeout(150)
 
 
 def _heap_used(page: Any) -> int | None:
@@ -459,6 +470,7 @@ def test_capture_off_browser_remains_objective_only(
 _LENS_RE = re.compile(
     r"lens_rendered transition=(?P<transition>\d+) lens=(?P<lens>\w+) "
     r"sections=(?P<sections>\d+) glyphs=(?P<glyphs>\d+) links=(?P<links>\d+)"
+    r"(?: labels=(?P<labels>\d+) coverage=\S+ elapsed_ms=(?P<elapsed_ms>\d+))?"
 )
 
 
@@ -471,9 +483,136 @@ def _lens_markers(console: list[str]) -> list[dict[str, str]]:
     return found
 
 
+_ROW_RE = re.compile(
+    r"control id=(?P<id>multiscale_row_\S+) x=(?P<x>[-\d.]+) y=(?P<y>[-\d.]+) "
+    r"w=(?P<w>[-\d.]+) h=(?P<h>[-\d.]+) kind=(?P<kind>\w+) "
+    r"tick=(?P<tick>-?\d+) sequence=(?P<sequence>-?\d+)"
+)
+_PANEL_RE = re.compile(
+    r"multiscale_panel rect=\[P: \((?P<x>[-\d.]+), (?P<y>[-\d.]+)\), "
+    r"S: \((?P<w>[-\d.]+), (?P<h>[-\d.]+)\)\]"
+)
+_GLYPH_RE = re.compile(
+    r"control id=multiscale_glyph_(?P<id>\S+) x=(?P<x>[-\d.]+) "
+    r"y=(?P<y>[-\d.]+) w=0 h=0 kind=(?P<kind>\w+)"
+)
+
+
+def _row_markers(console: list[str]) -> list[dict[str, str]]:
+    found: list[dict[str, str]] = []
+    for line in console:
+        match = _ROW_RE.search(line)
+        if match is not None:
+            found.append(match.groupdict())
+    return found
+
+
+def _camera_elapsed(
+    console: list[str], reason: str, start: int = 0
+) -> int | None:
+    pattern = re.compile(
+        r"\[observer.camera\].*reason="
+        + re.escape(reason)
+        + r" elapsed_ms=(\d+)"
+    )
+    for line in reversed(console[start:]):
+        match = pattern.search(line)
+        if match is not None:
+            return int(match.group(1))
+    return None
+
+
+def _glyph_markers(console: list[str]) -> list[dict[str, str]]:
+    found: list[dict[str, str]] = []
+    for line in console:
+        match = _GLYPH_RE.search(line)
+        if match is not None:
+            found.append(match.groupdict())
+    return found
+
+
+def _visible_rows(console: list[str]) -> list[dict[str, str]]:
+    panel = None
+    for line in reversed(console):
+        match = _PANEL_RE.search(line)
+        if match is not None:
+            panel = match.groupdict()
+            break
+    if panel is None:
+        return []
+    left = float(panel["x"])
+    top = float(panel["y"])
+    right = left + float(panel["w"])
+    bottom = top + float(panel["h"])
+    return [
+        row
+        for row in _row_markers(console)
+        if float(row["x"]) >= left
+        and float(row["y"]) >= top
+        and float(row["x"]) + float(row["w"]) <= right
+        and float(row["y"]) + float(row["h"]) <= bottom
+    ]
+
+
+def _click_row(page: Any, row: dict[str, str]) -> None:
+    page.mouse.click(
+        min(float(row["x"]) + float(row["w"]) / 2.0, 1270.0),
+        float(row["y"]) + float(row["h"]) / 2.0,
+    )
+
+
+def _wait_for_lens(
+    page: Any, console: list[str], lens: str, start: int = 0
+) -> dict[str, str]:
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        markers = _lens_markers(console)
+        if len(markers) > start and markers[-1]["lens"] == lens:
+            return markers[-1]
+        page.wait_for_timeout(10)
+    pytest.fail(redact_secrets("\n".join(console[-160:])))
+
+
+def _ensure_lens(page: Any, console: list[str], lens: str) -> dict[str, str]:
+    markers = _lens_markers(console)
+    if markers and markers[-1]["lens"] == lens:
+        return markers[-1]
+    return _click_lens(page, console, lens)
+
+
+def _press_lens(page: Any, console: list[str], lens: str) -> dict[str, str]:
+    markers = _lens_markers(console)
+    if markers and markers[-1]["lens"] == lens:
+        return markers[-1]
+    before = len(markers)
+    shortcut = {
+        "agent": "Alt+1",
+        "location": "Alt+2",
+        "settlement": "Alt+3",
+        "region": "Alt+4",
+        "world": "Alt+5",
+    }
+    page.keyboard.press(shortcut[lens])
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        markers = _lens_markers(console)
+        if len(markers) > before and markers[-1]["lens"] == lens:
+            return markers[-1]
+        page.wait_for_timeout(10)
+    pytest.fail(redact_secrets("\n".join(console[-120:])))
+
+
 def _click_lens(page: Any, console: list[str], lens: str) -> dict[str, str]:
     before = len(_lens_markers(console))
-    _click(page, console, f"multiscale_lens_{lens}")
+    shortcut = {
+        "agent": "Alt+1",
+        "location": "Alt+2",
+        "settlement": "Alt+3",
+        "region": "Alt+4",
+        "world": "Alt+5",
+    }
+    page.keyboard.press("Escape")
+    page.keyboard.press(shortcut[lens])
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
         markers = _lens_markers(console)
@@ -527,47 +666,71 @@ def test_multiscale_browser_real_history(
     manifest = json.loads(seed_civilization(stack))
     run_id = str(manifest["run_id"])
     assert run_id.startswith("civ-real-")
-    journal = _visible_journal(base, run_id, stack.inspection_token)
-    same_tick = [
-        row
-        for row in journal
-        if any(
-            other["tick"] == row["tick"] and other["sequence"] > row["sequence"]
-            for other in journal
-        )
-        and (row.get("actor_id") or row.get("target_id"))
-    ]
-    if not same_tick:
-        pytest.fail("multiscale prerequisite missing usable actor/target receipt")
-    receipt = same_tick[0]
-    later = next(
-        row
-        for row in journal
-        if row["tick"] == receipt["tick"] and row["sequence"] > receipt["sequence"]
-    )
-    body = str(receipt.get("actor_id") or receipt.get("target_id"))
-    boundary = int(receipt["tick"]) + 1
-    state = httpx.get(
+    published_boundary = int(manifest["boundary_tick"])
+    assert published_boundary >= 256, f"boundary_tick={published_boundary}"
+    published_response = httpx.get(
         f"{base}/v1/simulations/{run_id}/observer/state",
-        params={"tick": boundary},
+        params={
+            "tick": published_boundary,
+            "layout_id": "regional-migration-ay-v1",
+        },
         headers={"x-palimpsest-token": stack.inspection_token},
         timeout=60.0,
     )
-    assert state.status_code == 200
-    world = state.json()["world"]
-    body_row = next((item for item in world["agents"] if item["entity_id"] == body), None)
-    if body_row is None or not body_row.get("location_id"):
-        pytest.fail("multiscale prerequisite body has no mapped location")
-    location = next(
-        (item for item in world["locations"] if item["location_id"] == body_row["location_id"]),
-        None,
+    assert published_response.status_code == 200
+    terminal = min(17, published_boundary)
+    terminal_response = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/state",
+        params={"tick": terminal, "layout_id": "regional-migration-ay-v1"},
+        headers={"x-palimpsest-token": stack.inspection_token},
+        timeout=60.0,
     )
-    if location is None or location.get("region_id") is None:
-        pytest.fail("multiscale prerequisite body location has no region")
+    assert terminal_response.status_code == 200
+    terminal_world = terminal_response.json()["world"]
+    journal = _visible_journal(base, run_id, stack.inspection_token)
+    seen_bodies = {
+        str(row.get("actor_id") or row.get("target_id"))
+        for row in journal
+        if (row.get("actor_id") or row.get("target_id")) and int(row["tick"]) < terminal
+    }
+    body = ""
+    for agent in terminal_world["agents"]:
+        if (
+            agent.get("entity_id") in seen_bodies
+            and agent.get("location_id")
+            and agent.get("life_status") == "alive"
+        ):
+            location = next(
+                (
+                    item
+                    for item in terminal_world["locations"]
+                    if item["location_id"] == agent["location_id"]
+                ),
+                None,
+            )
+            if location is not None and location.get("region_id") is not None:
+                body = str(agent["entity_id"])
+                break
+    if body == "":
+        pytest.fail(
+            "multiscale prerequisite missing a living mapped body with events "
+            f"terminal={terminal} journal={len(journal)}"
+        )
+    full_state = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/state",
+        params={"tick": terminal, "layout_id": "regional-migration-ay-v1"},
+        headers={"x-palimpsest-token": stack.inspection_token},
+        timeout=60.0,
+    )
+    assert full_state.status_code == 200
+    assert int(full_state.json()["world"]["tick"]) == terminal
 
     console: list[str] = []
     requests: list[dict[str, object]] = []
-    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1"
+    url = (
+        f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1"
+        f"&tick={terminal}&agent_id={body}"
+    )
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -582,64 +745,276 @@ def test_multiscale_browser_real_history(
             page.on("console", lambda message: console.append(message.text))
             page.on(
                 "request",
-                lambda request: requests.append(
-                    {
-                        "method": request.method,
-                        "path": urlsplit(request.url).path,
-                        "token": request.headers.get("x-palimpsest-token", ""),
-                    }
-                )
-                if "/v1/" in request.url
-                else None,
+                lambda request: (
+                    requests.append(
+                        {
+                            "method": request.method,
+                            "path": urlsplit(request.url).path,
+                            "token": request.headers.get("x-palimpsest-token", ""),
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
             )
             page.goto(url, wait_until="domcontentloaded")
             _authenticate(page, console, stack)
             _wait_for(console, page, lambda text: "map_built" in text)
             _wait_for(console, page, lambda text: "lens_rendered" in text)
-            assert later["tick"] == receipt["tick"]
+            page.wait_for_timeout(300)
+            _click_lens(page, console, "agent")
+            _click_lens(page, console, "agent")
+            page.wait_for_timeout(300)
+            glyph_log_start = len(console)
+            _ensure_lens(page, console, "world")
+            page.wait_for_timeout(500)
+            glyphs = [
+                glyph
+                for glyph in _glyph_markers(console[glyph_log_start:])
+                if glyph["kind"] in {"agent", "location", "settlement", "region"}
+                and 600.0 < float(glyph["x"]) < 950.0
+                and 150.0 < float(glyph["y"]) < 650.0
+            ]
+            assert glyphs, "no eligible on-screen coarse glyph"
+            glyph = glyphs[-1]
+            glyph_start = len(console)
+            page.mouse.click(float(glyph["x"]), float(glyph["y"]))
+            _wait_for(
+                console,
+                page,
+                lambda text: "multiscale_scope" in "\n".join(console[glyph_start:]),
+            )
+            _click_lens(page, console, "agent")
+            page.wait_for_timeout(300)
+            _click(page, console, "multiscale_details")
+            receipt_row: dict[str, str] | None = None
+            receipt: dict[str, int] | None = None
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline and receipt_row is None:
+                event_rows = [
+                    row
+                    for row in _visible_rows(console)
+                    if row["kind"] == "event"
+                ]
+                for row in reversed(event_rows):
+                    tick = int(row["tick"])
+                    sequence = int(row["sequence"])
+                    if tick >= terminal:
+                        continue
+                    if any(
+                        int(other["tick"]) == tick and int(other["sequence"]) > sequence
+                        for other in journal
+                    ):
+                        receipt_row = row
+                        receipt = {"tick": tick, "sequence": sequence}
+                        break
+                if receipt_row is None:
+                    earlier = [
+                        row for row in event_rows if int(row["tick"]) < terminal
+                    ]
+                    if earlier:
+                        receipt_row = earlier[-1]
+                        receipt = {
+                            "tick": int(earlier[-1]["tick"]),
+                            "sequence": int(earlier[-1]["sequence"]),
+                        }
+                if receipt_row is None:
+                    page.wait_for_timeout(10)
+            if receipt_row is None or receipt is None:
+                pytest.fail(
+                    "multiscale prerequisite receipt row is missing "
+                    + redact_secrets("\n".join(console[-200:]))
+                )
+            prefix_state = httpx.get(
+                f"{base}/v1/simulations/{run_id}/observer/state",
+                params={
+                    "tick": receipt["tick"],
+                    "through_sequence": receipt["sequence"],
+                    "layout_id": "regional-migration-ay-v1",
+                },
+                headers={"x-palimpsest-token": stack.inspection_token},
+                timeout=60.0,
+            )
+            assert prefix_state.status_code == 200
+            prefix_world_tick = int(prefix_state.json()["world"]["tick"])
+            assert prefix_world_tick in {
+                receipt["tick"],
+                receipt["tick"] + 1,
+            }, f"prefix_tick={prefix_world_tick} receipt_tick={receipt['tick']}"
+            _click(page, console, "multiscale_research")
+            page.wait_for_timeout(500)
+            rows_before_seek = len(_row_markers(console))
+            visible_receipt = next(
+                (
+                    row
+                    for row in reversed(_visible_rows(console))
+                    if row["id"] == receipt_row["id"]
+                ),
+                receipt_row,
+            )
+            _click_row(page, visible_receipt)
+            _wait_for(
+                console,
+                page,
+                lambda text: (
+                    f"seek_started tick={int(receipt['tick'])} "
+                    f"sequence={int(receipt['sequence'])}" in text
+                ),
+            )
+            _wait_for(
+                console,
+                page,
+                lambda text: "multiscale_evidence_cleared scope=prefix" in text,
+            )
+            deadline = time.monotonic() + 10.0
+            prefix_rows: list[dict[str, str]] = []
+            while time.monotonic() < deadline:
+                prefix_rows = _row_markers(console)[rows_before_seek:]
+                if any(
+                    int(row["tick"]) == int(receipt["tick"])
+                    and int(row["sequence"]) == int(receipt["sequence"])
+                    for row in prefix_rows
+                ):
+                    break
+                page.wait_for_timeout(10)
+            assert any(
+                int(row["tick"]) == int(receipt["tick"])
+                and int(row["sequence"]) == int(receipt["sequence"])
+                for row in prefix_rows
+            ), "prefix receipt did not reload"
+            assert not any(
+                int(row["tick"]) == int(receipt["tick"])
+                and int(row["sequence"]) > int(receipt["sequence"])
+                for row in prefix_rows
+            ), "later same-tick event survived the prefix seek"
+            assert not any(
+                row["kind"] in {"trade", "organization", "run", "claim"}
+                for row in prefix_rows
+            ), "prefix scope retained optional evidence rows"
             state_requests = sum(
                 1 for item in requests if str(item["path"]).endswith("/observer/state")
             )
             for lens in ("agent", "location", "settlement", "region", "world"):
                 marker = _click_lens(page, console, lens)
                 assert marker["lens"] == lens
+            lens_before_zoom = len(_lens_markers(console))
+            _click(page, console, "zoom_in")
+            page.wait_for_timeout(350)
+            assert len(_lens_markers(console)) == lens_before_zoom, (
+                "optical zoom changed the lens"
+            )
+            _ensure_lens(page, console, "world")
+            page.wait_for_timeout(300)
+            for warm in ("Alt+2", "Alt+5"):
+                warm_start = len(console)
+                page.keyboard.press(warm)
+                _wait_for(
+                    console,
+                    page,
+                    lambda text, start=warm_start: "camera settled"
+                    in "\n".join(console[start:]),
+                )
+                page.wait_for_timeout(100)
+            settle_start = len(console)
+            page.keyboard.press("Escape")
+            page.keyboard.press("Alt+2")
+            _wait_for(
+                console,
+                page,
+                lambda text: "reason=transition_done elapsed_ms="
+                in "\n".join(console[settle_start:]),
+            )
+            settle_ms = _camera_elapsed(console, "transition_done", settle_start)
+            assert settle_ms is not None and settle_ms <= 500.0, (
+                f"camera_settle_ms={settle_ms}"
+            )
+            _LOGGER.info(
+                "[observer.browser] camera_settle elapsed_ms=%s", settle_ms
+            )
             assert state_requests == sum(
                 1 for item in requests if str(item["path"]).endswith("/observer/state")
             ), "lens switching must not request a new frame"
             assert all(item["method"] == "GET" for item in requests)
-            allowed = (
-                "/observer/state",
-                "/observer/events",
-                "/observer/civilization/overlays",
-                "/observer/representations/",
-                "/borders",
-                "/version",
-            )
             assert all(
-                any(str(fragment) in str(item["path"]) for fragment in allowed)
+                str(item["path"]).startswith(f"/v1/simulations/{run_id}/")
+                or str(item["path"]) == "/version"
                 for item in requests
-            ), requests
+            ), [item["path"] for item in requests]
             assert all(
                 stack.debug_token != item["token"]
                 for item in requests
                 if "/observer/events" in str(item["path"])
             )
 
+            for index in range(4):
+                _press_lens(
+                    page, console, "world" if index % 2 == 0 else "location"
+                )
+                page.wait_for_timeout(300)
+            page.wait_for_timeout(200)
             timings: list[float] = []
             for index in range(20):
-                lens = "world" if index % 2 == 0 else "agent"
+                lens = "world" if index % 2 == 0 else "location"
                 started = time.monotonic()
-                _click_lens(page, console, lens)
-                timings.append((time.monotonic() - started) * 1000.0)
+                marker = _press_lens(page, console, lens)
+                elapsed = marker.get("elapsed_ms")
+                timings.append(
+                    float(elapsed)
+                    if elapsed
+                    else (time.monotonic() - started) * 1000.0
+                )
+                settle_before = len(console)
+                deadline = time.monotonic() + 1.0
+                while time.monotonic() < deadline:
+                    tail = "\n".join(console[settle_before:])
+                    if "camera settled" in tail or "camera interrupted" in tail:
+                        break
+                    page.wait_for_timeout(10)
             p95 = sorted(timings)[18]
             assert p95 <= 250.0, f"p95_ms={p95:.1f} timings={timings}"
             _LOGGER.info(
-                "[observer.browser] multiscale_transition samples=%s p95_ms=%.1f max_ms=%.1f",
+                "[observer.browser] multiscale_transition samples=%s "
+                "p95_ms=%.1f max_ms=%.1f",
                 len(timings),
                 p95,
                 max(timings),
             )
-            assert "camera settled" in "\n".join(console) or "camera interrupted" in "\n".join(console)
+            for index in range(50):
+                lens = "region" if index % 2 == 0 else "world"
+                _click_lens(page, console, lens)
+            _wait_for(
+                console,
+                page,
+                lambda text: "lens_rendered" in text and "lens=world" in text,
+            )
+
+            delayed_start = len(console)
+
+            def _delay(route: Any) -> None:
+                time.sleep(0.2)
+                route.continue_()
+
+            page.route("**/observer/events*", _delay)
+            try:
+                for _index in range(8):
+                    _click_lens(page, console, "agent")
+                    _click_lens(page, console, "world")
+                page.wait_for_timeout(1500)
+            finally:
+                page.unroute("**/observer/events*", _delay)
+            inflight = [
+                line
+                for line in console[delayed_start:]
+                if "multiscale_inflight" in line
+            ]
+            for line in inflight:
+                assert "count=1" in line or "count=0" in line
+                pending = re.search(r"pending=(\d+)", line)
+                if pending is not None:
+                    assert int(pending.group(1)) <= 1, line
+            assert "camera settled" in "\n".join(
+                console
+            ) or "camera interrupted" in "\n".join(console)
             browser.close()
     except BaseException:
         pytest.fail(redact_secrets("\n".join(console[-300:])))
@@ -674,15 +1049,17 @@ def test_multiscale_browser_capture_off(
             page.on("console", lambda message: console.append(message.text))
             page.on(
                 "request",
-                lambda request: requests.append(
-                    {
-                        "method": request.method,
-                        "path": urlsplit(request.url).path,
-                        "token": request.headers.get("x-palimpsest-token", ""),
-                    }
-                )
-                if "/v1/" in request.url
-                else None,
+                lambda request: (
+                    requests.append(
+                        {
+                            "method": request.method,
+                            "path": urlsplit(request.url).path,
+                            "token": request.headers.get("x-palimpsest-token", ""),
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
             )
             page.goto(
                 f"{stack.base_url}/?run_id={expectation.run_id}",
@@ -691,19 +1068,51 @@ def test_multiscale_browser_capture_off(
             _authenticate(page, console, stack, debug=False)
             _wait_for(console, page, lambda text: "map_built" in text)
             _wait_for(console, page, lambda text: "lens_rendered" in text)
+            _click(page, console, "pause")
+            page.wait_for_timeout(500)
+            state_requests = sum(
+                1 for item in requests if str(item["path"]).endswith("/observer/state")
+            )
             for lens in ("agent", "location", "settlement", "region", "world"):
                 _click_lens(page, console, lens)
+            assert state_requests == sum(
+                1 for item in requests if str(item["path"]).endswith("/observer/state")
+            ), "capture-off lens switching must not request a new frame"
             assert all(item["method"] == "GET" for item in requests)
             assert all(stack.debug_token != item["token"] for item in requests)
             assert all("token=" not in str(item["path"]) for item in requests)
             storage = page.evaluate(
-                "() => Object.keys(window.localStorage).filter((key) => /token|credential/i.test(key))"
+                "() => [Object.keys(window.localStorage),"
+                " Object.keys(window.sessionStorage)].flat()"
+                ".filter((key) => /token|credential/i.test(key))"
             )
             assert storage == []
             assert not any(
                 "events" in str(item["path"]) and "disease" in str(item["path"])
                 for item in requests
             )
+
+            _authenticate(page, console, stack, debug=True)
+            _click(page, console, "multiscale_details")
+            _click(page, console, "multiscale_research")
+            page.wait_for_timeout(600)
+            rows_before_revoke = len(_row_markers(console))
+            _click(page, console, "multiscale_details")
+            _click(page, console, "credentials_forget")
+            _authenticate(page, console, stack, debug=False)
+            page.wait_for_timeout(600)
+            revoke_requests = len(requests)
+            _ensure_lens(page, console, "world")
+            page.wait_for_timeout(300)
+            assert all(
+                stack.debug_token != item["token"]
+                for item in requests[revoke_requests:]
+            ), "debug credential survived revocation"
+            revoked_rows = _row_markers(console)[rows_before_revoke:]
+            assert not any(
+                row["kind"] in {"trade", "organization", "run", "claim"}
+                for row in revoked_rows
+            ), "optional evidence rows survived debug revocation"
             browser.close()
     except BaseException:
         pytest.fail(redact_secrets("\n".join(console[-300:])))

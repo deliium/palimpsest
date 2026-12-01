@@ -52,10 +52,19 @@ var _event_rows: Array = []
 var _event_pages := 0
 var _event_scan: Variant = null
 var _event_window: Dictionary = {}
+var _event_intervals: Array = []
+var _event_interval_index := 0
+var _event_partial_reason := ""
 var _claims_summary: Dictionary = {}
 var _claims_rows: Array = []
 var _claims_pages := 0
 var _claims_cursor: Variant = null
+var _claims_recheck := false
+var _claims_expected: Dictionary = {}
+var _v4_revision: Dictionary = {}
+var _v4_after_key: Dictionary = {}
+var _v4_pages: Dictionary = {}
+var _v4_rows: Dictionary = {}
 
 
 func _ready() -> void:
@@ -137,10 +146,19 @@ func request_scope(intent: Dictionary, immediate: bool = false) -> void:
 		_event_pages = 0
 		_event_scan = null
 		_event_window = Models.event_window(int(next["tick"]), next["through_sequence"])
+		_event_intervals = Models.event_intervals(_event_window, str(next.get("lens", "")))
+		_event_interval_index = 0
+		_event_partial_reason = ""
 		_claims_rows = []
 		_claims_pages = 0
 		_claims_summary = {}
 		_claims_cursor = null
+		_claims_recheck = false
+		_claims_expected = {}
+		_v4_revision = {}
+		_v4_after_key = {}
+		_v4_pages = {}
+		_v4_rows = {}
 		for lane in lanes.keys():
 			lanes.erase(lane)
 	if immediate:
@@ -148,8 +166,7 @@ func request_scope(intent: Dictionary, immediate: bool = false) -> void:
 		_generation += 1
 		_intent = next
 		_queue = _lane_order(next)
-		_inflight = ""
-		_request_meta = {}
+		_cancel_live_request()
 		_scope_changed()
 		_start_next()
 		return
@@ -167,7 +184,19 @@ func request_scope(intent: Dictionary, immediate: bool = false) -> void:
 	_start_next()
 
 
+func _cancel_live_request() -> void:
+	if _inflight == "":
+		return
+	_inflight = ""
+	_request_meta = {}
+	if _http != null:
+		_http.cancel_request()
+	busy_changed.emit(false)
+	ObserverLog.debug("acceptance", "multiscale_inflight count=0 queued=0 lens=source_cancelled")
+
+
 func clear(reason: String = "") -> void:
+	_cancel_live_request()
 	_generation += 1
 	_intent = {}
 	_pending_intent = {}
@@ -179,10 +208,19 @@ func clear(reason: String = "") -> void:
 	_event_pages = 0
 	_event_scan = null
 	_event_window = {}
+	_event_intervals = []
+	_event_interval_index = 0
+	_event_partial_reason = ""
 	_claims_summary = {}
 	_claims_rows = []
 	_claims_pages = 0
 	_claims_cursor = null
+	_claims_recheck = false
+	_claims_expected = {}
+	_v4_revision = {}
+	_v4_after_key = {}
+	_v4_pages = {}
+	_v4_rows = {}
 	busy_changed.emit(false)
 	ObserverLog.debug("multiscale", "source_cleared reason=%s" % reason)
 
@@ -195,8 +233,10 @@ func retry() -> void:
 	_start_next()
 
 
-func deliver(lane: String, response_code: int, body_text: String) -> void:
-	_on_response(lane, response_code, body_text, int(_request_meta.get("serial", -1)))
+func deliver(lane: String, response_code: int, body_text: String, serial: int = -1) -> void:
+	if serial < 0:
+		serial = int(_request_meta.get("serial", -1))
+	_on_response(lane, response_code, body_text, serial)
 
 
 func _normalize_intent(intent: Dictionary) -> Dictionary:
@@ -301,6 +341,21 @@ func _start_next() -> void:
 	_start_lane(lane)
 
 
+func _current_event_interval() -> Dictionary:
+	while _event_interval_index < _event_intervals.size():
+		var interval: Dictionary = _event_intervals[_event_interval_index]
+		if not bool(interval.get("done", false)):
+			if not interval.has("pages"):
+				interval["pages"] = 0
+			if not interval.has("cursor"):
+				interval["cursor"] = null
+			if not interval.has("complete"):
+				interval["complete"] = false
+			return interval
+		_event_interval_index += 1
+	return {}
+
+
 func _start_lane(lane: String) -> void:
 	if _origin.is_empty():
 		_set_lane(lane, _unavailable(lane, "origin_missing", _evidence_for(lane)))
@@ -311,13 +366,24 @@ func _start_lane(lane: String) -> void:
 	match lane:
 		LANE_EVENTS:
 			path = "/v1/simulations/%s/observer/events" % str(_intent["run_id"]).uri_encode()
-			query = Models.event_query(_event_window, {
-				"agent_id": _intent.get("agent_id", ""),
+			var interval := _current_event_interval()
+			if interval.is_empty():
+				var all_complete := true
+				for item in _event_intervals:
+					if not bool(item.get("complete", false)):
+						all_complete = false
+						break
+				_finish_events("complete" if all_complete else "partial", "" if all_complete else "event_page_cap")
+				_start_next()
+				return
+			query = Models.event_query(interval, {
+				"agent_id": _intent.get("entity_id", "") if _intent.get("lens", "") == "agent" else "",
 				"location_id": _intent.get("location_id", "") if _intent.get("lens", "") in ["location", "settlement"] else "",
 			})
-			if _event_scan != null:
-				query["after_tick"] = int(_event_scan.get("after_tick", 0))
-				query["after_sequence"] = int(_event_scan.get("after_sequence", 0))
+			var interval_cursor: Variant = interval.get("cursor", null)
+			if interval_cursor != null:
+				query["after_tick"] = int(interval_cursor.get("after_tick", 0))
+				query["after_sequence"] = int(interval_cursor.get("after_sequence", 0))
 		LANE_SETTLEMENTS, LANE_INSTITUTIONS:
 			path = "/v1/simulations/%s/observer/civilization/overlays" % str(_intent["run_id"]).uri_encode()
 			query = {
@@ -335,13 +401,17 @@ func _start_lane(lane: String) -> void:
 			query = {"tick": int(_intent["tick"]), "limit": Models.PAGE_LIMIT}
 			if _intent.get("through_sequence", null) != null:
 				query["through_sequence"] = int(_intent["through_sequence"])
+			if _v4_revision.has(lane):
+				query["revision"] = str(_v4_revision[lane])
+			if _v4_after_key.has(lane):
+				query["after_key"] = str(_v4_after_key[lane])
 		LANE_CLAIMS:
 			path = "/v1/simulations/%s/borders%s" % [
 				str(_intent["run_id"]).uri_encode(),
-				"/claims" if not _claims_summary.is_empty() else "",
+				"/claims" if not _claims_recheck and not _claims_summary.is_empty() else "",
 			]
 			query = {"limit": Models.PAGE_LIMIT}
-			if not _claims_summary.is_empty() and not _claims_cursor.is_empty():
+			if not _claims_recheck and not _claims_summary.is_empty() and _claims_cursor != null and str(_claims_cursor) != "":
 				query["cursor"] = _claims_cursor
 	_request_serial += 1
 	_inflight = lane
@@ -357,6 +427,13 @@ func _start_lane(lane: String) -> void:
 	ObserverLog.debug(
 		"multiscale",
 		"request_started lane=%s lens=%s generation=%s" % [lane, str(_intent.get("lens", "")), _generation],
+	)
+	ObserverLog.debug(
+		"acceptance",
+		"multiscale_inflight count=1 queued=%s pending=%s lens=%s lane=%s" % [
+			_queue.size(), 0 if _pending_intent.is_empty() else 1,
+			str(_intent.get("lens", "")), lane,
+		],
 	)
 	if not _transport.is_null():
 		_transport.call(lane, path, query)
@@ -381,7 +458,10 @@ func _on_completed(result: int, response_code: int, _headers: PackedStringArray,
 	var serial := int(_request_meta.get("serial", -1))
 	if lane == "":
 		return
-	if body.size() > MAX_BODY:
+	var limit := MAX_BODY
+	if lane in [LANE_TRADE, LANE_ORGANIZATIONS, LANE_MACRO, LANE_CLAIMS]:
+		limit = 256 * 1024
+	if body.size() > limit:
 		_on_response(lane, 413, "", serial)
 		return
 	if result != HTTPRequest.RESULT_SUCCESS:
@@ -397,6 +477,13 @@ func _on_response(lane: String, response_code: int, body_text: String, serial: i
 		return
 	_inflight = ""
 	busy_changed.emit(false)
+	ObserverLog.debug(
+		"acceptance",
+		"multiscale_inflight count=0 queued=%s pending=%s lens=%s lane=%s" % [
+			_queue.size(), 0 if _pending_intent.is_empty() else 1,
+			str(_intent.get("lens", "")), lane,
+		],
+	)
 	if response_code < 200 or response_code >= 300:
 		var reason := "restricted" if response_code in [401, 403] else "http_%d" % response_code
 		if response_code == 0:
@@ -425,37 +512,69 @@ func _on_response(lane: String, response_code: int, body_text: String, serial: i
 
 
 func _apply_events(parsed: Dictionary) -> void:
-	var window := _event_window
-	var page := Models.parse_events_page(parsed, str(_intent.get("run_id", "")), window)
+	var interval := _current_event_interval()
+	if interval.is_empty():
+		_finish_events("partial", "event_interval_missing")
+		return
+	var page := Models.parse_events_page(parsed, str(_intent.get("run_id", "")), interval)
 	if not bool(page.get("ok", false)):
 		_set_lane(LANE_EVENTS, _unavailable(LANE_EVENTS, str(page.get("reason_code", "invalid_json")), "OBJECTIVE"))
 		return
 	var cursor: Variant = page.get("scan_cursor", null)
-	if cursor != null and _event_scan != null:
+	var prior: Variant = interval.get("cursor", null)
+	if cursor != null and prior != null:
 		var regression := (
-			int(cursor.get("after_tick", 0)) < int(_event_scan.get("after_tick", 0))
+			int(cursor.get("after_tick", 0)) < int(prior.get("after_tick", 0))
 			or (
-				int(cursor.get("after_tick", 0)) == int(_event_scan.get("after_tick", 0))
-				and int(cursor.get("after_sequence", 0)) <= int(_event_scan.get("after_sequence", 0))
+				int(cursor.get("after_tick", 0)) == int(prior.get("after_tick", 0))
+				and int(cursor.get("after_sequence", 0)) <= int(prior.get("after_sequence", 0))
 			)
 		)
 		if regression:
-			_finish_events("partial", "event_scan_regression")
+			interval["done"] = true
+			interval["complete"] = false
+			_event_partial_reason = "event_scan_regression"
+			_advance_event_interval()
 			return
+	interval["cursor"] = cursor
 	_event_scan = cursor
+	interval["pages"] = int(interval.get("pages", 0)) + 1
 	_event_pages += 1
-	for row in page.get("rows", []):
-		_event_rows.append(row)
-	var complete := Models.page_complete(page, window, int(page.get("count", 0)))
-	var legacy := cursor == null and _event_pages == 1
+	_event_rows.append_array(page.get("rows", []))
+	var complete := Models.page_complete(page, interval, int(page.get("count", 0)))
+	var legacy := cursor == null and int(interval.get("pages", 0)) == 1
 	if complete:
-		_finish_events("complete", "")
+		interval["done"] = true
+		interval["complete"] = true
+		_advance_event_interval()
 		return
 	if legacy:
-		_finish_events("partial", "legacy_scan_unproved")
+		interval["done"] = true
+		interval["complete"] = false
+		_event_partial_reason = "legacy_scan_unproved"
+		_advance_event_interval()
 		return
-	if _event_pages >= MAX_EVENT_PAGES:
-		_finish_events("partial", "event_page_cap")
+	if int(interval.get("pages", 0)) >= int(interval.get("budget", 4)) or _event_pages >= MAX_EVENT_PAGES:
+		interval["done"] = true
+		interval["complete"] = false
+		_event_partial_reason = (
+			"event_tail_dense" if str(interval.get("kind", "")) == "tail" else "event_page_cap"
+		)
+		_advance_event_interval()
+		return
+	_start_lane(LANE_EVENTS)
+
+
+func _advance_event_interval() -> void:
+	_event_interval_index += 1
+	var interval := _current_event_interval()
+	if interval.is_empty():
+		var all_complete := true
+		for item in _event_intervals:
+			if not bool(item.get("complete", false)):
+				all_complete = false
+				break
+		_finish_events("complete" if all_complete else "partial", "" if all_complete else _event_partial_reason)
 		return
 	_start_lane(LANE_EVENTS)
 
@@ -542,12 +661,19 @@ func _apply_civilization(lane: String, parsed: Dictionary) -> void:
 				"placed": true,
 			})
 		else:
+			var place := ""
+			if row.context != null:
+				for anchor in row.context.anchors:
+					if anchor.location_id != null:
+						place = str(anchor.location_id)
+						break
 			rows.append({
 				"institution_id": str(row.institution_id),
 				"native_id": str(row.native_id),
 				"status": str(row.status),
 				"basis": str(row.basis),
-				"placed": false,
+				"placed": place != "",
+				"location_id": place,
 			})
 	_set_lane(lane, _page_state(lane, "ANALYTICAL", {
 		"rows": rows.slice(0, Models.MAX_OPTIONAL_ROWS),
@@ -565,6 +691,7 @@ func _apply_v4(lane: String, parsed: Dictionary) -> void:
 		"family": family,
 		"tick": int(_intent.get("tick", -1)),
 		"through_sequence": _intent.get("through_sequence", null),
+		"revision": _v4_revision.get(lane, null),
 	}
 	var page := Models.parse_v4_page(parsed, expected)
 	if not bool(page.get("ok", false)):
@@ -574,7 +701,19 @@ func _apply_v4(lane: String, parsed: Dictionary) -> void:
 	if status != "available":
 		_set_lane(lane, _unavailable(lane, status, "ANALYTICAL"))
 		return
-	var rows: Array = page.get("rows", [])
+	var rows: Array = _v4_rows.get(lane, [])
+	rows.append_array(page.get("rows", []))
+	_v4_rows[lane] = rows
+	_v4_pages[lane] = int(_v4_pages.get(lane, 0)) + 1
+	var next_key: Variant = page.get("next_after_key", null)
+	var revision: Variant = page.get("revision", null)
+	if revision != null:
+		_v4_revision[lane] = str(revision)
+	if next_key != null and int(_v4_pages.get(lane, 0)) < 2:
+		_v4_after_key[lane] = str(next_key)
+		_start_lane(lane)
+		return
+	_v4_after_key.erase(lane)
 	var window_text := ""
 	if lane == LANE_TRADE:
 		var ranked := Models.rank_trade(rows)
@@ -586,10 +725,10 @@ func _apply_v4(lane: String, parsed: Dictionary) -> void:
 		rows.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
 			return int(left.get("window_index", 0)) > int(right.get("window_index", 0))
 		)
-		rows = rows.slice(0, Models.MAX_OPTIONAL_ROWS)
+	rows = rows.slice(0, Models.MAX_OPTIONAL_ROWS)
 	_set_lane(lane, _page_state(lane, "ANALYTICAL", {
 		"rows": rows,
-		"truncated": rows.size() >= Models.MAX_OPTIONAL_ROWS,
+		"truncated": next_key != null or rows.size() >= Models.MAX_OPTIONAL_ROWS,
 		"coverage": page.get("coverage", null),
 		"publication": {"publication_id": page.get("publication_id", null), "digest": null},
 		"revision": page.get("revision", null),
@@ -599,12 +738,34 @@ func _apply_v4(lane: String, parsed: Dictionary) -> void:
 
 
 func _apply_claims(parsed: Dictionary) -> void:
+	if _claims_recheck:
+		var summary := Models.parse_claims_summary(parsed, str(_intent.get("run_id", "")))
+		if not bool(summary.get("ok", false)):
+			_set_lane(LANE_CLAIMS, _unavailable(LANE_CLAIMS, str(summary.get("reason_code", "invalid_json")), "ANALYTICAL"))
+			return
+		if (
+			str(summary.get("run_id", "")) != str(_claims_expected.get("run_id", ""))
+			or str(summary.get("publication_id", "")) != str(_claims_expected.get("publication_id", ""))
+			or str(summary.get("digest", "")) != str(_claims_expected.get("digest", ""))
+		):
+			_claims_rows = []
+			_claims_recheck = false
+			_set_lane(LANE_CLAIMS, _unavailable(LANE_CLAIMS, "claims_publication_changed", "ANALYTICAL"))
+			return
+		_claims_recheck = false
+		_publish_claims()
+		return
 	if _claims_summary.is_empty():
 		var summary := Models.parse_claims_summary(parsed, str(_intent.get("run_id", "")))
 		if not bool(summary.get("ok", false)):
 			_set_lane(LANE_CLAIMS, _unavailable(LANE_CLAIMS, str(summary.get("reason_code", "invalid_json")), "ANALYTICAL"))
 			return
 		_claims_summary = summary
+		_claims_expected = {
+			"run_id": str(summary.get("run_id", "")),
+			"publication_id": str(summary.get("publication_id", "")),
+			"digest": str(summary.get("digest", "")),
+		}
 		_claims_rows = []
 		_claims_pages = 0
 		_claims_cursor = null
@@ -622,9 +783,14 @@ func _apply_claims(parsed: Dictionary) -> void:
 	if next != null and _claims_pages < Models.MAX_WINDOWS and _claims_rows.size() < Models.MAX_OPTIONAL_ROWS:
 		_start_lane(LANE_CLAIMS)
 		return
+	_claims_recheck = true
+	_start_lane(LANE_CLAIMS)
+
+
+func _publish_claims() -> void:
 	_set_lane(LANE_CLAIMS, _page_state(LANE_CLAIMS, "ANALYTICAL", {
 		"rows": _claims_rows.slice(0, Models.MAX_OPTIONAL_ROWS),
-		"truncated": next != null or _claims_rows.size() > Models.MAX_OPTIONAL_ROWS,
+		"truncated": _claims_rows.size() > Models.MAX_OPTIONAL_ROWS or (_claims_cursor != null and _claims_pages >= Models.MAX_WINDOWS),
 		"coverage": {"state": str(_claims_summary.get("coverage", "not_applicable"))},
 		"publication": {
 			"publication_id": _claims_summary.get("publication_id", null),

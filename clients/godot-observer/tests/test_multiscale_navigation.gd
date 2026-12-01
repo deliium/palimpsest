@@ -349,6 +349,34 @@ func _camera_targets(failures: Array) -> void:
 	view.clear_world()
 	var cleared: Dictionary = view.camera_target_for("world", {})
 	_expect(failures, not bool(cleared.get("ok")), "cleared world has no camera target")
+
+	var camera: Camera2D = view.get_node("Camera2D")
+	var selected: Array = []
+	camera.coarse_glyph_selected.connect(func(kind: String, row_id: String) -> void:
+		selected.append([kind, row_id])
+	)
+	camera.set_coarse_input(true, func(_point: Vector2) -> Dictionary:
+		return {"kind": "location", "id": "loc-a"}
+	)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(10, 10)
+	camera._unhandled_input(press)
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.pressed = false
+	release.position = Vector2(12, 12)
+	camera._unhandled_input(release)
+	_expect(failures, selected == [["location", "loc-a"]], "camera owns the coarse click")
+	selected.clear()
+	camera._unhandled_input(press)
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(30, 10)
+	motion.relative = Vector2(20, 0)
+	camera._unhandled_input(motion)
+	camera._unhandled_input(release)
+	_expect(failures, selected.is_empty(), "coarse drag suppresses the click")
 	view.free()
 
 
@@ -465,6 +493,24 @@ func _composition_lifecycle(failures: Array) -> void:
 	_expect(failures, "lens_rendered" in logged, "lens rendered marker is emitted")
 	_expect(failures, "lens=agent" in logged, "marker records lens only")
 	_expect(failures, not ("body-a" in logged or "loc-a" in logged), "marker excludes subject identities")
+	var panel_node: Node = ui.get_node("MultiscalePanel")
+	_expect(failures, bool(panel_node.get("clip_contents")), "multiscale panel clips its content")
+	_expect(
+		failures,
+		panel_node.get_node_or_null("Column/LaneScroll") != null,
+		"multiscale rows scroll inside a bounded panel",
+	)
+	var panel_rect: Rect2 = (panel_node as Control).get_global_rect()
+	var credentials_rect: Rect2 = (
+		(ui.get_node("CredentialsPanel") as Control).get_global_rect()
+	)
+	_expect(
+		failures,
+		panel_rect.end.y <= credentials_rect.position.y + 1.0,
+		"multiscale panel does not cover credentials panel=%s credentials=%s" % [
+			panel_rect, credentials_rect,
+		],
+	)
 
 	session.source_cleared.emit()
 	_expect(failures, view.displayed_world() == null, "source replacement clears the displayed world")

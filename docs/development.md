@@ -1042,12 +1042,34 @@ traffic and no lens-driven frame/seek request) and
 unavailable lanes, no debug token in URLs or browser storage). Unexecuted
 Docker/browser lanes are recorded as `UNEXECUTED`, never as a pass.
 
-**V4-56 verification record (2026-11-30):** the pinned Godot 4.7.2 editor
-registration and `run_protocol.gd` passed (`failed=0`); the architecture,
-scale-mirror, V1 regression and V2 scientific-invariant selection passed
-(`866 passed, 1 pre-existing skip`); the three observer/civilization Python
-suites passed (`55 passed`). The published-image browser lane is
-**UNEXECUTED**: the local Docker build could not resolve `github.com` while
-downloading the pinned editor/templates, so no attested image with the new
-client could be produced. The browser cases are registered and collect, but
-this environment cannot certify the real Web lane.
+**V4-56 verification record (2026-12-01):** the pinned Godot 4.7.2 editor
+registration and `run_protocol.gd` passed (`failed=0`) after the final input and
+panel fixes; the architecture, scale-mirror, V1 regression and V2
+scientific-invariant selection passed (`866 passed, 1 pre-existing skip`); Ruff
+is green on the changed compose tests. The local image `palimpsest-api:v456fix`
+builds without an editor in the runtime stage and serves export engine
+`4.7.2-stable`.
+
+Local browser status against `palimpsest-api:v456fix`:
+`test_capture_off_browser_remains_objective_only` and
+`test_multiscale_browser_capture_off` pass. The real-history case reaches a
+genuine event receipt, activates its row, verifies the prefix clip and clears
+retained optional evidence. It still fails the local camera-settle and
+control-to-render thresholds under headless SwiftShader (observed roughly
+`511-581 ms` settle and `p95 255-310 ms` over twenty warmed transitions), and
+the final rapid-switch lane is not certified. The real produced region/world
+glyph plan is event-only in this fixture, so coarse location/settlement glyph
+dispatch is proved by the typed headless `test_multiscale_rendering.gd`
+fixture rather than the real-history browser run. The **full published-image
+lane remains uncertified** and Task 8 stays unchecked. The local image was built
+with `PALIMPSEST_SOURCE_CLEAN=false` because the working tree is uncommitted;
+that is not a published-source attestation.
+
+Verification follow-up (same day) also tightened the Agent body filter
+(`entity_id`), coarse input ownership, recent-tail-first event paging,
+synchronous request cancellation, V4 `revision`/`after_key` continuation, the
+256 KiB analytical body cap, institution place anchors, and the claims
+post-page publication recheck. The credential shortcut guard, credential field
+typing, panel stacking, and the bounded details expansion were corrected;
+headless fixtures cover latest-wins supersession, capture-off lane gating and
+explicit later-same-tick prefix exclusion.

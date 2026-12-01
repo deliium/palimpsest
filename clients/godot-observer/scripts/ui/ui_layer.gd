@@ -289,6 +289,30 @@ func _ready() -> void:
 		bookmarks.edit_requested.connect(func(index: int, note: String) -> void:
 			bookmark_edit_requested.emit(index, note)
 		)
+	call_deferred("_log_acceptance_controls")
+
+
+func _log_acceptance_controls() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for entry in [
+		["zoom_in", $Controls/ZoomIn],
+		["zoom_out", $Controls/ZoomOut],
+		["play", $Playback/Play],
+		["pause", $Playback/Pause],
+		["next_event", $Playback/NextEvent],
+		["previous_event", $Playback/PreviousEvent],
+	]:
+		var control: Control = entry[1]
+		var rect := control.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=%s x=%s y=%s w=%s h=%s" % [
+				entry[0], rect.position.x, rect.position.y, rect.size.x, rect.size.y,
+			],
+		)
 
 
 func jump_tick_value() -> int:

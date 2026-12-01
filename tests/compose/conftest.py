@@ -452,10 +452,8 @@ def seed_civilization(
             [
                 "--base-url",
                 "http://api:8080",
-                "--inspection-token",
-                stack.inspection_token,
-                "--debug-token",
-                stack.debug_token,
+                f"--inspection-token={stack.inspection_token}",
+                f"--debug-token={stack.debug_token}",
             ]
         )
         if allow_missing_positive:

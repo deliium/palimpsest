@@ -57,6 +57,27 @@ func show_world(world: Variant, zone_centers: Dictionary = {}, activity: Diction
 			_tokens[str(agent.entity_id)] = token
 	_apply_label_detail()
 	ObserverLog.debug("agents", "tokens_built agent_count=%s" % _tokens.size())
+	call_deferred("_log_acceptance_tokens")
+
+
+func _log_acceptance_tokens() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for entity_id in _tokens.keys():
+		var token = _tokens[entity_id]
+		if token == null or not token.is_inside_tree():
+			continue
+		var center: Vector2 = get_global_transform_with_canvas() * token.position
+		ObserverLog.debug(
+			"acceptance",
+			"control id=agent_token_%s x=%s y=%s w=0 h=0" % [
+				str(entity_id).replace(" ", "_"),
+				center.x,
+				center.y,
+			],
+		)
 
 
 func set_presentation_detail(lod: String) -> void:

@@ -249,4 +249,6 @@ advertised discovery. A changed revision or publication discards staged rows.
 The claims lane never joins published rows to historical frame overlays and
 never fills geometry. All optional reads run through one bounded source slot;
 the newest scope intent replaces the remaining queue and superseded callbacks
-are rejected before parsing.
+are rejected before parsing. V4 pairs continue at most two pages with the same
+revision and `after_key`; claims re-read the summary after paging and discard
+staged rows when the run, publication or digest changed.

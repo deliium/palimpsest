@@ -58,7 +58,7 @@ static func build(resolved: Dictionary, world: Variant, lanes: Dictionary, summa
 		"lens": lens,
 		"scope_id": str(resolved.get("scope_id", "")),
 		"sections": kept,
-		"glyphs": _glyphs(kept, resolved),
+		"glyphs": _glyphs(kept, resolved, world, lens),
 		"links": _links(kept),
 		"semantic_only": true,
 	}
@@ -331,19 +331,32 @@ static func _claims_section(lane: Dictionary) -> Dictionary:
 	return section
 
 
-static func _glyphs(sections: Array, resolved: Dictionary) -> Array:
+static func _glyphs(
+	sections: Array, resolved: Dictionary, world: Variant = null, lens: String = ""
+) -> Array:
 	var glyphs: Array = []
+	var seen := {}
+	if lens in ["region", "world"]:
+		for location in Models.location_summary_rows(world):
+			var location_id := str(location.get("id", ""))
+			if location_id == "" or seen.has(location_id):
+				continue
+			seen[location_id] = true
+			glyphs.append(location)
 	for section in sections:
 		if str(section.get("evidence_class", "")) != "OBJECTIVE":
 			continue
 		for row in section.get("rows", []):
-			if str(row.get("location_id", "")) != "":
-				glyphs.append({
-					"id": str(row.get("id", "")),
-					"kind": str(row.get("kind", "")),
-					"label": str(row.get("label", "")),
-					"location_id": str(row.get("location_id", "")),
-				})
+			var row_id := str(row.get("id", ""))
+			if str(row.get("location_id", "")) == "" or seen.has(row_id):
+				continue
+			seen[row_id] = true
+			glyphs.append({
+				"id": row_id,
+				"kind": str(row.get("kind", "")),
+				"label": str(row.get("label", "")),
+				"location_id": str(row.get("location_id", "")),
+			})
 	var anchors: Dictionary = resolved.get("anchors", {})
 	var selected := [
 		str(anchors.get("entity_id", "")),

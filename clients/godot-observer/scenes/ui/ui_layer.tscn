@@ -155,12 +155,6 @@ offset_top = 216.0
 offset_right = 520.0
 offset_bottom = 248.0
 
-[node name="MultiscalePanel" parent="." instance=ExtResource("17_multiscale")]
-offset_left = 16.0
-offset_top = 288.0
-offset_right = 560.0
-offset_bottom = 452.0
-
 [node name="NarrativeSelector" parent="." instance=ExtResource("8_narrative")]
 offset_left = 16.0
 offset_top = 252.0
@@ -189,8 +183,15 @@ offset_bottom = 420.0
 
 [node name="Inspector" parent="." instance=ExtResource("4_inspector")]
 
-[node name="CredentialsPanel" parent="." instance=ExtResource("12_credentials")]
-
 [node name="GenerationalPanel" parent="." instance=ExtResource("13_generational")]
 
 [node name="CivilizationPanel" parent="." instance=ExtResource("14_civilization")]
+
+[node name="CredentialsPanel" parent="." instance=ExtResource("12_credentials")]
+
+[node name="MultiscalePanel" parent="." instance=ExtResource("17_multiscale")]
+offset_left = 16.0
+offset_top = 288.0
+offset_right = 560.0
+offset_bottom = 520.0
+clip_contents = true

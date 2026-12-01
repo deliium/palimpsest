@@ -14,9 +14,17 @@ func _ready() -> void:
 	_inspection.secret = true
 	_debug.secret = true
 	_apply.pressed.connect(_on_apply)
-	_forget.pressed.connect(func() -> void: forget_requested.emit())
+	_forget.pressed.connect(func() -> void:
+		forget_requested.emit()
+		call_deferred("_focus_inspection")
+	)
 	_status.text = "Credentials are memory-only."
 	call_deferred("_log_acceptance_controls")
+
+
+func _focus_inspection() -> void:
+	if _inspection != null:
+		_inspection.grab_focus()
 
 
 func _on_apply() -> void:
@@ -44,6 +52,8 @@ func set_present(inspection_present: bool, debug_present: bool) -> void:
 
 
 func _log_acceptance_controls() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
 	for entry in [
 		["credentials_inspection", _inspection],
 		["credentials_debug", _debug],
@@ -58,3 +68,5 @@ func _log_acceptance_controls() -> void:
 			],
 		)
 	ObserverLog.debug("acceptance", "credentials_ready")
+	if _inspection != null:
+		_inspection.grab_focus()

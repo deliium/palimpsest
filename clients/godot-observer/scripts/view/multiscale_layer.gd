@@ -5,13 +5,14 @@ extends Node2D
 
 signal glyph_selected(kind: String, row_id: String)
 
+const ObserverLog := preload("res://scripts/log.gd")
 const HIT_RADIUS := 18.0
 const MAX_LABELS := 48
+const MAX_CONTROLS := 32
 const GLYPH_RADIUS := 9.0
 
 var _plan: Dictionary = {}
 var _centers: Dictionary = {}
-var _press_position: Variant = null
 
 
 func set_centers(centers: Dictionary) -> void:
@@ -21,6 +22,7 @@ func set_centers(centers: Dictionary) -> void:
 func apply_plan(plan: Dictionary) -> void:
 	_plan = plan.duplicate(true)
 	queue_redraw()
+	call_deferred("_log_acceptance_controls")
 
 
 func clear_plan() -> void:
@@ -36,26 +38,43 @@ func link_plan() -> Array:
 	return _plan.get("links", []).duplicate(true)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var button := event as InputEventMouseButton
-		if button.button_index != MOUSE_BUTTON_LEFT:
+func hit_at(point: Vector2) -> Dictionary:
+	return _hit(point)
+
+
+func _log_acceptance_controls() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var kind_counts := {}
+	for glyph in _plan.get("glyphs", []):
+		var glyph_kind := str(glyph.get("kind", ""))
+		kind_counts[glyph_kind] = int(kind_counts.get(glyph_kind, 0)) + 1
+	ObserverLog.debug(
+		"acceptance",
+		"glyph_plan kinds=%s centers=%s" % [
+			kind_counts, _centers.size()
+		],
+	)
+	var count := 0
+	for glyph in _plan.get("glyphs", []):
+		if count >= MAX_CONTROLS:
 			return
-		if button.pressed:
-			_press_position = button.position
-			return
-		if _press_position == null:
-			return
-		var start: Vector2 = _press_position
-		_press_position = null
-		if start.distance_to(button.position) > 4.0:
-			return
-		var point := get_global_mouse_position()
-		var glyph := _hit(point)
-		if glyph.is_empty():
-			return
-		glyph_selected.emit(str(glyph.get("kind", "")), str(glyph.get("id", "")))
-		get_viewport().set_input_as_handled()
+		var location_id := str(glyph.get("location_id", ""))
+		if not _centers.has(location_id):
+			continue
+		var center: Vector2 = get_global_transform_with_canvas() * Vector2(_centers[location_id])
+		ObserverLog.debug(
+			"acceptance",
+			"control id=multiscale_glyph_%s x=%s y=%s w=0 h=0 kind=%s" % [
+				str(glyph.get("id", "")).replace(" ", "_"),
+				center.x,
+				center.y,
+				str(glyph.get("kind", "")),
+			],
+		)
+		count += 1
 
 
 func _hit(point: Vector2) -> Dictionary:

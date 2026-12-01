@@ -78,6 +78,7 @@ var _infrastructure: Dictionary = {}
 var _trade: Dictionary = {}
 var _multiscale: Node2D = null
 var _fine_visibility: Dictionary = {}
+var _fine_input: Dictionary = {}
 var _fine_suppressed := false
 var trade_summary: Variant = null
 
@@ -130,7 +131,15 @@ func _ready() -> void:
 	_multiscale.glyph_selected.connect(func(kind: String, row_id: String) -> void:
 		multiscale_glyph_selected.emit(kind, row_id)
 	)
-	_camera.transition_settled.connect(func() -> void: camera_settled.emit())
+	_camera.coarse_glyph_selected.connect(func(kind: String, row_id: String) -> void:
+		multiscale_glyph_selected.emit(kind, row_id)
+	)
+	_camera.set_coarse_input(false, Callable(_multiscale, "hit_at"))
+	_camera.transition_settled.connect(func() -> void:
+		if _multiscale != null and _multiscale.has_method("_log_acceptance_controls"):
+			_multiscale.call_deferred("_log_acceptance_controls")
+		camera_settled.emit()
+	)
 	_camera.transition_interrupted.connect(func() -> void: camera_interrupted.emit())
 	if _locations != null and _locations.has_signal("location_selected"):
 		_locations.location_selected.connect(func(location_id: String) -> void:
@@ -807,6 +816,7 @@ func zoom_out() -> void:
 
 func set_navigation_lens(value: String) -> void:
 	navigation_lens = value
+	_camera.set_coarse_input(value in ["region", "world"], Callable(_multiscale, "hit_at"))
 	_apply_multiscale_visibility()
 
 func apply_multiscale_plan(plan: Dictionary) -> void:
@@ -817,6 +827,18 @@ func multiscale_plan() -> Array:
 	if _multiscale == null:
 		return []
 	return _multiscale.glyph_plan()
+
+
+func select_coarse_glyph() -> bool:
+	if _multiscale == null:
+		return false
+	for glyph in _multiscale.glyph_plan():
+		var kind := str(glyph.get("kind", ""))
+		var row_id := str(glyph.get("id", ""))
+		if kind in ["agent", "location", "settlement", "region"] and row_id != "":
+			multiscale_glyph_selected.emit(kind, row_id)
+			return true
+	return false
 
 func _apply_multiscale_visibility() -> void:
 	var coarse := navigation_lens in ["region", "world"]
@@ -829,19 +851,54 @@ func _apply_multiscale_visibility() -> void:
 				"effects": _effects.visible,
 				"connections": _connections.visible,
 			}
+			_fine_input = _capture_fine_input()
 			_fine_suppressed = true
 		_agents.visible = false
 		_objects.visible = settlement
 		_effects.visible = false
 		_connections.visible = false
+		_restore_fine_input()
+		_agents.set_process_unhandled_input(false)
+		if coarse:
+			_locations.set_process_unhandled_input(false)
+			for node in _legacy_input_nodes():
+				node.set_process_unhandled_input(false)
 		return
 	if _fine_suppressed:
 		_agents.visible = bool(_fine_visibility.get("agents", true))
 		_objects.visible = bool(_fine_visibility.get("objects", true))
 		_effects.visible = bool(_fine_visibility.get("effects", true))
 		_connections.visible = bool(_fine_visibility.get("connections", true))
+		_restore_fine_input()
 		_fine_suppressed = false
 		_fine_visibility = {}
+		_fine_input = {}
+
+
+func _legacy_input_nodes() -> Array:
+	var nodes: Array = []
+	for node in [_civilization, _civilization_flows, _civilization_beliefs]:
+		if node != null and node.has_method("set_process_unhandled_input"):
+			nodes.append(node)
+	return nodes
+
+
+func _capture_fine_input() -> Dictionary:
+	var captured := {}
+	for node in [_agents, _locations] + _legacy_input_nodes():
+		captured[node.get_instance_id()] = {
+			"node": node,
+			"enabled": node.is_processing_unhandled_input(),
+		}
+	return captured
+
+
+func _restore_fine_input() -> void:
+	for key in _fine_input.keys():
+		var entry: Dictionary = _fine_input[key]
+		var node: Node = entry.get("node")
+		if node != null:
+			node.set_process_unhandled_input(bool(entry.get("enabled", true)))
 
 func displayed_world() -> Variant:
 	return _world_state
