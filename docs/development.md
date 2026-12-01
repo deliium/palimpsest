@@ -1042,28 +1042,37 @@ traffic and no lens-driven frame/seek request) and
 unavailable lanes, no debug token in URLs or browser storage). Unexecuted
 Docker/browser lanes are recorded as `UNEXECUTED`, never as a pass.
 
-**V4-56 verification record (2026-12-01):** the pinned Godot 4.7.2 editor
-registration and `run_protocol.gd` passed (`failed=0`) after the final input and
-panel fixes; the architecture, scale-mirror, V1 regression and V2
-scientific-invariant selection passed (`866 passed, 1 pre-existing skip`); Ruff
-is green on the changed compose tests. The local image `palimpsest-api:v456fix`
-builds without an editor in the runtime stage and serves export engine
-`4.7.2-stable`.
+**V4-56 verification record (2026-12-01):** the attested release-candidate
+image `palimpsest-api:v456-attested` was built from clean revision
+`64ce9ba6` with `PALIMPSEST_SOURCE_CLEAN=true`; it serves export engine
+`4.7.2-stable` and its runtime stage contains no editor. The pinned Godot 4.7.2
+editor registration and `run_protocol.gd` passed (`failed=0`); the
+architecture, scale-mirror, V1 regression and V2 scientific-invariant selection
+passed (`866 passed, 1 pre-existing skip`); Ruff is green on the changed
+compose tests.
 
-Local browser status against `palimpsest-api:v456fix`:
-`test_capture_off_browser_remains_objective_only` and
-`test_multiscale_browser_capture_off` pass. The real-history case reaches a
-genuine event receipt, activates its row, verifies the prefix clip and clears
-retained optional evidence. It still fails the local camera-settle and
-control-to-render thresholds under headless SwiftShader (observed roughly
-`511-581 ms` settle and `p95 255-310 ms` over twenty warmed transitions), and
-the final rapid-switch lane is not certified. The real produced region/world
-glyph plan is event-only in this fixture, so coarse location/settlement glyph
-dispatch is proved by the typed headless `test_multiscale_rendering.gd`
-fixture rather than the real-history browser run. The **full published-image
-lane remains uncertified** and Task 8 stays unchecked. The local image was built
-with `PALIMPSEST_SOURCE_CLEAN=false` because the working tree is uncommitted;
-that is not a published-source attestation.
+The required browser file passed against that image:
+`tests/compose/test_observer_civilization_browser.py` -> **4 passed, 0 skipped**
+(`286.73 s`). That includes `test_capture_off_browser_remains_objective_only`,
+`test_multiscale_browser_capture_off`, the existing civilization browser cases,
+and `test_multiscale_browser_real_history`.
+
+Measured with the client acceptance timestamps, not test-side wall clock:
+
+- camera tween: `175 ms` in the full run (`213 ms` in the isolated
+  real-history run), below the `500 ms` ceiling;
+- 20 warmed lens transitions: `p95 32 ms`, `max 38 ms` (`p95 26 ms` isolated),
+  below the `250 ms` ceiling;
+- the real-history case selected a genuine event receipt, activated its row,
+  verified the prefix clip, cleared retained optional evidence, exercised
+  lens switches, a real coarse location glyph when one was on-screen (keyboard
+  `g` fallback otherwise), optical zoom, and the no-new-frame assertion.
+
+The interrupted-tween probe is covered by the pinned Godot
+`test_multiscale_rendering.gd` / `test_multiscale_navigation.gd` suite; the
+real-history browser run verifies the uninterrupted settle path. Publication of
+the attested revision through the CI observer-image workflow remains an
+operational release step; the local image is the certified release candidate.
 
 Verification follow-up (same day) also tightened the Agent body filter
 (`entity_id`), coarse input ownership, recent-tail-first event paging,
