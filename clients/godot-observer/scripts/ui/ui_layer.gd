@@ -89,6 +89,9 @@ signal history_marker_seek_requested(boundary: int)
 signal history_marker_first_requested
 signal history_marker_previous_requested
 signal history_marker_next_requested
+signal history_layers_changed(layers: Array)
+signal history_pin_requested
+signal history_unpin_requested
 
 var _live_tick := 0
 var _selected_id := ""
@@ -202,6 +205,11 @@ func _ready() -> void:
 		history_panel.marker_next_requested.connect(func() -> void:
 			history_marker_next_requested.emit()
 		)
+		history_panel.layers_changed.connect(func(layers: Array) -> void:
+			history_layers_changed.emit(layers)
+		)
+		history_panel.pin_requested.connect(func() -> void: history_pin_requested.emit())
+		history_panel.unpin_requested.connect(func() -> void: history_unpin_requested.emit())
 	$PerspectiveControl.labels_cleared.connect(func() -> void:
 		labels_cleared.emit()
 	)
@@ -832,6 +840,12 @@ func apply_history_markers(rows: Array, state: Dictionary) -> void:
 	var panel = get_node_or_null("HistoryMapPanel")
 	if panel != null and panel.has_method("apply_history_markers"):
 		panel.apply_history_markers(rows, state)
+
+
+func apply_history_render(model: Dictionary) -> void:
+	var panel = get_node_or_null("HistoryMapPanel")
+	if panel != null and panel.has_method("apply_history_render"):
+		panel.apply_history_render(model)
 
 
 func apply_history_plan(plan: Dictionary) -> void:

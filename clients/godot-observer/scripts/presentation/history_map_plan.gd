@@ -187,6 +187,176 @@ static func compare_occupancy(plan: Dictionary, pinned: Dictionary) -> Dictionar
 	}
 
 
+static func build_render(
+	plan: Dictionary,
+	lanes: Dictionary,
+	enabled: Array,
+	pinned: Dictionary = {},
+) -> Dictionary:
+	if not bool(plan.get("ok", false)):
+		return {"ok": false, "reason_code": "missing_plan", "glyphs": [], "links": [], "unplaced": []}
+	var glyphs: Array = []
+	var links: Array = []
+	var unplaced: Array = []
+	var counts := {}
+	var locations: Dictionary = {}
+	for row in plan.get("locations", []):
+		locations[str(row.get("location_id", ""))] = row
+	if "population" in enabled:
+		for row in plan.get("locations", []):
+			glyphs.append({
+				"kind": "population",
+				"id": str(row.get("location_id", "")),
+				"location_id": str(row.get("location_id", "")),
+				"label": str(row.get("label", "")),
+				"count": int(row.get("living", 0)),
+				"evidence": "OBJECTIVE",
+			})
+	if "migration" in enabled:
+		for flow in plan.get("journeys", []):
+			var origin := str(flow.get("origin", ""))
+			var destination := str(flow.get("destination", ""))
+			if bool(flow.get("origin_placed", false)) and bool(flow.get("destination_placed", false)):
+				links.append({
+					"kind": "migration",
+					"id": "%s>%s" % [origin, destination],
+					"origin_id": origin,
+					"destination_id": destination,
+					"phase": str(flow.get("phase", "")),
+					"count": int(flow.get("body_count", 0)),
+					"evidence": "OBJECTIVE",
+				})
+			else:
+				unplaced.append({
+					"lane": "migration",
+					"label": "%s -> %s" % [origin, destination],
+					"reason": "missing_endpoint",
+				})
+	var lane_glyph_lanes := ["settlements", "infrastructure", "institutions", "technology"]
+	for lane in lane_glyph_lanes:
+		if lane not in enabled:
+			continue
+		var state: Dictionary = lanes.get(lane, {})
+		counts[lane] = _count_state(lane, state)
+		if str(state.get("status", "")) not in ["available", "partial"]:
+			continue
+		for row in state.get("rows", []):
+			var location_id: Variant = row.get("location_id", null)
+			if location_id != null and locations.has(str(location_id)):
+				glyphs.append({
+					"kind": lane,
+					"id": str(row.get("row_id", row.get("asset_id", row.get("candidate_id", row.get("institution_id", row.get("knowledge_id", "")))))),
+					"location_id": str(location_id),
+					"label": _lane_label(lane, row),
+					"count": 1,
+					"evidence": str(state.get("evidence_class", "ANALYTICAL")),
+				})
+			else:
+				unplaced.append({
+					"lane": lane,
+					"label": _lane_label(lane, row),
+					"reason": "missing_placement",
+				})
+	if "trade" in enabled:
+		var trade: Dictionary = lanes.get("trade", {})
+		counts["trade"] = _count_state("trade", trade)
+		for row in trade.get("rows", []):
+			var origin := str(row.get("origin_id", ""))
+			var destination := str(row.get("destination_id", ""))
+			if locations.has(origin) and locations.has(destination):
+				links.append({
+					"kind": "trade",
+					"id": str(row.get("corridor_id", "")),
+					"origin_id": origin,
+					"destination_id": destination,
+					"count": int(row.get("transfer_count", 0)),
+					"evidence": "ANALYTICAL",
+					"window_index": int(row.get("window_index", -1)),
+				})
+			else:
+				unplaced.append({
+					"lane": "trade",
+					"label": "%s -> %s" % [origin, destination],
+					"reason": "missing_endpoint",
+				})
+	for lane in ["organizations", "fragmentation", "institutions", "technology"]:
+		if lane not in enabled:
+			continue
+		var state: Dictionary = lanes.get(lane, {})
+		counts[lane] = _count_state(lane, state)
+		if str(state.get("status", "")) not in ["available", "partial"]:
+			continue
+		for row in state.get("rows", []):
+			if bool(row.get("placed", false)):
+				continue
+			unplaced.append({
+				"lane": lane,
+				"label": _lane_label(lane, row),
+				"reason": "unplaced_evidence",
+			})
+	var comparison: Array = []
+	if not pinned.is_empty():
+		var compared := compare_occupancy(plan, pinned)
+		if bool(compared.get("ok", false)):
+			for row in compared.get("rows", []):
+				if int(row.get("change", 0)) != 0:
+					comparison.append(row)
+	glyphs.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
+		if str(left.get("kind", "")) != str(right.get("kind", "")):
+			return str(left.get("kind", "")) < str(right.get("kind", ""))
+		return str(left.get("id", "")) < str(right.get("id", ""))
+	)
+	links.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
+		if str(left.get("kind", "")) != str(right.get("kind", "")):
+			return str(left.get("kind", "")) < str(right.get("kind", ""))
+		return str(left.get("id", "")) < str(right.get("id", ""))
+	)
+	var total_glyphs := glyphs.size()
+	var total_links := links.size()
+	return {
+		"ok": true,
+		"tick": int(plan.get("tick", -1)),
+		"glyphs": glyphs.slice(0, 256),
+		"links": links.slice(0, 128),
+		"total_glyphs": total_glyphs,
+		"total_links": total_links,
+		"drawn_glyphs": mini(total_glyphs, 256),
+		"drawn_links": mini(total_links, 128),
+		"unplaced": unplaced.slice(0, 100),
+		"total_unplaced": unplaced.size(),
+		"comparison": comparison,
+		"lane_counts": counts,
+	}
+
+
+static func _count_state(lane: String, state: Dictionary) -> Dictionary:
+	return {
+		"lane": lane,
+		"status": str(state.get("status", "off")),
+		"reason_code": str(state.get("reason_code", "")),
+		"retained": int(state.get("retained", (state.get("rows", []) as Array).size())),
+		"truncated": bool(state.get("truncated", false)),
+	}
+
+
+static func _lane_label(lane: String, row: Dictionary) -> String:
+	match lane:
+		"settlements":
+			return str(row.get("candidate_id", "settlement"))
+		"infrastructure":
+			return str(row.get("asset_id", row.get("kind", "asset")))
+		"organizations":
+			return str(row.get("organization_id", "organization"))
+		"institutions":
+			return str(row.get("institution_id", "institution"))
+		"technology":
+			return str(row.get("knowledge_id", "technology"))
+		"fragmentation":
+			return "%s -> %s" % [row.get("source_id", ""), row.get("target_id", "")]
+		_:
+			return "evidence"
+
+
 static func _phase_label(phase: String) -> String:
 	match phase:
 		"preparing":

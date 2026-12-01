@@ -10,6 +10,7 @@ const MigrationOverlay := preload("res://scripts/view/migration_overlay.gd")
 const InfrastructureOverlay := preload("res://scripts/view/infrastructure_overlay.gd")
 const TradeOverlay := preload("res://scripts/view/trade_overlay.gd")
 const MultiscaleLayer := preload("res://scripts/view/multiscale_layer.gd")
+const HistoryMapLayer := preload("res://scripts/view/history_map_layer.gd")
 
 var playback_speed := 1.0
 var navigation_lens := "location"
@@ -25,6 +26,7 @@ var _civilization_warning := ""
 var _civilization_anchor_warning := ""
 var _civilization_plan: Dictionary = {}
 var presentation_detail := "full"
+var _history_map: Node2D = null
 
 @onready var _locations: Node2D = $LocationLayer
 @onready var _claims: Node2D = $ClaimOverlay
@@ -91,6 +93,9 @@ signal camera_settled
 signal camera_interrupted
 
 func _ready() -> void:
+	_history_map = HistoryMapLayer.new()
+	_history_map.name = "HistoryMapLayer"
+	add_child(_history_map)
 	for kind in BORDER_OVERLAY_KINDS:
 		var node_name := "BorderOverlay_%s" % kind
 		var overlay: Node2D = get_node_or_null(node_name)
@@ -176,6 +181,16 @@ func replace_sought_frame(frame: Variant, event: Variant, forward: bool) -> void
 	_on_agent_selected(selected)
 	_maybe_tween(event, forward, prior)
 
+func apply_history_map(model: Dictionary) -> void:
+	if _history_map != null:
+		_history_map.set_model(model, _centers)
+
+
+func clear_history_map() -> void:
+	if _history_map != null:
+		_history_map.clear()
+
+
 func show_world(world: Variant) -> void:
 	_world_state = world
 	_locations.show_world(world)
@@ -189,6 +204,8 @@ func show_world(world: Variant) -> void:
 		_claims.set_centers(_centers)
 	if _multiscale != null:
 		_multiscale.set_centers(_centers)
+	if _history_map != null:
+		_history_map.set_centers(_centers)
 	for overlay in _borders.values():
 		overlay.set_centers(_centers)
 	for overlay in _migrations.values():
@@ -423,6 +440,8 @@ func clear_subjective_overlays() -> void:
 
 func clear_world() -> void:
 	## Drop occupancy/overlays for the prior ObserverSource. Bookmarks stay on disk.
+	if _history_map != null:
+		_history_map.clear()
 	_camera.cancel_transition()
 	_camera.reset_gesture()
 	if _multiscale != null:

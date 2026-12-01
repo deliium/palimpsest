@@ -43,6 +43,7 @@ var _history_marker_categories: Array = ["population", "environment", "infrastru
 var _history_marker_cursor := ""
 var _history_marker_previous: Array = []
 var _history_markers_disabled := false
+var _history_layers: Array = ["population", "infrastructure", "migration"]
 
 
 func _ready() -> void:
@@ -243,6 +244,9 @@ func _ready() -> void:
 	_ui.history_marker_first_requested.connect(_on_history_marker_first)
 	_ui.history_marker_previous_requested.connect(_on_history_marker_previous)
 	_ui.history_marker_next_requested.connect(_on_history_marker_next)
+	_ui.history_layers_changed.connect(_on_history_layers_changed)
+	_ui.history_pin_requested.connect(_on_history_pin)
+	_ui.history_unpin_requested.connect(_on_history_unpin)
 	_ui.bind_history_model(_history_model)
 	_refresh_multiscale(false)
 	_session.run_id_applied.connect(_reload_bookmarks)
@@ -1700,6 +1704,37 @@ func _on_history_lane_changed(lane: String, state: Dictionary) -> void:
 	if lane == "markers":
 		var rows: Array = state.get("rows", [])
 		_ui.apply_history_markers(rows, state)
+	_refresh_history_render()
+
+
+func _on_history_layers_changed(layers: Array) -> void:
+	_history_layers = layers.duplicate()
+	_refresh_history_render()
+
+
+func _on_history_pin() -> void:
+	if bool(_history_plan.get("ok", false)):
+		_history_pin = HistoryMapPlan.occupancy_snapshot(_history_plan)
+		_refresh_history_render()
+
+
+func _on_history_unpin() -> void:
+	_history_pin = {}
+	_refresh_history_render()
+
+
+func _refresh_history_render() -> void:
+	if _history_plan.is_empty() or not _session.is_history_mode():
+		_world.clear_history_map()
+		return
+	var model: Dictionary = HistoryMapPlan.build_render(
+		_history_plan,
+		_session.history_lane_snapshot(),
+		_history_layers,
+		_history_pin,
+	)
+	_world.apply_history_map(model)
+	_ui.apply_history_render(model)
 
 
 func _on_history_snapshot(value: String) -> void:
@@ -1746,6 +1781,7 @@ func _on_history_mode_changed(active: bool) -> void:
 		_history_model.reset()
 		_history_plan = {}
 		_history_pin = {}
+		_world.clear_history_map()
 		_ui.bind_history_model(_history_model)
 		_ui.apply_history_runtime(_session.history_runtime_snapshot())
 
@@ -1769,6 +1805,7 @@ func _on_history_state_changed(state: Dictionary) -> void:
 				}
 				_session.set_history_read_scope(scope)
 				_session.request_history_read_plan(_history_descriptors(_history_plan))
+				_refresh_history_render()
 	_ui.bind_history_model(_history_model)
 	_ui.apply_history_runtime(state)
 	if not _history_plan.is_empty():

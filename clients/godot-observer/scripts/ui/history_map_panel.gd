@@ -28,6 +28,9 @@ signal marker_seek_requested(boundary: int)
 signal marker_first_requested
 signal marker_previous_requested
 signal marker_next_requested
+signal layers_changed(layers: Array)
+signal pin_requested
+signal unpin_requested
 
 var _model: TimelineModel = null
 var _updating := false
@@ -61,6 +64,14 @@ var _owner: LineEdit
 var _marker_boxes: Dictionary = {}
 var _marker_list: VBoxContainer
 var _marker_status: Label
+const HISTORY_LAYERS: Array[String] = [
+	"settlements", "infrastructure", "migration", "population", "trade",
+	"organizations", "institutions", "technology", "fragmentation",
+]
+
+var _layer_boxes: Dictionary = {}
+var _render_status: Label
+var _pin: Button
 var _marker_rows: Array = []
 var _marker_state: Dictionary = {}
 var _mode_active := false
@@ -278,6 +289,32 @@ func _ensure_layout() -> void:
 	_marker_list = VBoxContainer.new()
 	_marker_list.name = "MarkerList"
 	column.add_child(_marker_list)
+	var layer_row := HBoxContainer.new()
+	layer_row.name = "LayerRow"
+	column.add_child(layer_row)
+	for layer in HISTORY_LAYERS:
+		var box := CheckBox.new()
+		box.name = "Layer%s" % layer.capitalize()
+		box.text = layer
+		box.button_pressed = layer in ["population", "infrastructure", "migration"]
+		box.toggled.connect(func(_enabled: bool) -> void: _emit_layers())
+		layer_row.add_child(box)
+		_layer_boxes[layer] = box
+	_pin = Button.new()
+	_pin.name = "PinComparison"
+	_pin.text = "Pin"
+	_pin.tooltip_text = "Pin this exact occupancy map for a later signed comparison"
+	_pin.pressed.connect(func() -> void: pin_requested.emit())
+	layer_row.add_child(_pin)
+	var unpin := Button.new()
+	unpin.name = "UnpinComparison"
+	unpin.text = "Unpin"
+	unpin.pressed.connect(func() -> void: unpin_requested.emit())
+	layer_row.add_child(unpin)
+	_render_status = Label.new()
+	_render_status.name = "RenderStatus"
+	_render_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_render_status)
 
 
 func _tick_row_fill(row: HBoxContainer, control: Control) -> void:
@@ -482,6 +519,64 @@ func apply_history_markers(rows: Array, state: Dictionary) -> void:
 		var boundary := int(row.get("boundary", -1))
 		button.pressed.connect(func() -> void: marker_seek_requested.emit(boundary))
 		_marker_list.add_child(button)
+
+
+func _emit_layers() -> void:
+	var layers: Array = []
+	for layer in _layer_boxes.keys():
+		if (_layer_boxes[layer] as CheckBox).button_pressed:
+			layers.append(layer)
+	layers_changed.emit(layers)
+
+
+func enabled_layers() -> Array:
+	var layers: Array = []
+	for layer in _layer_boxes.keys():
+		if (_layer_boxes[layer] as CheckBox).button_pressed:
+			layers.append(layer)
+	return layers
+
+
+func set_layer_enabled(layer: String, enabled: bool) -> void:
+	if not _layer_boxes.has(layer):
+		return
+	(_layer_boxes[layer] as CheckBox).button_pressed = enabled
+	_emit_layers()
+
+
+func apply_history_render(model: Dictionary) -> void:
+	if _render_status == null:
+		return
+	if model.is_empty() or not bool(model.get("ok", false)):
+		_render_status.text = "No exact historical render"
+		return
+	var lines: Array[String] = [
+		"Tick %d · glyphs %d/%d · links %d/%d" % [
+			int(model.get("tick", -1)),
+			int(model.get("drawn_glyphs", 0)),
+			int(model.get("total_glyphs", 0)),
+			int(model.get("drawn_links", 0)),
+			int(model.get("total_links", 0)),
+		],
+	]
+	for lane in (model.get("lane_counts", {}) as Dictionary).keys():
+		var state: Dictionary = model["lane_counts"][lane]
+		lines.append("%s: %s%s" % [
+			lane,
+			state.get("status", "off"),
+			(" · %s" % state.get("reason_code", "")) if str(state.get("reason_code", "")) != "" else "",
+		])
+	if int(model.get("total_unplaced", 0)) > 0:
+		lines.append("Unplaced evidence: %d" % int(model.get("total_unplaced", 0)))
+	for row in model.get("unplaced", []):
+		lines.append("  %s: %s (%s)" % [
+			row.get("lane", ""), row.get("label", ""), row.get("reason", ""),
+		])
+	if not (model.get("comparison", []) as Array).is_empty():
+		lines.append("Occupancy change:")
+		for row in model.get("comparison", []):
+			lines.append("  %s: %+d" % [row.get("location_id", ""), int(row.get("change", 0))])
+	_render_status.text = "\n".join(lines)
 
 
 func _on_mode_pressed() -> void:

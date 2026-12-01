@@ -130,7 +130,7 @@ the meaning of a frame, event or publication. The roadmap sets milestone scope.
 
 ### Phase 3: Markers and rendering
 - [x] Task 5: Add configurable major-event markers ([details](phase-03-markers-and-rendering.md#task-5-add-configurable-major-event-markers)) (depends on 2, 3)
-- [ ] Task 6: Draw evidence using exact state and spatial anchors ([details](phase-03-markers-and-rendering.md#task-6-draw-evidence-using-exact-state-and-spatial-anchors)) (depends on 4, 5)
+- [x] Task 6: Draw evidence using exact state and spatial anchors ([details](phase-03-markers-and-rendering.md#task-6-draw-evidence-using-exact-state-and-spatial-anchors)) (depends on 4, 5)
 
 ### Phase 4: Replay parity, Web acceptance, and documentation
 - [ ] Task 7: Prove exact replay and legacy playback parity ([details](phase-04-acceptance.md#task-7-prove-exact-replay-and-legacy-playback-parity)) (depends on 6)

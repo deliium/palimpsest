@@ -15,7 +15,41 @@ func run() -> Array:
 	_check_fragmentation_parser(failures)
 	_check_civilization_overlay(failures)
 	_check_marker_window(failures)
+	_check_render_model(failures)
 	return failures
+
+
+func _check_render_model(failures: Array) -> void:
+	var plan: Dictionary = HistoryMapPlan.from_frame(_frame())
+	var lanes := {
+		"trade": {"status": "available", "evidence_class": "ANALYTICAL", "rows": [
+			{"corridor_id": "c1", "origin_id": "a", "destination_id": "b", "transfer_count": 3, "window_index": 1},
+			{"corridor_id": "c2", "origin_id": "a", "destination_id": "missing", "transfer_count": 1, "window_index": 1},
+		]},
+		"infrastructure": {"status": "available", "evidence_class": "OBJECTIVE", "rows": [
+			{"asset_id": "well-1", "location_id": "a"},
+		]},
+	}
+	var model: Dictionary = HistoryMapPlan.build_render(
+		plan, lanes, ["population", "migration", "trade", "infrastructure"]
+	)
+	if not bool(model.get("ok", false)):
+		failures.append("render model failed")
+		return
+	if (model.get("links", []) as Array).size() != 2:
+		failures.append("one migration and one proved trade link should draw")
+	if (model.get("unplaced", []) as Array).is_empty():
+		failures.append("a trade row without both endpoints must stay unplaced")
+	if (model.get("glyphs", []) as Array).size() < 4:
+		failures.append("population and infrastructure glyphs should draw")
+	var pinned: Dictionary = HistoryMapPlan.occupancy_snapshot(plan)
+	var next := _frame()
+	next["agents"][0]["location_id"] = "c"
+	var compared: Dictionary = HistoryMapPlan.build_render(
+		HistoryMapPlan.from_frame(next), lanes, ["population"], pinned
+	)
+	if (compared.get("comparison", []) as Array).is_empty():
+		failures.append("pinned comparison should surface signed changes")
 
 
 func _check_marker_window(failures: Array) -> void:
