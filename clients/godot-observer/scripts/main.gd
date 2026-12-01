@@ -10,6 +10,7 @@ const MultiscaleNavigation := preload("res://scripts/presentation/multiscale_nav
 const MultiscalePlan := preload("res://scripts/presentation/multiscale_plan.gd")
 const MultiscaleModels := preload("res://scripts/protocol/multiscale_models.gd")
 const HistoryTimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
+const HistoryMapPlan := preload("res://scripts/presentation/history_map_plan.gd")
 
 @onready var _world: Node2D = $WorldView
 @onready var _ui: CanvasLayer = $UILayer
@@ -34,6 +35,8 @@ var _multiscale_logged := -1
 var _multiscale_started_msec := 0
 var _history_model := HistoryTimelineModel.new()
 var _history_source_generation := -1
+var _history_plan: Dictionary = {}
+var _history_pin: Dictionary = {}
 
 
 func _ready() -> void:
@@ -1505,6 +1508,8 @@ func _on_history_refresh() -> void:
 func _on_history_mode_changed(active: bool) -> void:
 	if not active:
 		_history_model.reset()
+		_history_plan = {}
+		_history_pin = {}
 		_ui.bind_history_model(_history_model)
 		_ui.apply_history_runtime(_session.history_runtime_snapshot())
 
@@ -1514,10 +1519,23 @@ func _on_history_state_changed(state: Dictionary) -> void:
 	var reason := str(state.get("reason_code", ""))
 	if str(state.get("state", "")) == "unavailable" and reason in ["credentials_missing", "credential_replaced"]:
 		_history_model.reset()
+		_history_plan = {}
+		_history_pin = {}
 	if displayed >= 0 and str(state.get("state", "")) == "ready":
 		_history_model.note_landed_tick(displayed)
+		var world: Variant = _session.world
+		if world != null:
+			_history_plan = HistoryMapPlan.from_frame(world)
+			if bool(_history_plan.get("ok", false)):
+				var scope := {
+					"tick": int(_history_plan.get("tick", -1)),
+					"window_index": -1,
+				}
+				_session.set_history_read_scope(scope)
 	_ui.bind_history_model(_history_model)
 	_ui.apply_history_runtime(state)
+	if not _history_plan.is_empty():
+		_ui.apply_history_plan(_history_plan)
 
 
 func _on_history_generation_seek(index: int) -> void:

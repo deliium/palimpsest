@@ -8,11 +8,26 @@ extends RefCounted
 
 const Demographics := preload("res://scripts/protocol/demographics.gd")
 const ObserverLog := preload("res://scripts/log.gd")
+const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
+
+const LANE_IDS: Array[String] = [
+	"settlements",
+	"infrastructure",
+	"migration",
+	"population",
+	"trade",
+	"organizations",
+	"institutions",
+	"technology",
+	"fragmentation",
+]
+const SIDECAR_TIMEOUT_SECONDS := 8.0
 
 const MARKER_LIMIT := 50
 const PREVIOUS_STACK_LIMIT := 16
 
 signal changed
+signal lane_changed(lane: String, state: Dictionary)
 
 
 var run_id := ""
@@ -39,6 +54,18 @@ var _previous: Array = []
 var _current_cursor: Variant = null
 var _requested_cursor: Variant = null
 var _limit_retried := false
+
+var _sidecar_get: Callable
+var _sidecar_clear: Callable
+var _read_scope: Dictionary = {}
+var _read_plan: Array = []
+var _queue: Array = []
+var _active: Dictionary = {}
+var _lanes: Dictionary = {}
+var _cursors: Dictionary = {}
+var _pages: Dictionary = {}
+var _lane_serial := 0
+var _pending_seek := false
 
 
 func set_request_sink(sink: Callable) -> void:
@@ -141,6 +168,316 @@ func invalidate_pending(reason: String) -> void:
 	if had_work:
 		ObserverLog.debug("history", "requests_invalidated reason=%s" % reason)
 		changed.emit()
+
+
+func set_sidecar_transport(get_callable: Callable, clear_callable: Callable) -> void:
+	_sidecar_get = get_callable
+	_sidecar_clear = clear_callable
+
+
+func set_read_scope(scope: Dictionary) -> void:
+	## A scope change removes every lane row immediately and rejects late work.
+	var changed_scope := (
+		_read_scope.is_empty()
+		or str(_read_scope.get("run_id", "")) != str(scope.get("run_id", ""))
+		or str(_read_scope.get("layout_id", "")) != str(scope.get("layout_id", ""))
+		or int(_read_scope.get("head", -1)) != int(scope.get("head", -1))
+		or int(_read_scope.get("credential_generation", -1)) != int(scope.get("credential_generation", -1))
+		or int(_read_scope.get("epoch", -1)) != int(scope.get("epoch", -1))
+	)
+	_read_scope = scope.duplicate(true)
+	if changed_scope:
+		_cancel_lane_work("scope_changed")
+		_lanes.clear()
+		_pages.clear()
+		_cursors.clear()
+		_lane_serial = 0
+
+
+func set_pending_seek(pending: bool) -> void:
+	_pending_seek = pending
+	if not pending:
+		_pump_lane()
+
+
+func request_read_plan(descriptors: Array) -> void:
+	## One current target read plan. Input order is preserved and only enabled
+	## lanes are queued; duplicate descriptors replace their lane.
+	var seen: Array = []
+	_read_plan = []
+	for descriptor in descriptors:
+		if typeof(descriptor) != TYPE_DICTIONARY:
+			continue
+		var lane := str(descriptor.get("lane", ""))
+		if lane not in LANE_IDS or lane in seen:
+			continue
+		seen.append(lane)
+		_read_plan.append(lane)
+		var existing: Dictionary = _lanes.get(lane, {})
+		var wanted_scope := str(descriptor.get("scope_key", ""))
+		if not existing.is_empty() and str(existing.get("scope_key", "")) == wanted_scope:
+			continue
+		_lanes[lane] = {
+			"lane": lane,
+			"status": "loading",
+			"reason_code": "",
+			"rows": [],
+			"coverage": descriptor.get("coverage", null),
+			"publication": descriptor.get("publication", null),
+			"window": descriptor.get("window", null),
+			"evidence_class": str(descriptor.get("evidence_class", "OBJECTIVE")),
+			"descriptor": descriptor.duplicate(true),
+			"scope_key": wanted_scope,
+			"page": 0,
+		}
+		_pages[lane] = 0
+		_cursors.erase(lane)
+		_queue.append(lane)
+		_lane_changed(lane)
+	for lane in _lanes.keys():
+		if lane not in seen:
+			_lanes.erase(lane)
+			_pages.erase(lane)
+			_cursors.erase(lane)
+	_pump_lane()
+	ObserverLog.debug(
+		"history",
+		"read_plan lanes=%s queued=%s" % [_read_plan.size(), _queue.size()],
+	)
+
+
+func retry_lane(lane: String) -> void:
+	if not _lanes.has(lane):
+		return
+	_queue.erase(lane)
+	_queue.push_front(lane)
+	_pages[lane] = 0
+	_cursors.erase(lane)
+	var state: Dictionary = _lanes[lane]
+	state["status"] = "loading"
+	state["reason_code"] = ""
+	_state(lane, state)
+	_pump_lane()
+
+
+func lane_state(lane: String) -> Dictionary:
+	if not _lanes.has(lane):
+		return HistoryMapModels.lane_state(lane, "off", "", [])
+	return (_lanes[lane] as Dictionary).duplicate(true)
+
+
+func lane_snapshot() -> Dictionary:
+	var result := {}
+	for lane in LANE_IDS:
+		result[lane] = lane_state(lane)
+	return result
+
+
+func handle_sidecar(route: String, body: Variant, reason: String, status: int) -> void:
+	if _active.is_empty() or str(_active.get("route", "")) != route:
+		ObserverLog.debug("history", "lane_ignored reason_code=stale_route")
+		return
+	var lane := str(_active.get("lane", ""))
+	var descriptor: Dictionary = _active.get("descriptor", {})
+	var request_scope: Dictionary = _active.get("scope", {})
+	_active = {}
+	if not _same_read_scope(request_scope):
+		ObserverLog.debug("history", "lane_ignored lane=%s reason_code=stale_scope" % lane)
+		_pump_lane()
+		return
+	if reason != "":
+		var code := _safe_reason(reason, status)
+		_finish_lane(lane, "unavailable", code, [], descriptor)
+		return
+	var parsed: Dictionary = _parse_lane(lane, body, descriptor)
+	if not bool(parsed.get("ok", false)):
+		_finish_lane(
+			lane,
+			"unavailable",
+			str(parsed.get("reason_code", "malformed_response")),
+			[],
+			descriptor,
+		)
+		return
+	if str(parsed.get("status", "available")) != "available":
+		_finish_lane(
+			lane,
+			"unavailable",
+			str(parsed.get("status", "source_unconfigured")),
+			[],
+			descriptor,
+			parsed,
+		)
+		return
+	var retained: Array = _lanes[lane].get("rows", [])
+	retained.append_array(parsed.get("rows", []))
+	_lanes[lane]["rows"] = retained
+	_lanes[lane]["coverage"] = parsed.get("coverage", descriptor.get("coverage", null))
+	_lanes[lane]["publication"] = parsed.get(
+		"publication", descriptor.get("publication", null)
+	)
+	var continuation: Variant = parsed.get("next_after_key", parsed.get("next_cursor", null))
+	var pages := int(_pages.get(lane, 0)) + 1
+	_pages[lane] = pages
+	if (
+		continuation != null
+		and pages < HistoryMapModels.MAX_PAGES
+		and retained.size() < HistoryMapModels.MAX_RETAINED
+	):
+		_cursors[lane] = continuation
+		_queue.push_front(lane)
+		_lanes[lane]["status"] = "loading"
+		_state(lane, _lanes[lane])
+		_pump_lane()
+		return
+	var truncated := continuation != null or retained.size() > HistoryMapModels.MAX_RETAINED
+	_finish_lane(
+		lane,
+		"partial" if truncated else ("empty" if retained.is_empty() else "available"),
+		"page_limit" if truncated else "",
+		retained,
+		descriptor,
+		parsed,
+	)
+	_pump_lane()
+
+
+func cancel_lanes(reason: String) -> void:
+	_cancel_lane_work(reason)
+	_lanes.clear()
+	_pages.clear()
+	_cursors.clear()
+
+
+func _pump_lane() -> void:
+	if _pending_seek or not _active.is_empty() or _queue.is_empty():
+		return
+	if not _sidecar_get.is_valid():
+		return
+	var lane := str(_queue.pop_front())
+	if not _lanes.has(lane):
+		_pump_lane()
+		return
+	var state: Dictionary = _lanes[lane]
+	var descriptor: Dictionary = state.get("descriptor", {})
+	_lane_serial += 1
+	var route := "history-lane-%d" % _lane_serial
+	var page := int(_pages.get(lane, 0)) + 1
+	_pages[lane] = page - 1  # completed pages; incremented on response
+	var expected: Dictionary = descriptor.get("expected", {}).duplicate(true)
+	expected["run_id"] = str(_read_scope.get("run_id", ""))
+	if not expected.has("tick"):
+		expected["tick"] = int(_read_scope.get("tick", -1))
+	if not expected.has("through_sequence"):
+		expected["through_sequence"] = null
+	descriptor["expected"] = expected
+	var query: Dictionary = descriptor.get("query", {}).duplicate(true)
+	query["limit"] = HistoryMapModels.PAGE_ROWS
+	var cursor: Variant = _cursors.get(lane, null)
+	if cursor != null:
+		if str(descriptor.get("cursor_param", "after_key")) == "cursor":
+			query["cursor"] = str(cursor)
+		else:
+			query["after_key"] = str(cursor)
+	_active = {
+		"lane": lane,
+		"route": route,
+		"descriptor": descriptor,
+		"scope": _read_scope.duplicate(true),
+	}
+	_sidecar_get.call(
+		route,
+		str(descriptor.get("path", "")),
+		query,
+		str(descriptor.get("capability", "inspection")),
+		"object",
+		HistoryMapModels.PAGE_ROWS,
+	)
+	_lanes[lane]["status"] = "loading"
+	_state(lane, _lanes[lane])
+	ObserverLog.debug(
+		"history",
+		"lane_requested lane=%s page=%s rows=%s" % [
+			lane, page, (_lanes[lane].get("rows", []) as Array).size(),
+		],
+	)
+
+
+func _parse_lane(lane: String, body: Variant, descriptor: Dictionary) -> Dictionary:
+	var kind := str(descriptor.get("kind", ""))
+	var expected: Dictionary = descriptor.get("expected", {})
+	match kind:
+		"objective_infrastructure":
+			return HistoryMapModels.parse_objective_infrastructure(body, expected)
+		"trade_window":
+			return HistoryMapModels.parse_trade_page(
+				body, expected, int(descriptor.get("window_index", -1))
+			)
+		"organization_first_observed":
+			return HistoryMapModels.parse_organization_first_observed(body, expected)
+		"fragmentation_windows":
+			return HistoryMapModels.parse_fragmentation_windows(body, expected)
+		"fragmentation_transitions":
+			return HistoryMapModels.parse_fragmentation_transitions(body, expected)
+		_:
+			return {"ok": false, "reason_code": "unsupported"}
+
+
+func _finish_lane(
+	lane: String,
+	status: String,
+	reason_code: String,
+	rows: Array,
+	descriptor: Dictionary,
+	parsed: Dictionary = {},
+) -> void:
+	var state := HistoryMapModels.lane_state(
+		lane,
+		status,
+		reason_code,
+		rows,
+		parsed.get("coverage", descriptor.get("coverage", null)),
+		parsed.get("publication", descriptor.get("publication", null)),
+		descriptor.get("window", null),
+		str(descriptor.get("evidence_class", "OBJECTIVE")),
+	)
+	_lanes[lane] = state
+	_lanes[lane]["descriptor"] = descriptor.duplicate(true)
+	_lanes[lane]["scope_key"] = str(descriptor.get("scope_key", ""))
+	_state(lane, state)
+	ObserverLog.debug(
+		"history",
+		"lane_finished lane=%s status=%s rows=%s reason=%s" % [
+			lane, status, rows.size(), reason_code,
+		],
+	)
+
+
+func _state(lane: String, state: Dictionary) -> void:
+	lane_changed.emit(lane, state.duplicate(true))
+
+
+func _lane_changed(lane: String) -> void:
+	if _lanes.has(lane):
+		_state(lane, _lanes[lane])
+
+
+func _cancel_lane_work(reason: String) -> void:
+	_queue.clear()
+	_active = {}
+	if _sidecar_clear.is_valid():
+		_sidecar_clear.call(reason)
+
+
+func _same_read_scope(scope: Dictionary) -> bool:
+	return (
+		str(scope.get("run_id", "")) == str(_read_scope.get("run_id", ""))
+		and str(scope.get("layout_id", "")) == str(_read_scope.get("layout_id", ""))
+		and int(scope.get("head", -1)) == int(_read_scope.get("head", -1))
+		and int(scope.get("credential_generation", -1))
+		== int(_read_scope.get("credential_generation", -1))
+		and int(scope.get("epoch", -1)) == int(_read_scope.get("epoch", -1))
+	)
 
 
 func handle_response(meta: Dictionary, body: Variant, reason: String, status: int) -> void:

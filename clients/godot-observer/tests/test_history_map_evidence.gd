@@ -1,0 +1,200 @@
+extends RefCounted
+
+const HistoryMapPlan := preload("res://scripts/presentation/history_map_plan.gd")
+const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
+
+const DIGEST := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+
+func run() -> Array:
+	var failures: Array = []
+	_check_objective_plan(failures)
+	_check_occupancy_comparison(failures)
+	_check_trade_parser(failures)
+	_check_organization_parser(failures)
+	_check_fragmentation_parser(failures)
+	return failures
+
+
+func _frame() -> Dictionary:
+	return {
+		"tick": 12,
+		"revision": 5,
+		"locations": [
+			{"location_id": "a", "name": "A", "region_id": "r1", "region_label": "R1"},
+			{"location_id": "b", "name": "B", "region_id": "r1", "region_label": "R1"},
+			{"location_id": "c", "name": "C", "region_id": null},
+		],
+		"structures": [
+			{"location_id": "a"},
+			{"location_id": "a"},
+			{"location_id": "b"},
+		],
+		"agents": [
+			{"entity_id": "one", "location_id": "a", "life_status": "alive"},
+			{"entity_id": "two", "location_id": "a", "life_status": "dead"},
+			{"entity_id": "three", "location_id": "b", "life_status": "alive", "journey": {
+				"origin_location_id": "b",
+				"destination_location_id": "a",
+				"phase": "preparing",
+			}},
+			{"entity_id": "four", "location_id": "c", "life_status": "alive"},
+			{"entity_id": "five", "location_id": "unknown", "life_status": "alive"},
+		],
+	}
+
+
+func _check_objective_plan(failures: Array) -> void:
+	var plan: Dictionary = HistoryMapPlan.from_frame(_frame())
+	if not bool(plan.get("ok", false)):
+		failures.append("objective plan failed")
+		return
+	if int(plan.get("living_total", -1)) != 4 or int(plan.get("unplaced_living", -1)) != 1:
+		failures.append("living totals should come from the full roster")
+	if int(plan.get("structure_total", -1)) != 3:
+		failures.append("structure total wrong")
+	var by_id := {}
+	for row in plan.get("locations", []):
+		by_id[str(row.get("location_id", ""))] = row
+	if int(by_id.get("a", {}).get("living", -1)) != 1:
+		failures.append("destination occupancy must not be synthesized for a journey")
+	if int(by_id.get("b", {}).get("living", -1)) != 1:
+		failures.append("a traveler must stay counted at the folded origin")
+	if int(by_id.get("a", {}).get("structures", -1)) != 2:
+		failures.append("structure counts must stay exact")
+	if int(by_id.get("c", {}).get("living", -1)) != 1:
+		failures.append("a zero-body layout location should still be listed")
+	if int(plan.get("journey_total", -1)) != 1 or int(plan.get("placed_journeys", -1)) != 1:
+		failures.append("journey endpoints should be preserved")
+	var journeys: Array = plan.get("journeys", [])
+	if str(journeys[0].get("origin", "")) != "b" or str(journeys[0].get("destination", "")) != "a":
+		failures.append("journey origin/destination drifted")
+	var regions := {}
+	for row in plan.get("regions", []):
+		regions[str(row.get("region_key", ""))] = row
+	if int(regions.get("r1", {}).get("living", -1)) != 2:
+		failures.append("region grouping should use frame membership")
+	if int(regions.get(HistoryMapPlan.UNASSIGNED, {}).get("living", -1)) != 1:
+		failures.append("unassigned region should stay visible")
+
+
+func _check_occupancy_comparison(failures: Array) -> void:
+	var first = HistoryMapPlan.from_frame(_frame())
+	var pinned: Dictionary = HistoryMapPlan.occupancy_snapshot(first)
+	var next := _frame()
+	next["tick"] = 20
+	next["agents"][0]["location_id"] = "c"
+	var compared: Dictionary = HistoryMapPlan.compare_occupancy(HistoryMapPlan.from_frame(next), pinned)
+	if not bool(compared.get("ok", false)):
+		failures.append("occupancy comparison failed")
+		return
+	var rows := {}
+	for row in compared.get("rows", []):
+		rows[str(row.get("location_id", ""))] = row
+	if int(rows.get("a", {}).get("change", 0)) != -1:
+		failures.append("decline should be signed")
+	if int(rows.get("c", {}).get("change", 0)) != 1:
+		failures.append("growth should be signed")
+	if str(rows.get("a", {}).get("direction", "")) != "declined":
+		failures.append("decline direction missing")
+
+
+func _trade_body(window_index: int, next_key: Variant = null) -> Dictionary:
+	return {
+		"schema_version": "observer-v4-representation-v1",
+		"run_id": "run-1",
+		"channel": "ANALYTICAL",
+		"family": "trade",
+		"requested_cursor": {"tick": 64, "through_sequence": null},
+		"resolved_cursor": {"tick": 64, "through_sequence": null},
+		"coverage": {"status": "available", "basis": "retained_publication", "completeness": "complete"},
+		"revision": "b".repeat(64),
+		"publication_id": DIGEST,
+		"rows": [{
+			"key": "corridor-1",
+			"corridor_id": "corridor-1",
+			"window_index": window_index,
+			"origin_id": "a",
+			"destination_id": "b",
+			"transfer_count": 3,
+		}],
+		"next_after_key": next_key,
+	}
+
+
+func _check_trade_parser(failures: Array) -> void:
+	var expected := {"run_id": "run-1", "family": "trade", "tick": 64, "through_sequence": null, "revision": null}
+	var parsed: Dictionary = HistoryMapModels.parse_trade_page(_trade_body(1), expected, 1)
+	if not bool(parsed.get("ok", false)) or (parsed.get("rows", []) as Array).size() != 1:
+		failures.append("trade page should parse its retained window: %s" % str(parsed.get("reason_code", "")))
+	var mismatch: Dictionary = HistoryMapModels.parse_trade_page(_trade_body(2), expected, 1)
+	if bool(mismatch.get("ok", false)):
+		failures.append("a row from another trade window must fail closed")
+
+
+func _check_organization_parser(failures: Array) -> void:
+	var expected := {
+		"as_of": 12,
+		"first_seen_boundary": 12,
+		"snapshot_digest": DIGEST,
+	}
+	var body := {
+		"snapshot_digest": DIGEST,
+		"publication_id": "org-edge-1",
+		"as_of": 12,
+		"ticks_committed": 12,
+		"last_covered_boundary": 12,
+		"coverage": [{"status": "captured", "count": 1}],
+		"items": [{
+			"node_id": "org-node-1",
+			"owner_agent_id": "owner-1",
+			"organization_id": "org-1",
+			"creation_tick": 12,
+			"first_seen_boundary": 12,
+		}],
+		"next_cursor": null,
+	}
+	var parsed: Dictionary = HistoryMapModels.parse_organization_first_observed(body, expected)
+	if not bool(parsed.get("ok", false)) or (parsed.get("rows", []) as Array).size() != 1:
+		failures.append("organization first observation page failed")
+	var other: Dictionary = HistoryMapModels.parse_organization_first_observed(
+		body, {"as_of": 12, "first_seen_boundary": 11, "snapshot_digest": DIGEST}
+	)
+	if bool(other.get("ok", false)):
+		failures.append("a node first observed elsewhere must fail closed")
+
+
+func _check_fragmentation_parser(failures: Array) -> void:
+	var expected := {"snapshot_digest": DIGEST, "target_window_start": 64}
+	var body := {
+		"snapshot_digest": DIGEST,
+		"items": [
+			{
+				"transition_id": "t1",
+				"source_id": "civ-a",
+				"target_id": "civ-b",
+				"source_window_start": 32,
+				"target_window_start": 64,
+				"labels": ["fragmentation"],
+				"added_region_ids": [],
+				"removed_region_ids": ["r2"],
+			},
+			{
+				"transition_id": "t2",
+				"source_id": "civ-a",
+				"target_id": "civ-c",
+				"source_window_start": 32,
+				"target_window_start": 64,
+				"labels": ["continuation"],
+				"added_region_ids": [],
+				"removed_region_ids": [],
+			},
+		],
+	}
+	var parsed: Dictionary = HistoryMapModels.parse_fragmentation_transitions(body, expected)
+	if not bool(parsed.get("ok", false)) or (parsed.get("rows", []) as Array).size() != 1:
+		failures.append("only fragmentation-labelled transitions may be admitted")
+	var other := body.duplicate(true)
+	other["items"][0]["target_window_start"] = 96
+	if bool(HistoryMapModels.parse_fragmentation_transitions(other, expected).get("ok", false)):
+		failures.append("a transition from another target window must fail closed")

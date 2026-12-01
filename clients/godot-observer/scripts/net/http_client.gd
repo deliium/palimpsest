@@ -60,7 +60,13 @@ func _ready() -> void:
 	_http.request_completed.connect(_on_completed)
 
 
-func get_json(url: String, route: String, token: String, expected_root: String = "object") -> void:
+func get_json(
+	url: String,
+	route: String,
+	token: String,
+	expected_root: String = "object",
+	timeout_seconds: float = 20.0,
+) -> void:
 	if expected_root not in ["object", "array"]:
 		expected_root = "object"
 	if _queue.size() >= MAX_QUEUED_REQUESTS:
@@ -75,6 +81,7 @@ func get_json(url: String, route: String, token: String, expected_root: String =
 		"route": route,
 		"token": token,
 		"expected_root": expected_root,
+		"timeout": clampf(timeout_seconds, 1.0, 60.0),
 	})
 	_request_count += 1
 	ObserverLog.debug("http", "queued route=%s depth=%s" % [route, _queue.size()])
@@ -96,6 +103,7 @@ func _pump() -> void:
 		return
 	_active = _queue.pop_front()
 	var headers := build_headers(str(_active.get("token", "")))
+	_http.timeout = float(_active.get("timeout", 20.0))
 	var err := _http.request(str(_active["url"]), headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		var route := str(_active["route"])

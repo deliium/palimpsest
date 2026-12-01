@@ -125,7 +125,7 @@ the meaning of a frame, event or publication. The roadmap sets milestone scope.
 - [x] Task 2: Connect history mode to the accepted-frame playback path ([details](phase-01-timeline.md#task-2-connect-history-mode-to-the-accepted-frame-playback-path)) (depends on 1)
 
 ### Phase 2: Replay-derived facts and retained evidence
-- [ ] Task 3: Assemble objective facts and isolate sidecar reads ([details](phase-02-evidence.md#task-3-assemble-objective-facts-and-isolate-sidecar-reads)) (depends on 1, 2)
+- [x] Task 3: Assemble objective facts and isolate sidecar reads ([details](phase-02-evidence.md#task-3-assemble-objective-facts-and-isolate-sidecar-reads)) (depends on 1, 2)
 - [ ] Task 4: Attach all nine channels with explicit temporal meaning ([details](phase-02-evidence.md#task-4-attach-all-nine-channels-with-explicit-temporal-meaning)) (depends on 3)
 
 ### Phase 3: Markers and rendering

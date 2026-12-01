@@ -548,18 +548,46 @@ def civilization_analytics_transitions(
     codec = _codec(request)
     selectors = _selectors(
         request,
-        frozenset({"snapshot", "civilization_id", "through_tick", "limit", "cursor"}),
+        frozenset(
+            {
+                "snapshot",
+                "civilization_id",
+                "through_tick",
+                "target_window_start",
+                "limit",
+                "cursor",
+            }
+        ),
     )
     digest = _snapshot_digest(selectors.get("snapshot"))
     snapshot, actual = _load(reader, run_id, digest)
     civilization_id = selectors.get("civilization_id")
     through_tick = _tick(selectors.get("through_tick"), default=None)
+    target_window_start = _tick(
+        selectors.get("target_window_start"), default=None
+    )
     limit = _limit(selectors.get("limit"))
     if through_tick is not None and through_tick > snapshot.ticks_committed:
         raise bad_request(code="civilization_analytics_query_invalid")
-    fingerprint = _fingerprint(
-        "transitions", civilization_id, through_tick, limit
-    )
+    if target_window_start is not None:
+        if (
+            target_window_start % 32 != 0
+            or target_window_start > snapshot.ticks_committed
+            or (
+                through_tick is not None
+                and target_window_start > through_tick
+            )
+        ):
+            raise bad_request(code="civilization_analytics_query_invalid")
+    fingerprint_args: list[object] = [
+        "transitions",
+        civilization_id,
+        through_tick,
+        limit,
+    ]
+    if target_window_start is not None:
+        fingerprint_args.append(target_window_start)
+    fingerprint = _fingerprint(*fingerprint_args)
     offset = _offset(
         selectors.get("cursor"),
         codec=codec,
@@ -573,6 +601,10 @@ def civilization_analytics_transitions(
         row
         for row in snapshot.transitions
         if (through_tick is None or row.target_window_start <= through_tick)
+        and (
+            target_window_start is None
+            or row.target_window_start == target_window_start
+        )
         and (
             civilization_id is None
             or row.source_id == civilization_id

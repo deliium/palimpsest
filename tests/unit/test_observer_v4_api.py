@@ -329,6 +329,27 @@ async def test_retained_boundary_mismatch_is_outside_coverage() -> None:
 
 
 @pytest.mark.asyncio
+async def test_trade_window_selector_requires_trade_and_tick() -> None:
+    app = _app(
+        _settings(api_debug_enabled=True, api_debug_credential=SecretStr(_DEBUG))
+    )
+    async with _client(app) as client:
+        objective = await client.get(
+            _url("OBJECTIVE", "infrastructure"),
+            params={"tick": "64", "window_index": "0"},
+        )
+        missing_tick = await client.get(
+            _url("ANALYTICAL", "trade"),
+            params={"window_index": "0"},
+            headers={"x-palimpsest-token": _DEBUG},
+        )
+    assert objective.status_code == 400
+    assert objective.json()["code"] == "invalid_observer_v4_query"
+    assert missing_tick.status_code == 400
+    assert missing_tick.json()["code"] == "invalid_observer_v4_query"
+
+
+@pytest.mark.asyncio
 async def test_revision_mismatch_is_conflict() -> None:
     app = _app(_settings())
     async with _client(app) as client:

@@ -184,8 +184,14 @@ async def test_authorized_malformed_selectors_are_bad_request(tmp_path: Path) ->
             f"?snapshot={ref.digest}&snapshot={ref.digest}",
             headers=HEADERS,
         )
+        misaligned = await client.get(
+            f"/v1/simulations/{_RUN}/civilization-analytics/transitions",
+            headers=HEADERS,
+            params={"snapshot": ref.digest, "target_window_start": "33"},
+        )
     assert response.status_code == 400
     assert duplicate.status_code == 400
+    assert misaligned.status_code == 400
 
 
 def test_create_app_attaches_reader_only_with_both_settings(tmp_path: Path) -> None:

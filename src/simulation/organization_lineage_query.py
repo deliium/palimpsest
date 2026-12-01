@@ -132,6 +132,7 @@ def select_organization_lineage_nodes(
     snapshot: OrganizationLineageSnapshot,
     *,
     as_of: int | None = None,
+    first_seen_boundary: int | None = None,
     offset: int = 0,
     limit: int = 50,
 ) -> OrganizationLineageQueryPage:
@@ -140,12 +141,21 @@ def select_organization_lineage_nodes(
     if type(snapshot) is not OrganizationLineageSnapshot:
         _fail("organization_lineage_query_invalid")
     boundary = _require_as_of(snapshot, as_of)
+    if first_seen_boundary is not None:
+        if type(first_seen_boundary) is not int or first_seen_boundary < 0:
+            _fail("organization_lineage_first_seen_invalid")
+        if first_seen_boundary > boundary:
+            _fail("organization_lineage_first_seen_invalid")
     nodes = tuple(
         sorted(
             (
                 node
                 for node in snapshot.nodes
                 if node.first_seen_boundary <= boundary
+                and (
+                    first_seen_boundary is None
+                    or node.first_seen_boundary == first_seen_boundary
+                )
             ),
             key=lambda row: row.node_id,
         )

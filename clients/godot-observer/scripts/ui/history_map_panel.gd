@@ -29,6 +29,7 @@ var _title: Label
 var _mode_button: Button
 var _refresh: Button
 var _runtime: Label
+var _objective: Label
 var _head_label: Label
 var _status: Label
 var _range: Button
@@ -86,6 +87,10 @@ func _ensure_layout() -> void:
 	_runtime.name = "Runtime"
 	_runtime.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_runtime)
+	_objective = Label.new()
+	_objective.name = "Objective"
+	_objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_objective)
 	_head_label = Label.new()
 	_head_label.name = "Head"
 	_head_label.text = "Range not loaded"
@@ -219,6 +224,7 @@ func _bind_existing() -> void:
 	if _refresh != null:
 		_refresh.pressed.connect(func() -> void: refresh_requested.emit())
 	_runtime = get_node_or_null("Column/Runtime") as Label
+	_objective = get_node_or_null("Column/Objective") as Label
 	_head_label = get_node_or_null("Column/Head") as Label
 	_status = get_node_or_null("Column/Status") as Label
 	_range = get_node_or_null("Column/LoadRange") as Button
@@ -317,6 +323,27 @@ func apply_runtime(runtime: Dictionary) -> void:
 			set_status("History unavailable (%s)" % (reason if reason != "" else "unavailable"))
 		_:
 			pass
+
+
+func apply_history_plan(plan: Dictionary) -> void:
+	if _objective == null:
+		return
+	if plan.is_empty() or not bool(plan.get("ok", false)):
+		_objective.text = "No accepted objective frame"
+		return
+	var suffix: Array[String] = []
+	if int(plan.get("unplaced_living", 0)) > 0:
+		suffix.append("unplaced living %d" % int(plan.get("unplaced_living", 0)))
+	if int(plan.get("unplaced_journeys", 0)) > 0:
+		suffix.append("unplaced journeys %d" % int(plan.get("unplaced_journeys", 0)))
+	_objective.text = "Tick %d · living %d · locations %d · structures %d · journeys %d%s" % [
+		int(plan.get("tick", -1)),
+		int(plan.get("living_total", 0)),
+		int(plan.get("location_count", 0)),
+		int(plan.get("structure_total", 0)),
+		int(plan.get("journey_total", 0)),
+		(" · " + " · ".join(suffix)) if not suffix.is_empty() else "",
+	]
 
 
 func _on_mode_pressed() -> void:

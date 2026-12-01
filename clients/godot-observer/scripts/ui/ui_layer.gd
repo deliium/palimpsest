@@ -800,6 +800,12 @@ func apply_history_runtime(runtime: Dictionary) -> void:
 		panel.apply_runtime(runtime)
 
 
+func apply_history_plan(plan: Dictionary) -> void:
+	var panel = get_node_or_null("HistoryMapPanel")
+	if panel != null and panel.has_method("apply_history_plan"):
+		panel.apply_history_plan(plan)
+
+
 func history_panel() -> Node:
 	return get_node_or_null("HistoryMapPanel")
 

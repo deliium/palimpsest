@@ -23,8 +23,10 @@ from infrastructure.logging import get_logger
 from infrastructure.settings import Settings
 from observer.v4_representations import (
     MAX_OBSERVER_V4_ROWS,
+    ObserverV4Family,
     ObserverV4Gate,
     ObserverV4Pair,
+    ObserverV4RepresentationChannel,
     RepresentationLookupError,
     observer_v4_pair,
 )
@@ -38,7 +40,15 @@ _TOKEN_RE: Final[re.Pattern[str]] = re.compile(
 _REVISION_RE: Final[re.Pattern[str]] = re.compile(r"^[a-f0-9]{64}$")
 _KEY_RE: Final[re.Pattern[str]] = re.compile(r"^[\x21-\x7e]{1,256}$")
 _ALLOWED_QUERY: Final[frozenset[str]] = frozenset(
-    {"tick", "through_sequence", "limit", "revision", "after_key", "publication_id"}
+    {
+        "tick",
+        "through_sequence",
+        "limit",
+        "revision",
+        "after_key",
+        "publication_id",
+        "window_index",
+    }
 )
 
 
@@ -129,6 +139,16 @@ async def get_observer_representation(
         not pair.supports_publication or _TOKEN_RE.fullmatch(publication_id) is None
     ):
         raise bad_request(code="invalid_observer_v4_query")
+    window_index = _nonnegative_int(values, "window_index")
+    if window_index is not None:
+        if (
+            pair.family is not ObserverV4Family.TRADE
+            or pair.channel is not ObserverV4RepresentationChannel.ANALYTICAL
+            or tick is None
+            or through_sequence is not None
+            or 32 * (window_index + 1) > tick
+        ):
+            raise bad_request(code="invalid_observer_v4_query")
     admission = _admission(request, settings)
     if not admission.try_acquire_read():
         _LOGGER.warning(
@@ -148,6 +168,7 @@ async def get_observer_representation(
                 revision=revision,
                 after_key=after_key,
                 publication_id=publication_id,
+                window_index=window_index,
             ),
         )
     finally:

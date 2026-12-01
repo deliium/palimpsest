@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Final, Literal, cast
 
@@ -121,6 +121,7 @@ class ObserverV4Query:
     revision: str | None = None
     after_key: str | None = None
     publication_id: str | None = None
+    window_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +227,15 @@ class ObserverV4ReadService:
             raise bad_request(code="invalid_observer_v4_query", run_id=run_id)
         if query.limit < 1 or query.limit > self._max_page_size:
             raise bad_request(code="invalid_observer_v4_query", run_id=run_id)
+        if query.window_index is not None:
+            if (
+                query.window_index < 0
+                or pair.family is not ObserverV4Family.TRADE
+                or query.tick is None
+                or query.through_sequence is not None
+                or 32 * (query.window_index + 1) > query.tick
+            ):
+                raise bad_request(code="invalid_observer_v4_query", run_id=run_id)
         objective_family = _OBJECTIVE_FAMILY.get(pair.family)
         history = await self._observer.resolve_v4_history(
             run_id,
@@ -416,6 +426,15 @@ class ObserverV4ReadService:
                 revision=None,
                 publication_id=None,
             )
+        if query.window_index is not None:
+            if 32 * (query.window_index + 1) > boundary.tick:
+                raise bad_request(code="invalid_observer_v4_query", run_id=run_id)
+            filtered = tuple(
+                row
+                for row in projection.rows
+                if getattr(row, "window_index", None) == query.window_index
+            )
+            projection = replace(projection, rows=filtered)
         coverage = _coverage_available(
             basis=ObserverV4EvidenceBasis.RETAINED_PUBLICATION,
             completeness=projection.completeness,
@@ -426,6 +445,8 @@ class ObserverV4ReadService:
             or projection.publication_id
             or f"retained:{pair.family.value}"
         )
+        if query.window_index is not None:
+            fingerprint = f"{fingerprint}|window_index={query.window_index}"
         revision = compute_observer_v4_revision(
             run_id=run_id,
             family=pair.family,

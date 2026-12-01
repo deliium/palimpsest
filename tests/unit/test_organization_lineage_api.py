@@ -253,6 +253,32 @@ async def test_auth_and_disabled(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_first_seen_selector_is_exact_and_bounded(tmp_path: Path) -> None:
+    snapshot = _seed(tmp_path)
+    async with _client(tmp_path, clock=[1000.0]) as client:
+        exact = await client.get(
+            f"/v1/simulations/{_RUN}/organizations/historical-lineage",
+            headers=HEADERS,
+            params={
+                "as_of": str(snapshot.last_covered_boundary),
+                "first_seen_boundary": str(snapshot.nodes[0].first_seen_boundary),
+            },
+        )
+        invalid = await client.get(
+            f"/v1/simulations/{_RUN}/organizations/historical-lineage",
+            headers=HEADERS,
+            params={"as_of": "0", "first_seen_boundary": "1"},
+        )
+    assert exact.status_code == 200
+    assert all(
+        item["first_seen_boundary"] == snapshot.nodes[0].first_seen_boundary
+        for item in exact.json()["items"]
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["code"] == "organization_lineage_first_seen_invalid"
+
+
+@pytest.mark.asyncio
 async def test_missing_publication(tmp_path: Path) -> None:
     async with _client(tmp_path, clock=[1000.0]) as client:
         response = await client.get(

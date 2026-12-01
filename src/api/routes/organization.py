@@ -762,6 +762,7 @@ def organization_historical_lineage_nodes(
     request: Request,
     response: Response,
     as_of: int | None = Query(default=None, ge=0),
+    first_seen_boundary: int | None = Query(default=None, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
     cursor: str | None = Query(default=None),
     settings: Settings = Depends(get_settings),
@@ -774,11 +775,14 @@ def organization_historical_lineage_nodes(
     codec = _codec(request)
     loaded = _load_history(_history_reader(reader), run_id)
     publication_id = organization_lineage_publication_id(loaded.snapshot_digest)
+    fingerprint_filters: dict[str, object] = {"as_of": as_of}
+    if first_seen_boundary is not None:
+        fingerprint_filters["first_seen_boundary"] = first_seen_boundary
     fingerprint = organization_query_fingerprint(
         run_id,
         publication_id,
         _PURPOSE_HISTORY_NODES,
-        {"as_of": as_of},
+        fingerprint_filters,
     )
     offset = 0
     if cursor:
@@ -795,6 +799,7 @@ def organization_historical_lineage_nodes(
         page = select_organization_lineage_nodes(
             loaded.snapshot,
             as_of=as_of,
+            first_seen_boundary=first_seen_boundary,
             offset=offset,
             limit=limit,
         )

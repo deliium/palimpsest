@@ -1,0 +1,304 @@
+extends RefCounted
+
+## Strict, bounded history-lane parsing.
+##
+## Every parser receives already-decoded JSON and returns safe presentation
+## rows. Unknown, stale, or mismatched identities fail closed. Coverage and
+## publication metadata are preserved instead of being flattened into "no data".
+
+const MultiscaleModels := preload("res://scripts/protocol/multiscale_models.gd")
+const V4ObjectiveModels := preload("res://scripts/protocol/v4_objective_models.gd")
+const ObserverLog := preload("res://scripts/log.gd")
+
+const PAGE_ROWS := 25
+const MAX_PAGES := 4
+const MAX_RETAINED := 100
+const MAX_PAGE_BYTES := 1048576
+const WINDOW_TICKS := 32
+
+const STATUSES := ["loading", "available", "empty", "partial", "unavailable", "off"]
+const REASON_CODES := [
+	"",
+	"restricted",
+	"debug_required",
+	"not_captured",
+	"feature_disabled",
+	"source_unconfigured",
+	"outside_coverage",
+	"boundary_not_retained",
+	"boundary_unavailable",
+	"publication_required",
+	"cursor_rejected",
+	"stale_scope",
+	"malformed_response",
+	"timeout",
+	"overloaded",
+	"page_limit",
+	"request_failed",
+	"unsupported",
+]
+
+
+static func lane_state(
+	lane: String,
+	status: String,
+	reason_code: String,
+	rows: Array,
+	coverage: Variant = null,
+	publication: Variant = null,
+	window: Variant = null,
+	evidence_class: String = "OBJECTIVE",
+) -> Dictionary:
+	var normalized := status if status in STATUSES else "unavailable"
+	var reason := reason_code if reason_code in REASON_CODES else "malformed_response"
+	if normalized == "available" and rows.is_empty() and str(reason) == "":
+		normalized = "empty"
+	return {
+		"lane": lane,
+		"status": normalized,
+		"reason_code": reason,
+		"rows": rows.slice(0, MAX_RETAINED),
+		"row_count": rows.size(),
+		"retained": mini(rows.size(), MAX_RETAINED),
+		"truncated": rows.size() > MAX_RETAINED,
+		"coverage": coverage,
+		"publication": publication,
+		"window": window,
+		"evidence_class": evidence_class,
+	}
+
+
+static func parse_objective_infrastructure(body: Variant, expected: Dictionary) -> Dictionary:
+	var parsed: Dictionary = V4ObjectiveModels.parse_page(body, "infrastructure")
+	if not bool(parsed.get("ok", false)):
+		return _failure(str(parsed.get("reason_code", "invalid_json")))
+	var page: Dictionary = parsed["page"]
+	if str(page.get("run_id", "")) != str(expected.get("run_id", "")):
+		return _failure("run_mismatch")
+	var resolved: Variant = page.get("resolved_cursor", null)
+	if typeof(resolved) != TYPE_DICTIONARY or resolved.get("tick", null) != expected.get("tick", null):
+		return _failure("cursor_mismatch")
+	if resolved.get("through_sequence", null) != expected.get("through_sequence", null):
+		return _failure("cursor_mismatch")
+	var coverage: Dictionary = page.get("coverage", {})
+	var rows: Array = []
+	for row in page.get("rows", []):
+		var location_id: Variant = row.get("location_id", null)
+		var origin_id: Variant = row.get("origin_id", null)
+		var destination_id: Variant = row.get("destination_id", null)
+		rows.append({
+			"key": str(row.get("key", "")),
+			"asset_id": str(row.get("asset_id", "")),
+			"kind": str(row.get("kind", "")),
+			"status": str(row.get("status", "")),
+			"integrity": float(row.get("integrity", 0.0)),
+			"location_id": null if location_id == null else str(location_id),
+			"origin_id": null if origin_id == null else str(origin_id),
+			"destination_id": null if destination_id == null else str(destination_id),
+			"placed": location_id != null or (origin_id != null and destination_id != null),
+		})
+	return {
+		"ok": true,
+		"reason_code": "",
+		"status": str(coverage.get("status", "")),
+		"coverage": coverage.duplicate(true),
+		"revision": page.get("revision", null),
+		"publication_id": page.get("publication_id", null),
+		"rows": rows,
+		"next_after_key": page.get("next_after_key", null),
+	}
+
+
+static func parse_trade_page(body: Variant, expected: Dictionary, window_index: int) -> Dictionary:
+	var parsed: Dictionary = MultiscaleModels.parse_v4_page(body, expected)
+	if not bool(parsed.get("ok", false)):
+		return _failure(str(parsed.get("reason_code", "invalid_json")))
+	var page: Dictionary = parsed
+	var rows: Array = []
+	for row in page.get("rows", []):
+		if int(row.get("window_index", -1)) != window_index:
+			return _failure("window_mismatch")
+		rows.append({
+			"key": str(row.get("key", "")),
+			"corridor_id": str(row.get("corridor_id", "")),
+			"window_index": int(row.get("window_index", -1)),
+			"origin_id": str(row.get("origin_id", "")),
+			"destination_id": str(row.get("destination_id", "")),
+			"transfer_count": int(row.get("transfer_count", 0)),
+			"placed": false,
+		})
+	rows.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
+		if int(left.get("window_index", 0)) != int(right.get("window_index", 0)):
+			return int(left.get("window_index", 0)) < int(right.get("window_index", 0))
+		if str(left.get("corridor_id", "")) != str(right.get("corridor_id", "")):
+			return str(left.get("corridor_id", "")) < str(right.get("corridor_id", ""))
+		if str(left.get("origin_id", "")) != str(right.get("origin_id", "")):
+			return str(left.get("origin_id", "")) < str(right.get("origin_id", ""))
+		return str(left.get("destination_id", "")) < str(right.get("destination_id", ""))
+	)
+	return {
+		"ok": true,
+		"reason_code": "",
+		"status": str(page.get("status", "available")),
+		"coverage": page.get("coverage", null),
+		"revision": page.get("revision", null),
+		"publication_id": page.get("publication_id", null),
+		"rows": rows,
+		"next_after_key": page.get("next_after_key", null),
+		"window_index": window_index,
+	}
+
+
+static func parse_organization_first_observed(body: Variant, expected: Dictionary) -> Dictionary:
+	if typeof(body) != TYPE_DICTIONARY:
+		return _failure("invalid_json")
+	var digest := str(body.get("snapshot_digest", ""))
+	var publication_id := str(body.get("publication_id", ""))
+	var as_of: Variant = body.get("as_of", null)
+	var wanted_boundary := int(expected.get("first_seen_boundary", -1))
+	if not _is_digest(digest) or publication_id == "" or not _is_nonneg(as_of):
+		return _failure("malformed_response")
+	if int(as_of) != int(expected.get("as_of", -1)):
+		return _failure("cursor_mismatch")
+	if digest != str(expected.get("snapshot_digest", digest)):
+		return _failure("run_mismatch")
+	var coverage: Variant = body.get("coverage", [])
+	if typeof(coverage) != TYPE_ARRAY:
+		return _failure("malformed_response")
+	var items: Variant = body.get("items", [])
+	if typeof(items) != TYPE_ARRAY:
+		return _failure("malformed_response")
+	var rows: Array = []
+	for item in items:
+		if typeof(item) != TYPE_DICTIONARY:
+			return _failure("malformed_response")
+		var first_seen: Variant = item.get("first_seen_boundary", null)
+		if not _is_nonneg(first_seen) or int(first_seen) != wanted_boundary:
+			return _failure("first_seen_mismatch")
+		if str(item.get("node_id", "")) == "":
+			return _failure("malformed_response")
+		rows.append({
+			"node_id": str(item.get("node_id", "")),
+			"owner_agent_id": str(item.get("owner_agent_id", "")),
+			"organization_id": str(item.get("organization_id", "")),
+			"creation_tick": int(item.get("creation_tick", 0)),
+			"first_seen_boundary": int(first_seen),
+			"placed": false,
+		})
+	return {
+		"ok": true,
+		"reason_code": "",
+		"status": "available",
+		"coverage": coverage.duplicate(true),
+		"publication": {
+			"snapshot_digest": digest,
+			"publication_id": publication_id,
+			"as_of": int(as_of),
+		},
+		"rows": rows,
+		"next_cursor": body.get("next_cursor", null),
+	}
+
+
+static func parse_fragmentation_windows(body: Variant, expected: Dictionary) -> Dictionary:
+	if typeof(body) != TYPE_DICTIONARY:
+		return _failure("invalid_json")
+	if str(body.get("snapshot_digest", "")) != str(expected.get("snapshot_digest", "")):
+		return _failure("run_mismatch")
+	var items: Variant = body.get("items", [])
+	if typeof(items) != TYPE_ARRAY:
+		return _failure("malformed_response")
+	var rows: Array = []
+	for item in items:
+		if typeof(item) != TYPE_DICTIONARY:
+			return _failure("malformed_response")
+		if not _is_nonneg(item.get("tick_start", null)) or not _is_nonneg(item.get("tick_end", null)):
+			return _failure("malformed_response")
+		rows.append({
+			"window_start": int(item.get("tick_start", 0)),
+			"window_end": int(item.get("tick_end", 0)),
+			"window_index": int(item.get("window_index", 0)),
+			"status": str(item.get("status", "")),
+			"complete": str(item.get("status", "")) == "matched",
+		})
+	return {
+		"ok": true,
+		"reason_code": "",
+		"status": "available",
+		"publication": {"snapshot_digest": str(body.get("snapshot_digest", ""))},
+		"rows": rows,
+		"next_cursor": body.get("next_cursor", null),
+	}
+
+
+static func parse_fragmentation_transitions(body: Variant, expected: Dictionary) -> Dictionary:
+	if typeof(body) != TYPE_DICTIONARY:
+		return _failure("invalid_json")
+	if str(body.get("snapshot_digest", "")) != str(expected.get("snapshot_digest", "")):
+		return _failure("run_mismatch")
+	var wanted := int(expected.get("target_window_start", -1))
+	var items: Variant = body.get("items", [])
+	if typeof(items) != TYPE_ARRAY:
+		return _failure("malformed_response")
+	var rows: Array = []
+	for item in items:
+		if typeof(item) != TYPE_DICTIONARY:
+			return _failure("malformed_response")
+		if int(item.get("target_window_start", -1)) != wanted:
+			return _failure("window_mismatch")
+		var labels: Array = item.get("labels", [])
+		if typeof(labels) != TYPE_ARRAY:
+			return _failure("malformed_response")
+		if "fragmentation" not in labels:
+			continue
+		rows.append({
+			"transition_id": str(item.get("transition_id", "")),
+			"source_id": str(item.get("source_id", "")),
+			"target_id": str(item.get("target_id", "")),
+			"source_window_start": int(item.get("source_window_start", 0)),
+			"target_window_start": int(item.get("target_window_start", 0)),
+			"added_region_ids": item.get("added_region_ids", []).duplicate() if typeof(item.get("added_region_ids", [])) == TYPE_ARRAY else [],
+			"removed_region_ids": item.get("removed_region_ids", []).duplicate() if typeof(item.get("removed_region_ids", [])) == TYPE_ARRAY else [],
+			"labels": labels.duplicate(),
+			"placed": false,
+		})
+	return {
+		"ok": true,
+		"reason_code": "",
+		"status": "available",
+		"publication": {"snapshot_digest": str(body.get("snapshot_digest", ""))},
+		"rows": rows,
+		"next_cursor": body.get("next_cursor", null),
+	}
+
+
+static func is_debug_lane(lane: String) -> bool:
+	return lane in [
+		"settlements",
+		"trade",
+		"organizations",
+		"institutions",
+		"technology",
+		"fragmentation",
+	]
+
+
+static func _failure(reason_code: String) -> Dictionary:
+	return {"ok": false, "reason_code": reason_code}
+
+
+static func _is_digest(value: String) -> bool:
+	if value.length() != 64:
+		return false
+	for index in value.length():
+		if not "0123456789abcdef".contains(value.substr(index, 1)):
+			return false
+	return true
+
+
+static func _is_nonneg(value: Variant) -> bool:
+	if typeof(value) == TYPE_INT:
+		return int(value) >= 0
+	if typeof(value) == TYPE_FLOAT:
+		return is_finite(value) and float(value) == floor(float(value)) and float(value) >= 0.0
+	return false

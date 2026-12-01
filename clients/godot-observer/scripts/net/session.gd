@@ -112,6 +112,7 @@ var civilization
 var multiscale
 var history
 var _http: Node
+var _history_http: Node
 var _stream: Node
 var _pending := {}
 var _seek_meta := {}
@@ -213,6 +214,14 @@ func _ready() -> void:
 	history = HistoryMapSourceScript.new()
 	history.set_request_sink(Callable(self, "_request_path"))
 	history.changed.connect(_on_history_source_changed)
+	_history_http = HttpClient.new()
+	_history_http.name = "HistoryHttpClient"
+	add_child(_history_http)
+	_history_http.get_completed.connect(_on_history_http)
+	history.set_sidecar_transport(
+		Callable(self, "_history_sidecar_get"),
+		Callable(self, "_history_sidecar_clear"),
+	)
 	_history_debounce = Timer.new()
 	_history_debounce.one_shot = true
 	_history_debounce.wait_time = float(HISTORY_DEBOUNCE_MS) / 1000.0
@@ -1450,6 +1459,73 @@ func history_snapshot() -> Dictionary:
 	return history.snapshot()
 
 
+func history_lane_snapshot() -> Dictionary:
+	if history == null:
+		return {}
+	return history.lane_snapshot()
+
+
+func set_history_read_scope(scope: Dictionary) -> void:
+	if history == null:
+		return
+	var next := scope.duplicate(true)
+	next["run_id"] = run_id
+	next["layout_id"] = _layout_id
+	next["head"] = int(history.head)
+	next["epoch"] = _history_epoch
+	next["credential_generation"] = _credential_generation
+	history.set_read_scope(next)
+
+
+func request_history_read_plan(descriptors: Array) -> void:
+	if history != null and _history_mode:
+		history.request_read_plan(descriptors)
+
+
+func retry_history_lane(lane: String) -> void:
+	if history != null and _history_mode:
+		history.retry_lane(lane)
+
+
+func set_history_pending_seek(pending: bool) -> void:
+	if history != null:
+		history.set_pending_seek(pending)
+
+
+func _history_sidecar_get(
+	route: String,
+	path: String,
+	query: Dictionary,
+	capability: String,
+	expected_root: String,
+	_limit: int,
+) -> void:
+	if _history_http == null:
+		history.handle_sidecar(route, null, "request_failed", 0)
+		return
+	var built: Dictionary = Urls.build_get(origin, path, query)
+	if not bool(built.get("ok", false)):
+		history.handle_sidecar(route, null, str(built.get("reason_code", "request_failed")), 0)
+		return
+	_history_http.get_json(
+		str(built["url"]),
+		route,
+		_token_for(capability),
+		expected_root,
+		8.0,
+	)
+
+
+func _history_sidecar_clear(_reason: String) -> void:
+	if _history_http != null:
+		_history_http.clear_queue()
+
+
+func _on_history_http(route: String, status: int, body: Variant, reason_code: String) -> void:
+	if history != null:
+		history.handle_sidecar(route, body, reason_code, status)
+
+
 func is_history_mode() -> bool:
 	return _history_mode
 
@@ -1502,6 +1578,7 @@ func enter_history() -> void:
 	_pending_focus = {}
 	_cancel_http("history_entry")
 	if history != null:
+		history.cancel_lanes("history_enter")
 		history.clear("history_entry")
 		history.set_context(run_id, _http_epoch, _credential_generation)
 		_history_entry_intent = "history-entry-%d" % _history_epoch
@@ -1531,6 +1608,7 @@ func exit_history(return_live: bool = false) -> void:
 	if _history_debounce != null:
 		_history_debounce.stop()
 	if history != null:
+		history.cancel_lanes("history_exit")
 		history.invalidate_pending("history_exit")
 	history_mode_changed.emit(false)
 	_emit_history_state()
@@ -1615,6 +1693,7 @@ func _dispatch_history_target() -> void:
 		_fail_history_target("out_of_range")
 		return
 	_begin_seek(target, 0, null, "history", false)
+	set_history_pending_seek(true)
 	_history_intent = {
 		"id": str(pending.get("intent_id", "")) if str(pending.get("intent_id", "")) != "" else "history-%d-%d" % [_history_epoch, _seek_serial],
 		"tick": target,
@@ -1700,9 +1779,11 @@ func _begin_history_entry(snapshot: Dictionary) -> void:
 
 func _retire_history_intent(reason: String, failed: bool) -> void:
 	if _history_intent.is_empty():
+		set_history_pending_seek(false)
 		return
 	var target := int(_history_intent.get("tick", -1))
 	_history_intent = {}
+	set_history_pending_seek(false)
 	if failed:
 		_history_state = "unavailable"
 		_history_reason = reason
