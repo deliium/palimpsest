@@ -14,7 +14,43 @@ func run() -> Array:
 	_check_organization_parser(failures)
 	_check_fragmentation_parser(failures)
 	_check_civilization_overlay(failures)
+	_check_marker_window(failures)
 	return failures
+
+
+func _check_marker_window(failures: Array) -> void:
+	var body := {
+		"run_id": "run-1",
+		"event_window": {"from_tick": 0, "to_tick": 2},
+		"events": [
+			{"type": "AGENT_CREATED", "tick": 0, "sequence": 0, "event_id": "e1"},
+			{"type": "PROJECT_COMPLETED", "tick": 1, "sequence": 0, "event_id": "e2"},
+			{"type": "UNKNOWN_EVENT", "tick": 2, "sequence": 0, "event_id": "e3"},
+		],
+		"scan_cursor": {"after_tick": 2, "after_sequence": 0},
+	}
+	var parsed: Dictionary = HistoryMapModels.parse_marker_window(
+		body,
+		{"run_id": "run-1", "from_tick": 0, "to_tick": 2},
+		["population", "infrastructure"],
+	)
+	if not bool(parsed.get("ok", false)):
+		failures.append("marker window should parse")
+		return
+	if (parsed.get("rows", []) as Array).size() != 2:
+		failures.append("unknown event categories must be excluded")
+	var first: Dictionary = parsed["rows"][0]
+	if int(first.get("boundary", -1)) != 1:
+		failures.append("a receipt at T must navigate to T+1")
+	if str(parsed.get("next_cursor", "")) != "2:0":
+		failures.append("scan continuation should be preserved")
+	var wrong: Dictionary = HistoryMapModels.parse_marker_window(
+		body,
+		{"run_id": "run-1", "from_tick": 0, "to_tick": 1},
+		["population"],
+	)
+	if bool(wrong.get("ok", false)):
+		failures.append("a mismatched echoed window must fail closed")
 
 
 func _load_fixture(name: String) -> Variant:

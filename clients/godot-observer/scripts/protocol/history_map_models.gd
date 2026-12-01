@@ -69,6 +69,86 @@ static func lane_state(
 	}
 
 
+const MAJOR_CATEGORIES := {
+	"population": ["AGENT_CREATED", "AGENT_ENTERED_WORLD", "AGENT_DIED"],
+	"environment": ["RESOURCE_NODE_DEPLETED", "RESOURCE_NODE_RECOVERED", "ENVIRONMENTAL_HAZARD_STARTED", "ENVIRONMENTAL_HAZARD_ENDED"],
+	"infrastructure": ["PROJECT_COMPLETED", "REPOSITORY_ESTABLISHED"],
+	"movement": ["JOURNEY_ARRIVED", "EXCHANGE_COMPLETED"],
+}
+
+
+static func marker_category(event_type: String) -> String:
+	for category in MAJOR_CATEGORIES.keys():
+		if event_type in MAJOR_CATEGORIES[category]:
+			return category
+	return ""
+
+
+static func parse_marker_window(body: Variant, expected: Dictionary, enabled: Array) -> Dictionary:
+	if typeof(body) != TYPE_DICTIONARY:
+		return _failure("invalid_json")
+	if str(body.get("run_id", "")) != str(expected.get("run_id", "")):
+		return _failure("run_mismatch")
+	var window: Variant = body.get("event_window", null)
+	if typeof(window) != TYPE_DICTIONARY:
+		return _failure("unsupported")
+	var from_tick := int(window.get("from_tick", -1))
+	var to_tick := int(window.get("to_tick", -1))
+	if from_tick != int(expected.get("from_tick", -1)) or to_tick != int(expected.get("to_tick", -1)):
+		return _failure("window_mismatch")
+	var events: Variant = body.get("events", [])
+	if typeof(events) != TYPE_ARRAY or (events as Array).size() > 50:
+		return _failure("malformed_response")
+	var rows: Array = []
+	var last_tick := -1
+	var last_sequence := -1
+	var seen := {}
+	for item in events:
+		if typeof(item) != TYPE_DICTIONARY:
+			return _failure("malformed_response")
+		if not _is_nonneg(item.get("tick", null)) or not _is_nonneg(item.get("sequence", null)):
+			return _failure("malformed_response")
+		var tick := int(item["tick"])
+		var sequence := int(item["sequence"])
+		if tick < from_tick or tick > to_tick:
+			return _failure("window_mismatch")
+		if tick < last_tick or (tick == last_tick and sequence <= last_sequence):
+			return _failure("malformed_response")
+		last_tick = tick
+		last_sequence = sequence
+		var pair := "%d:%d" % [tick, sequence]
+		if seen.has(pair):
+			return _failure("malformed_response")
+		seen[pair] = true
+		var event_type := str(item.get("type", ""))
+		var category := marker_category(event_type)
+		if category == "" or category not in enabled:
+			continue
+		rows.append({
+			"boundary": tick + 1,
+			"tick": tick,
+			"sequence": sequence,
+			"event_id": str(item.get("event_id", "")),
+			"type": event_type,
+			"category": category,
+			"placed": false,
+		})
+	var scan: Variant = body.get("scan_cursor", null)
+	var next_cursor: Variant = null
+	if typeof(scan) == TYPE_DICTIONARY:
+		if not _is_nonneg(scan.get("after_tick", null)) or not _is_nonneg(scan.get("after_sequence", null)):
+			return _failure("malformed_response")
+		next_cursor = "%d:%d" % [int(scan["after_tick"]), int(scan["after_sequence"])]
+	return {
+		"ok": true,
+		"reason_code": "",
+		"status": "available",
+		"coverage": null,
+		"publication": null,
+		"rows": rows,
+		"next_cursor": next_cursor,
+	}
+
 static func parse_civilization_overlay(body: Variant, expected: Dictionary) -> Dictionary:
 	var parsed: Dictionary = Civilization.parse_overlay(body)
 	if not bool(parsed.get("ok", false)):

@@ -11,7 +11,42 @@ func run() -> Array:
 	_check_pending_seek(failures)
 	_check_stale_scope(failures)
 	_check_page_cap(failures)
+	_check_marker_single_page(failures)
 	return failures
+
+
+func _check_marker_single_page(failures: Array) -> void:
+	var calls: Array = []
+	var source = _source(calls)
+	source.request_read_plan([{
+		"lane": "markers",
+		"kind": "marker_window",
+		"path": "/v1/simulations/run-1/observer/events",
+		"query": {"from_tick": 0, "to_tick": 2},
+		"capability": "inspection",
+		"evidence_class": "OBJECTIVE",
+		"scope_key": "markers:0:2",
+		"enabled_categories": ["population"],
+		"page_rows": 50,
+		"single_page": true,
+		"cursor_param": "scan",
+		"expected": {"run_id": "run-1", "from_tick": 0, "to_tick": 2},
+	}])
+	var route := str(source._active.get("route", ""))
+	source.handle_sidecar(route, {
+		"run_id": "run-1",
+		"event_window": {"from_tick": 0, "to_tick": 2},
+		"events": [
+			{"type": "AGENT_CREATED", "tick": 0, "sequence": 0, "event_id": "e1"},
+		],
+		"scan_cursor": {"after_tick": 0, "after_sequence": 0},
+	}, "", 200)
+	var state: Dictionary = source.lane_state("markers")
+	if str(state.get("status", "")) != "partial" or str(state.get("next_cursor", "")) != "0:0":
+		failures.append("a marker page with continuation should stay partial")
+	if _calls(calls).size() != 1:
+		failures.append("marker paging must wait for an explicit Next request")
+	source = null
 
 
 func _scope(head: int = 64) -> Dictionary:

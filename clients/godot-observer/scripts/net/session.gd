@@ -62,6 +62,7 @@ signal multiscale_busy_changed(busy: bool)
 signal history_changed
 signal history_mode_changed(active: bool)
 signal history_state_changed(state: Dictionary)
+signal history_lane_changed(lane: String, state: Dictionary)
 
 const NAV_STACK_LIMIT := 16
 const BRANCH_PAGE_LIMIT := 50
@@ -214,6 +215,9 @@ func _ready() -> void:
 	history = HistoryMapSourceScript.new()
 	history.set_request_sink(Callable(self, "_request_path"))
 	history.changed.connect(_on_history_source_changed)
+	history.lane_changed.connect(func(lane: String, state: Dictionary) -> void:
+		history_lane_changed.emit(lane, state)
+	)
 	_history_http = HttpClient.new()
 	_history_http.name = "HistoryHttpClient"
 	add_child(_history_http)

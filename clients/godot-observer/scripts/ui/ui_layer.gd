@@ -84,6 +84,10 @@ signal history_period_rename_requested(from_label: String, to_label: String)
 signal history_period_remove_requested(label: String)
 signal history_snapshot_changed(value: String)
 signal history_owner_changed(owner_id: String)
+signal history_marker_categories_changed(categories: Array)
+signal history_marker_seek_requested(boundary: int)
+signal history_marker_first_requested
+signal history_marker_next_requested
 
 var _live_tick := 0
 var _selected_id := ""
@@ -181,6 +185,18 @@ func _ready() -> void:
 		)
 		history_panel.owner_changed.connect(func(owner_id: String) -> void:
 			history_owner_changed.emit(owner_id)
+		)
+		history_panel.marker_categories_changed.connect(func(categories: Array) -> void:
+			history_marker_categories_changed.emit(categories)
+		)
+		history_panel.marker_seek_requested.connect(func(boundary: int) -> void:
+			history_marker_seek_requested.emit(boundary)
+		)
+		history_panel.marker_first_requested.connect(func() -> void:
+			history_marker_first_requested.emit()
+		)
+		history_panel.marker_next_requested.connect(func() -> void:
+			history_marker_next_requested.emit()
 		)
 	$PerspectiveControl.labels_cleared.connect(func() -> void:
 		labels_cleared.emit()
@@ -806,6 +822,12 @@ func apply_history_runtime(runtime: Dictionary) -> void:
 	var panel = get_node_or_null("HistoryMapPanel")
 	if panel != null and panel.has_method("apply_runtime"):
 		panel.apply_runtime(runtime)
+
+
+func apply_history_markers(rows: Array, state: Dictionary) -> void:
+	var panel = get_node_or_null("HistoryMapPanel")
+	if panel != null and panel.has_method("apply_history_markers"):
+		panel.apply_history_markers(rows, state)
 
 
 func apply_history_plan(plan: Dictionary) -> void:

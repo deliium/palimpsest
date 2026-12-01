@@ -21,6 +21,7 @@ const LANE_IDS: Array[String] = [
 	"institutions_owner",
 	"technology",
 	"fragmentation",
+	"markers",
 ]
 const SIDECAR_TIMEOUT_SECONDS := 8.0
 
@@ -322,6 +323,7 @@ func handle_sidecar(route: String, body: Variant, reason: String, status: int) -
 	_pages[lane] = pages
 	if (
 		continuation != null
+		and not bool(descriptor.get("single_page", false))
 		and pages < HistoryMapModels.MAX_PAGES
 		and retained.size() < HistoryMapModels.MAX_RETAINED
 	):
@@ -373,11 +375,17 @@ func _pump_lane() -> void:
 		expected["through_sequence"] = null
 	descriptor["expected"] = expected
 	var query: Dictionary = descriptor.get("query", {}).duplicate(true)
-	query["limit"] = HistoryMapModels.PAGE_ROWS
+	query["limit"] = int(descriptor.get("page_rows", HistoryMapModels.PAGE_ROWS))
 	var cursor: Variant = _cursors.get(lane, null)
 	if cursor != null:
-		if str(descriptor.get("cursor_param", "after_key")) == "cursor":
+		var cursor_param := str(descriptor.get("cursor_param", "after_key"))
+		if cursor_param == "cursor":
 			query["cursor"] = str(cursor)
+		elif cursor_param == "scan":
+			var parts := str(cursor).split(":", false)
+			if parts.size() == 2:
+				query["after_tick"] = int(parts[0])
+				query["after_sequence"] = int(parts[1])
 		else:
 			query["after_key"] = str(cursor)
 	_active = {
@@ -424,6 +432,10 @@ func _parse_lane(lane: String, body: Variant, descriptor: Dictionary) -> Diction
 			return HistoryMapModels.parse_fragmentation_windows(body, expected)
 		"fragmentation_transitions":
 			return HistoryMapModels.parse_fragmentation_transitions(body, expected)
+		"marker_window":
+			return HistoryMapModels.parse_marker_window(
+				body, expected, descriptor.get("enabled_categories", [])
+			)
 		_:
 			return {"ok": false, "reason_code": "unsupported"}
 
@@ -447,6 +459,7 @@ func _finish_lane(
 		str(descriptor.get("evidence_class", "OBJECTIVE")),
 	)
 	_lanes[lane] = state
+	_lanes[lane]["next_cursor"] = parsed.get("next_cursor", parsed.get("next_after_key", null))
 	_lanes[lane]["descriptor"] = descriptor.duplicate(true)
 	_lanes[lane]["scope_key"] = str(descriptor.get("scope_key", ""))
 	_state(lane, state)

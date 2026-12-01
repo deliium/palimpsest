@@ -39,6 +39,9 @@ var _history_plan: Dictionary = {}
 var _history_pin: Dictionary = {}
 var _history_snapshot := ""
 var _history_owner := ""
+var _history_marker_categories: Array = ["population", "environment", "infrastructure", "movement"]
+var _history_marker_cursor := ""
+var _history_marker_previous: Array = []
 
 
 func _ready() -> void:
@@ -217,6 +220,7 @@ func _ready() -> void:
 	_session.history_changed.connect(_on_history_changed)
 	_session.history_mode_changed.connect(_on_history_mode_changed)
 	_session.history_state_changed.connect(_on_history_state_changed)
+	_session.history_lane_changed.connect(_on_history_lane_changed)
 	_ui.history_range_requested.connect(_on_history_range)
 	_ui.history_entry_requested.connect(_on_history_entry)
 	_ui.history_exit_requested.connect(_on_history_exit)
@@ -233,6 +237,10 @@ func _ready() -> void:
 	_ui.history_period_remove_requested.connect(_on_history_period_remove)
 	_ui.history_snapshot_changed.connect(_on_history_snapshot)
 	_ui.history_owner_changed.connect(_on_history_owner)
+	_ui.history_marker_categories_changed.connect(_on_history_marker_categories)
+	_ui.history_marker_seek_requested.connect(_on_history_tick_seek)
+	_ui.history_marker_first_requested.connect(_on_history_marker_first)
+	_ui.history_marker_next_requested.connect(_on_history_marker_next)
 	_ui.bind_history_model(_history_model)
 	_refresh_multiscale(false)
 	_session.run_id_applied.connect(_reload_bookmarks)
@@ -1591,6 +1599,42 @@ func _history_descriptors(plan: Dictionary) -> Array:
 					"target_window_start": target_start,
 				},
 			})
+		if inspection and _history_model.has_head() and _history_marker_categories.size() > 0:
+			var block_start := int(tick / 32) * 32
+			var block_end := block_start + 31
+			var period: Dictionary = _history_model.selected_period
+			var range_start := maxi(block_start, int(period.get("start", block_start)))
+			var range_end := mini(mini(block_end, head), int(period.get("end", block_end)))
+			var from_event := maxi(0, range_start - 1)
+			var to_event := mini(mini(head - 1, range_end - 1), from_event + 31)
+			if from_event <= to_event:
+				var marker_query := {"from_tick": from_event, "to_tick": to_event, "limit": 50}
+				if _history_marker_cursor != "":
+					var parts := _history_marker_cursor.split(":", false)
+					if parts.size() == 2:
+						marker_query["after_tick"] = int(parts[0])
+						marker_query["after_sequence"] = int(parts[1])
+				descriptors.append({
+					"lane": "markers",
+					"kind": "marker_window",
+					"path": "/v1/simulations/%s/observer/events" % run_id,
+					"query": marker_query,
+					"capability": "inspection",
+					"evidence_class": "OBJECTIVE",
+					"scope_key": "markers:%d:%d:%s:%s" % [
+						from_event, to_event, _history_marker_cursor,
+						",".join(_history_marker_categories),
+					],
+					"enabled_categories": _history_marker_categories.duplicate(),
+					"page_rows": 50,
+					"single_page": true,
+					"cursor_param": "scan",
+					"expected": {
+						"run_id": run_id,
+						"from_tick": from_event,
+						"to_tick": to_event,
+					},
+				})
 	return descriptors
 
 
@@ -1598,6 +1642,40 @@ func _on_history_owner(owner_id: String) -> void:
 	_history_owner = owner_id.strip_edges()
 	if not _history_plan.is_empty() and _session.is_history_mode():
 		_session.request_history_read_plan(_history_descriptors(_history_plan))
+
+
+func _on_history_marker_categories(categories: Array) -> void:
+	_history_marker_categories = categories.duplicate()
+	_history_marker_cursor = ""
+	_history_marker_previous = []
+	if not _history_plan.is_empty() and _session.is_history_mode():
+		_session.request_history_read_plan(_history_descriptors(_history_plan))
+
+
+func _on_history_marker_first() -> void:
+	_history_marker_cursor = ""
+	_history_marker_previous = []
+	if not _history_plan.is_empty() and _session.is_history_mode():
+		_session.request_history_read_plan(_history_descriptors(_history_plan))
+
+
+func _on_history_marker_next() -> void:
+	var state: Dictionary = _session.history_lane_snapshot().get("markers", {})
+	var next_cursor: Variant = state.get("next_cursor", state.get("next_after_key", null))
+	if next_cursor == null or str(next_cursor) == "":
+		return
+	if _history_marker_previous.size() >= 16:
+		_history_marker_previous.pop_front()
+	_history_marker_previous.append(_history_marker_cursor)
+	_history_marker_cursor = str(next_cursor)
+	if not _history_plan.is_empty() and _session.is_history_mode():
+		_session.request_history_read_plan(_history_descriptors(_history_plan))
+
+
+func _on_history_lane_changed(lane: String, state: Dictionary) -> void:
+	if lane == "markers":
+		var rows: Array = state.get("rows", [])
+		_ui.apply_history_markers(rows, state)
 
 
 func _on_history_snapshot(value: String) -> void:

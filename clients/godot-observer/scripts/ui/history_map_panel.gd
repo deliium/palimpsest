@@ -23,6 +23,10 @@ signal period_rename_requested(from_label: String, to_label: String)
 signal period_remove_requested(label: String)
 signal snapshot_changed(value: String)
 signal owner_changed(owner_id: String)
+signal marker_categories_changed(categories: Array)
+signal marker_seek_requested(boundary: int)
+signal marker_first_requested
+signal marker_next_requested
 
 var _model: TimelineModel = null
 var _updating := false
@@ -53,6 +57,9 @@ var _period_remove: Button
 var _period_status: Label
 var _snapshot: LineEdit
 var _owner: LineEdit
+var _marker_boxes: Dictionary = {}
+var _marker_list: VBoxContainer
+var _marker_status: Label
 var _mode_active := false
 
 
@@ -235,6 +242,34 @@ func _ensure_layout() -> void:
 	_owner.text_submitted.connect(func(value: String) -> void: owner_changed.emit(value.strip_edges()))
 	_owner.focus_exited.connect(func() -> void: owner_changed.emit(_owner.text.strip_edges()))
 	snapshot_row.add_child(_owner)
+	var marker_row := HBoxContainer.new()
+	marker_row.name = "MarkerRow"
+	column.add_child(marker_row)
+	for category in ["population", "environment", "infrastructure", "movement"]:
+		var box := CheckBox.new()
+		box.name = "Marker%s" % category.capitalize()
+		box.text = category.capitalize()
+		box.button_pressed = true
+		box.toggled.connect(func(_enabled: bool) -> void: _emit_marker_categories())
+		marker_row.add_child(box)
+		_marker_boxes[category] = box
+	var marker_first := Button.new()
+	marker_first.name = "MarkerFirst"
+	marker_first.text = "First"
+	marker_first.pressed.connect(func() -> void: marker_first_requested.emit())
+	marker_row.add_child(marker_first)
+	var marker_next := Button.new()
+	marker_next.name = "MarkerNext"
+	marker_next.text = "Next"
+	marker_next.pressed.connect(func() -> void: marker_next_requested.emit())
+	marker_row.add_child(marker_next)
+	_marker_status = Label.new()
+	_marker_status.name = "MarkerStatus"
+	_marker_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_marker_status)
+	_marker_list = VBoxContainer.new()
+	_marker_list.name = "MarkerList"
+	column.add_child(_marker_list)
 
 
 func _tick_row_fill(row: HBoxContainer, control: Control) -> void:
@@ -378,6 +413,58 @@ func apply_history_plan(plan: Dictionary) -> void:
 		int(plan.get("journey_total", 0)),
 		(" · " + " · ".join(suffix)) if not suffix.is_empty() else "",
 	]
+
+
+func _emit_marker_categories() -> void:
+	var categories: Array = []
+	for category in _marker_boxes.keys():
+		var box: CheckBox = _marker_boxes[category]
+		if box.button_pressed:
+			categories.append(category)
+	marker_categories_changed.emit(categories)
+
+
+func marker_categories() -> Array:
+	var categories: Array = []
+	for category in _marker_boxes.keys():
+		if (_marker_boxes[category] as CheckBox).button_pressed:
+			categories.append(category)
+	return categories
+
+
+func set_marker_category(category: String, enabled: bool) -> void:
+	if not _marker_boxes.has(category):
+		return
+	(_marker_boxes[category] as CheckBox).button_pressed = enabled
+	_emit_marker_categories()
+
+
+func apply_history_markers(rows: Array, state: Dictionary) -> void:
+	if _marker_list == null:
+		return
+	for child in _marker_list.get_children():
+		_marker_list.remove_child(child)
+		child.queue_free()
+	var status := str(state.get("status", "off"))
+	if _marker_status != null:
+		var reason := str(state.get("reason_code", ""))
+		_marker_status.text = (
+			"No matching markers on this page"
+			if status in ["available", "empty"] and rows.is_empty()
+			else "Markers %s%s" % [status, (" (%s)" % reason) if reason != "" else ""]
+		)
+	for row in rows:
+		var button := Button.new()
+		button.flat = true
+		button.text = "%s  %s  T%d" % [
+			str(row.get("category", "")),
+			str(row.get("type", "")),
+			int(row.get("tick", 0)),
+		]
+		button.tooltip_text = "Seek the proved post-event boundary"
+		var boundary := int(row.get("boundary", -1))
+		button.pressed.connect(func() -> void: marker_seek_requested.emit(boundary))
+		_marker_list.add_child(button)
 
 
 func _on_mode_pressed() -> void:
