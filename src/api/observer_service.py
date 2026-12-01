@@ -31,6 +31,7 @@ from api.observer_schemas import (
     ObserverDimensionScoreOut,
     ObserverEventOut,
     ObserverEventPageOut,
+    ObserverEventWindowOut,
     ObserverFrameOut,
     ObserverManifestOut,
     ObserverRelationshipPageOut,
@@ -471,6 +472,8 @@ class ObserverReadService:
         location_id: str | None = None,
         catch_up: bool = False,
         include_scan_cursor: bool = False,
+        from_tick: int | None = None,
+        to_tick: int | None = None,
     ) -> ObserverEventPageOut:
         """Page adapted observer events with optional presentation filters.
 
@@ -482,6 +485,47 @@ class ObserverReadService:
         typed = _run_id(run_id)
         head = await self._head(run_id)
         _reject_ahead(head.next_tick.value, after_tick, after_sequence, run_id=run_id)
+        if from_tick is not None or to_tick is not None:
+            if (
+                from_tick is None
+                or to_tick is None
+                or from_tick > to_tick
+                or to_tick - from_tick + 1 > 32
+                or to_tick >= head.next_tick.value
+                or catch_up
+                or agent_id is not None
+                or event_type is not None
+                or location_id is not None
+                or include_scan_cursor
+            ):
+                raise bad_request(code="observer_event_window_invalid", run_id=run_id)
+            if after_tick is not None and (
+                after_tick < from_tick
+                or after_tick > to_tick
+                or after_sequence is None
+            ):
+                raise bad_request(code="observer_event_window_invalid", run_id=run_id)
+            scan_tick = from_tick if after_tick is None else after_tick
+            scan_sequence = -1 if after_sequence is None else after_sequence
+            page = await self._replay.read_event_keyset_page(
+                typed,
+                after_tick=scan_tick,
+                after_sequence=scan_sequence,
+                to_tick=Tick(to_tick),
+                limit=limit,
+                exclude_event_types=HIDDEN_OBSERVER_EVENT_TYPES,
+            )
+            window_rows = [adapt_event(event) for event in page.events]
+            page_out = ObserverEventPageOut(
+                run_id=run_id,
+                count=len(window_rows),
+                events=tuple(_event_out(item) for item in window_rows),
+                limit=limit,
+                event_window=ObserverEventWindowOut(
+                    from_tick=from_tick, to_tick=to_tick
+                ),
+            )
+            return page_out
         cursor_tick = 0 if after_tick is None else after_tick
         cursor_sequence = -1 if after_sequence is None else after_sequence
         filter_codes: list[str] = []

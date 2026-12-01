@@ -309,12 +309,20 @@ class ObserverScanCursorOut(StrictModel):
     after_sequence: int = Field(ge=0)
 
 
+class ObserverEventWindowOut(StrictModel):
+    """Confirmed inclusive journal window echoed only for bounded history reads."""
+
+    from_tick: int = Field(ge=0)
+    to_tick: int = Field(ge=0)
+
+
 class ObserverEventPageOut(StrictModel):
     run_id: str
     count: int
     events: tuple[ObserverEventOut, ...]
     limit: int = Field(ge=1)
     scan_cursor: ObserverScanCursorOut | None = None
+    event_window: ObserverEventWindowOut | None = None
 
 
 class ObserverTickSummaryOut(StrictModel):

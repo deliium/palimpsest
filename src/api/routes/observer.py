@@ -282,8 +282,15 @@ async def list_observer_events(
     location_id: str | None = Query(default=None, min_length=1, max_length=128),
     catch_up: bool = Query(default=False),
     include_scan_cursor: bool = Query(default=False),
+    from_tick: int | None = Query(default=None, ge=0),
+    to_tick: int | None = Query(default=None, ge=0),
 ) -> ObserverEventPageOut:
     """List observer events. ``agent_id`` matches actor_id or target_id."""
+    for key in ("from_tick", "to_tick"):
+        if sum(1 for name, _ in request.query_params.multi_items() if name == key) > 1:
+            raise bad_request(code="observer_event_window_invalid")
+    if (from_tick is None) != (to_tick is None):
+        raise bad_request(code="observer_event_window_invalid")
     page_limit = limit if limit is not None else settings.api_max_page_size
     if page_limit > settings.api_max_page_size:
         raise bad_request(code="limit_exceeds_maximum")
@@ -311,6 +318,8 @@ async def list_observer_events(
             location_id=location_id,
             catch_up=catch_up,
             include_scan_cursor=include_scan_cursor,
+            from_tick=from_tick,
+            to_tick=to_tick,
         )
     finally:
         admission.release_read()

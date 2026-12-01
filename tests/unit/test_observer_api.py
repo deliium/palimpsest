@@ -635,6 +635,33 @@ async def test_observer_events_scan_cursor_is_opt_in_and_lossless() -> None:
 
 
 @pytest.mark.asyncio
+async def test_observer_event_window_is_paired_and_echoed() -> None:
+    app = _app()
+    async with _client(app) as client:
+        window = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={"from_tick": 0, "to_tick": 0, "limit": 50},
+        )
+        unpaired = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={"from_tick": 0},
+        )
+        too_wide = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={"from_tick": 0, "to_tick": 32},
+        )
+        filtered = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={"from_tick": 0, "to_tick": 0, "catch_up": "true"},
+        )
+    assert window.status_code == 200
+    assert window.json()["event_window"] == {"from_tick": 0, "to_tick": 0}
+    for response in (unpaired, too_wide, filtered):
+        assert response.status_code == 400
+        assert response.json()["code"] == "observer_event_window_invalid"
+
+
+@pytest.mark.asyncio
 async def test_observer_events_saturation_returns_observer_overloaded() -> None:
     from api.observer_admission import ObserverAdmission
 
