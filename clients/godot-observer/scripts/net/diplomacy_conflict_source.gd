@@ -47,7 +47,9 @@ var _lineage_unavailable := 0
 
 func _ready() -> void:
 	_http = HTTPRequest.new()
-	_http.timeout = 15.0
+	_http.timeout = 5.0
+	_http.body_size_limit = MAX_BODY
+	_http.max_redirects = 0
 	add_child(_http)
 	_http.request_completed.connect(_on_completed)
 	_coalesce = Timer.new()
@@ -58,7 +60,7 @@ func _ready() -> void:
 
 
 func configure(origin: String, token_resolver: Callable) -> void:
-	_origin = origin
+	_origin = origin.strip_edges().trim_suffix("/")
 	_token_resolver = token_resolver
 
 
