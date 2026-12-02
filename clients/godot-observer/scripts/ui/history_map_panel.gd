@@ -90,6 +90,12 @@ func _log_acceptance_controls() -> void:
 		return
 	await get_tree().process_frame
 	await get_tree().process_frame
+	_log_control_rects()
+
+
+func _log_control_rects() -> void:
+	if not is_inside_tree():
+		return
 	var controls := {
 		"history_mode": _mode_button,
 		"history_refresh": _refresh,
@@ -476,6 +482,7 @@ func set_status(text: String) -> void:
 
 func set_mode(active: bool) -> void:
 	_mode_active = active
+	offset_bottom = 715.0 if active else 44.0
 	if _mode_button != null:
 		_mode_button.text = "Exit history" if active else "Enter history"
 	if _refresh != null:
@@ -513,6 +520,8 @@ func apply_runtime(runtime: Dictionary) -> void:
 			set_status("History unavailable (%s)" % (reason if reason != "" else "unavailable"))
 		_:
 			pass
+	if _mode_active:
+		_log_control_rects()
 
 
 func apply_history_plan(plan: Dictionary) -> void:
@@ -534,6 +543,7 @@ func apply_history_plan(plan: Dictionary) -> void:
 		int(plan.get("journey_total", 0)),
 		(" · " + " · ".join(suffix)) if not suffix.is_empty() else "",
 	]
+	_log_control_rects()
 
 
 func _emit_marker_categories() -> void:

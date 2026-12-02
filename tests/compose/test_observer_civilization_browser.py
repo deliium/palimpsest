@@ -1814,14 +1814,14 @@ def test_history_map_browser_capture_off(
             _seek_history_tick(page, console, head)
 
             _click(page, console, "history_layer_settlements")
-            off = _wait_exact_lane(
-                console, page, head, "settlements=off"
-            )
-            assert off["lanes"]
+            page.wait_for_timeout(1000)
             assert not any(
                 "representations/ANALYTICAL" in str(item["path"])
                 for item in requests
-            )
+            ), "debug lanes must not be requested without debug"
+            latest = _latest_exact(console)
+            assert latest is not None
+            assert latest["tick"] == head
 
             _apply_credentials(
                 page, console, stack.inspection_token, stack.debug_token

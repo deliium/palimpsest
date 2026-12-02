@@ -1903,6 +1903,15 @@ func _on_history_state_changed(state: Dictionary) -> void:
 
 func _on_history_generation_seek(index: int) -> void:
 	var selected: Dictionary = _history_model.select_generation(index)
+	ObserverLog.debug(
+		"acceptance",
+		"history_generation_seek index=%d ok=%s tick=%s reason=%s" % [
+			index,
+			bool(selected.get("ok", false)),
+			int(selected.get("tick", -1)),
+			str(selected.get("reason", "")),
+		],
+	)
 	if not bool(selected.get("ok", false)):
 		_ui.set_history_status("Select a loaded admitted generation")
 		return
