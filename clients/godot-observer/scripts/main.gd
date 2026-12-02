@@ -1523,7 +1523,11 @@ func _history_descriptors(plan: Dictionary) -> Array:
 			"capability": "inspection",
 			"evidence_class": "OBJECTIVE",
 			"scope_key": "infrastructure:%d" % tick,
-			"expected": {"tick": tick},
+			"expected": {
+				"run_id": run_id,
+				"tick": tick,
+				"through_sequence": null,
+			},
 		})
 		descriptors.append({
 			"lane": "migration",

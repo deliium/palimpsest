@@ -3,7 +3,7 @@ extends RefCounted
 ## Strict parser for the three ordinary objective V4 representation families.
 ## This file intentionally knows nothing about researcher channels.
 
-const PROTOCOL := "observer-v4-representations-v1"
+const PROTOCOL := "observer-v4-representation-v1"
 const FAMILIES := ["infrastructure", "routes", "ecological-state"]
 const MAX_ROWS := 200
 const MAX_KEY := 256

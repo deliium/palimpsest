@@ -293,6 +293,7 @@ func handle_sidecar(route: String, body: Variant, reason: String, status: int) -
 	if reason != "":
 		var code := _safe_reason(reason, status)
 		_finish_lane(lane, "unavailable", code, [], descriptor)
+		_pump_lane()
 		return
 	var parsed: Dictionary = _parse_lane(lane, body, descriptor)
 	if not bool(parsed.get("ok", false)):
@@ -303,6 +304,7 @@ func handle_sidecar(route: String, body: Variant, reason: String, status: int) -
 			[],
 			descriptor,
 		)
+		_pump_lane()
 		return
 	if str(parsed.get("status", "available")) != "available":
 		_finish_lane(
@@ -313,6 +315,7 @@ func handle_sidecar(route: String, body: Variant, reason: String, status: int) -
 			descriptor,
 			parsed,
 		)
+		_pump_lane()
 		return
 	var retained: Array = _lanes[lane].get("rows", [])
 	retained.append_array(parsed.get("rows", []))

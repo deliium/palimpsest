@@ -21,7 +21,7 @@ func _expect(failures: Array, result: String, name: String) -> void:
 
 func _page(family: String) -> Dictionary:
 	return {
-		"schema_version": "observer-v4-representations-v1",
+		"schema_version": "observer-v4-representation-v1",
 		"run_id": "run-1",
 		"channel": "OBJECTIVE",
 		"family": family,
