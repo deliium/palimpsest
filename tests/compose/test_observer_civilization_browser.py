@@ -1125,7 +1125,8 @@ _MARKERS_RE = re.compile(
 )
 _MARKER_CONTROL_RE = re.compile(
     r"control id=(?P<id>history_marker_row_\d+) .*"
-    r"tick=(?P<tick>\d+) boundary=(?P<boundary>-?\d+)"
+    r"tick=(?P<tick>\d+) boundary=(?P<boundary>-?\d+) "
+    r"type=(?P<type>\S+) event=(?P<event>\S+)"
 )
 
 
@@ -1379,7 +1380,9 @@ def _wait_generation_page(
     )
 
 
-def _marker_control(console: list[str], tick: int, boundary: int) -> str | None:
+def _marker_control(
+    console: list[str], tick: int, boundary: int, event_id: str
+) -> str | None:
     for line in reversed(console):
         match = _MARKER_CONTROL_RE.search(line)
         if match is None:
@@ -1387,9 +1390,32 @@ def _marker_control(console: list[str], tick: int, boundary: int) -> str | None:
         if (
             int(match.group("tick")) == tick
             and int(match.group("boundary")) == boundary
+            and match.group("event") == event_id
         ):
             return match.group("id")
     return None
+
+
+def _wait_marker_control(
+    console: list[str],
+    page: Any,
+    *,
+    tick: int,
+    boundary: int,
+    event_id: str,
+    timeout: float = 60.0,
+) -> str:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        control = _marker_control(console, tick, boundary, event_id)
+        if control is not None:
+            return control
+        page.wait_for_timeout(100)
+    pytest.fail(
+        f"marker control missing tick={tick} boundary={boundary} "
+        f"event={event_id}\n"
+        + redact_secrets("\n".join(console[-120:]))
+    )
 
 
 def _set_network_latency(page: Any, session: Any, milliseconds: int) -> None:
@@ -1478,17 +1504,37 @@ def test_history_map_browser_real_replay(
     later_world = state(later_tick)
 
     journal = _visible_journal(base, run_id, stack.inspection_token)
-    arrivals = [
-        row
-        for row in journal
-        if row.get("type") == "JOURNEY_ARRIVED"
-        and int(row["tick"]) + 34 < head
-        and (int(row["tick"]) % 32 <= 5 or int(row["tick"]) % 32 == 31)
-        and row.get("origin_location_id")
-        and row.get("destination_location_id")
-    ]
-    assert arrivals, "producer journal has no testable JOURNEY_ARRIVED"
-    arrival = arrivals[0]
+    movement_types = {"JOURNEY_ARRIVED", "EXCHANGE_COMPLETED"}
+    arrival: dict[str, Any] = {}
+    for block_start in range(0, head + 1, 32):
+        window_start = max(0, block_start - 1)
+        window_end = min(head - 1, block_start + 30)
+        window = sorted(
+            (
+                row
+                for row in journal
+                if window_start <= int(row["tick"]) <= window_end
+            ),
+            key=lambda row: (int(row["tick"]), int(row["sequence"])),
+        )
+        movement = [
+            row for row in window if row.get("type") in movement_types
+        ]
+        if not movement or movement[0].get("type") != "JOURNEY_ARRIVED":
+            continue
+        candidate = movement[0]
+        candidate_tick = int(candidate["tick"])
+        if candidate_tick + 34 >= head:
+            continue
+        if not candidate.get("origin_location_id") or not (
+            candidate.get("destination_location_id")
+        ):
+            continue
+        if window.index(candidate) >= 44:
+            continue
+        arrival = candidate
+        break
+    assert arrival, "producer journal has no leading JOURNEY_ARRIVED marker"
     arrival_tick = int(arrival["tick"])
     arrival_boundary = arrival_tick + 1
     origin = str(arrival["origin_location_id"])
@@ -1609,8 +1655,14 @@ def test_history_map_browser_real_replay(
                 tick=arrival_tick,
                 boundary=arrival_boundary,
             )
-            control = _marker_control(console, arrival_tick, arrival_boundary)
-            assert control is not None
+            control = _wait_marker_control(
+                console,
+                page,
+                tick=arrival_tick,
+                boundary=arrival_boundary,
+                event_id=str(arrival["event_id"]),
+            )
+            assert control == "history_marker_row_0", control
             marker_start = len(console)
             _click(page, console, control)
             _wait_for(
@@ -1682,7 +1734,7 @@ def test_history_map_browser_capture_off(
     def state(tick: int) -> dict[str, Any]:
         response = httpx.get(
             f"{base}/v1/simulations/{run_id}/observer/state",
-            params={"tick": tick, "layout_id": "regional-migration-ay-v1"},
+            params={"tick": tick},
             headers=headers,
             timeout=60.0,
         )
@@ -1704,7 +1756,7 @@ def test_history_map_browser_capture_off(
     console: list[str] = []
     requests: list[dict[str, Any]] = []
     statuses: list[dict[str, Any]] = []
-    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick={head}"
+    url = f"{base}/?run_id={run_id}&tick={head}"
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(

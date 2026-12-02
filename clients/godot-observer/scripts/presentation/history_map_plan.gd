@@ -257,6 +257,8 @@ static func build_render(
 					"label": _lane_label(lane, row),
 					"reason": "missing_placement",
 				})
+	if "migration" in enabled:
+		counts["migration"] = _count_state("migration", lanes.get("migration", {}))
 	if "trade" in enabled:
 		var trade: Dictionary = lanes.get("trade", {})
 		counts["trade"] = _count_state("trade", trade)
