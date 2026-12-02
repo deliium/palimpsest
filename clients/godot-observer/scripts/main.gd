@@ -36,6 +36,7 @@ var _multiscale_started_msec := 0
 var _history_model := HistoryTimelineModel.new()
 var _history_source_generation := -1
 var _history_plan: Dictionary = {}
+var _history_plan_dirty := true
 var _history_pin: Dictionary = {}
 var _history_snapshot := ""
 var _history_owner := ""
@@ -43,6 +44,7 @@ var _history_marker_categories: Array = ["population", "environment", "infrastru
 var _history_marker_cursor := ""
 var _history_marker_previous: Array = []
 var _history_markers_disabled := false
+var _history_markers_tick := -1
 var _history_layers: Array = ["population", "infrastructure", "migration"]
 
 
@@ -908,6 +910,8 @@ func _on_v4_scope_changed(run_id: String, tick: int, through_sequence: Variant, 
 
 
 func _on_v4_credentials_changed(_inspection_present: bool, _debug_present: bool) -> void:
+	_history_plan_dirty = true
+	_history_markers_tick = -1
 	_v4_panel.set_credentials(Origin.resolve(), _session.inspection_token())
 
 
@@ -1434,6 +1438,7 @@ func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: V
 func _on_multiscale_run_changed(_run_id: String) -> void:
 	_navigation.reset_selections()
 	_history_model.reset()
+	_history_plan_dirty = true
 	_ui.bind_history_model(_history_model)
 	_multiscale_lanes.clear()
 	_settlement_rows = []
@@ -1454,6 +1459,8 @@ func _on_history_changed() -> void:
 	if head_state == "available" and head >= 0:
 		var applied: Dictionary = _history_model.set_head(head)
 		if bool(applied.get("ok", false)) and bool(applied.get("changed", false)):
+			_history_plan_dirty = true
+			_history_markers_tick = -1
 			_session.request_history_markers_first()
 	var marker_state := str(snapshot.get("marker_state", "off"))
 	if marker_state in ["available", "partial"]:
@@ -1492,6 +1499,7 @@ func _set_history_status(snapshot: Dictionary) -> void:
 
 func _on_history_range() -> void:
 	_history_model.reset()
+	_history_plan_dirty = true
 	_ui.bind_history_model(_history_model)
 	_session.request_history_head()
 	ObserverLog.debug("main", "history_range_requested")
@@ -1852,6 +1860,8 @@ func _on_history_mode_changed(active: bool) -> void:
 	if not active:
 		_history_model.reset()
 		_history_plan = {}
+		_history_plan_dirty = true
+		_history_markers_tick = -1
 		_history_pin = {}
 		_world.clear_history_map()
 		_ui.bind_history_model(_history_model)
@@ -1864,12 +1874,18 @@ func _on_history_state_changed(state: Dictionary) -> void:
 	if str(state.get("state", "")) == "unavailable" and reason in ["credentials_missing", "credential_replaced"]:
 		_history_model.reset()
 		_history_plan = {}
+		_history_plan_dirty = true
+		_history_markers_tick = -1
 		_history_pin = {}
 	if displayed >= 0 and str(state.get("state", "")) == "ready":
 		_history_model.note_landed_tick(displayed)
 		var world: Variant = _session.world
-		if world != null:
+		if world != null and (
+			_history_plan_dirty
+			or int(_history_plan.get("tick", -1)) != displayed
+		):
 			_history_plan = HistoryMapPlan.from_frame(world)
+			_history_plan_dirty = false
 			if bool(_history_plan.get("ok", false)):
 				var scope := {
 					"tick": int(_history_plan.get("tick", -1)),
@@ -1877,18 +1893,20 @@ func _on_history_state_changed(state: Dictionary) -> void:
 				}
 				_session.set_history_read_scope(scope)
 				_session.request_history_read_plan(_history_descriptors(_history_plan))
-				_refresh_history_render()
+		if world != null:
+			_refresh_history_render()
 	_ui.bind_history_model(_history_model)
 	_ui.apply_history_runtime(state)
 	if (
 		displayed >= 0
 		and str(state.get("state", "")) == "ready"
-		and str(_session.history_snapshot().get("marker_state", "off"))
-		in ["off", "unavailable"]
+		and displayed != _history_markers_tick
 	):
-		# A seek cancels in-flight head-scoped reads; re-request the admitted
-		# generation page once the accepted frame is settled.
-		_session.request_history_markers_first()
+		_history_markers_tick = displayed
+		if str(_session.history_snapshot().get("marker_state", "off")) in ["off", "unavailable"]:
+			# A seek cancels in-flight head-scoped reads; re-request the admitted
+			# generation page once the accepted frame is settled.
+			_session.request_history_markers_first()
 	ObserverLog.debug(
 		"acceptance",
 		"history_seek_state requested=%s displayed=%s status=%s" % [
