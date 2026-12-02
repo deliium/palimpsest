@@ -194,7 +194,11 @@ data. V4-55 additively serves `observer-v4-representations-v1` through one
 authenticated GET and `/version` metadata. V4-56 adds only client-side
 multiscale presentation over accepted frames and existing GETs; it adds no
 authority, writer, route, schema, replay/codec pair, observer semantic, metric
-family, runner setting, or migration. `observer-protocol-v1`, `/v1`,
+family, runner setting, or migration. V4-57 adds a client-side historical map
+over accepted observer replay plus additive selectors on existing read routes:
+paired event-window bounds on the observer event GET and exact anchors on three
+research reads. It adds no new route, writer, capability flag, protocol,
+science schema, or migration. `observer-protocol-v1`, `/v1`,
 `palimpsest.v1`, v1 frames, writers, replay/codec selection, result schemas,
 observer semantic types, metric families, and Alembic `0018` are unchanged. The executable version taxonomy is `simulation.compatibility`;
 version-specific codecs and feature gates determine accepted inputs and actual

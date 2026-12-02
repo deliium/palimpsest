@@ -1144,6 +1144,16 @@ PALIMPSEST_API_PUBLISH_PORT=8080 \
 Execution record for V4-57: the headless editor load, full pinned protocol
 suite (`godot_protocol_tests failed=0`, including the five history suites), and
 the architecture/V1/V2 selection (`862 passed, 1 skipped`) were executed and
-passed. The real-image Chromium history cases remain **unexecuted** because no
-attested `PALIMPSEST_API_IMAGE` prerequisite was available in this environment;
-that gate is recorded separately and is not claimed as passed.
+passed. The new historical-map browser cases were executed against the local
+attested release-candidate image `palimpsest-api:v457-task8j-attested`, built
+from a clean `git archive` of revision `79a89470` with
+`PALIMPSEST_SOURCE_CLEAN=true`: `test_history_map_browser_real_replay` and
+`test_history_map_browser_capture_off` passed together (`2 passed`, `136.53 s`).
+The full required civilization browser file is **not yet green**: the
+pre-existing `test_multiscale_browser_real_history` fails because its event-row
+controls all report the panel origin (`y=288`) after the details toggle, so the
+row click cannot seek; and one full-file run of
+`test_civilization_browser_history_and_assets` failed its WebSocket bootstrap
+with `unauthorized` while the same case passed in earlier runs of this image.
+Certification for Task 8 is withheld and the task stays open; publication
+through the CI observer-image workflow remains an operational release step.
