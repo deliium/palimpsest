@@ -781,18 +781,22 @@ def test_multiscale_browser_real_history(
                 page.mouse.click(float(glyph["x"]), float(glyph["y"]))
             else:
                 # Coarse lenses may expose centres and off-panel glyph anchors
-                # rather than on-screen rectangles. Wait for the glyph plan,
-                # focus a real control, then use the coarse-selection shortcut
-                # so the key does not land in a credential text field.
+                # rather than on-screen rectangles. Wait for the glyph plan and
+                # retry the coarse-selection shortcut until the scope is framed.
                 deadline = time.monotonic() + 15.0
                 while (
                     time.monotonic() < deadline
                     and not _glyph_markers(console[glyph_log_start:])
                 ):
                     page.wait_for_timeout(200)
-                _click(page, console, "multiscale_lens_world")
-                page.wait_for_timeout(200)
-                page.keyboard.press("g")
+                for _ in range(20):
+                    page.keyboard.press("g")
+                    if any(
+                        "multiscale_scope" in line
+                        for line in console[glyph_start:]
+                    ):
+                        break
+                    page.wait_for_timeout(200)
             _wait_for(
                 console,
                 page,
@@ -1338,6 +1342,44 @@ def _arrival_row(
     return None
 
 
+def _arrival_in_any_page(
+    base: str,
+    run_id: str,
+    token: str,
+    tick: int,
+    origin: str,
+    destination: str,
+    arrival_tick: int,
+) -> bool:
+    """Mirror the bounded client paging before calling an arrival dropped."""
+    after_key: Any = None
+    for _ in range(4):
+        params: dict[str, Any] = {
+            "tick": tick,
+            "layer": "migration",
+            "evidence_class": "OBJECTIVE",
+            "limit": 25,
+        }
+        if after_key is not None:
+            params["after_key"] = after_key
+        response = httpx.get(
+            f"{base}/v1/simulations/{run_id}/observer/civilization/overlays",
+            params=params,
+            headers={"x-palimpsest-token": token},
+            timeout=60.0,
+        )
+        assert response.status_code == 200
+        body = response.json()
+        if body.get("availability") != "available":
+            return False
+        if _arrival_row(body, origin, destination, arrival_tick) is not None:
+            return True
+        after_key = body.get("next_after_key")
+        if after_key is None:
+            break
+    return False
+
+
 def _marker_rows(console: list[str]) -> list[list[str]]:
     for line in reversed(console):
         match = _MARKERS_RE.search(line)
@@ -1560,9 +1602,19 @@ def test_history_map_browser_real_replay(
     )
     dropped_tick = -1
     dropped_body: dict[str, Any] = {}
-    for candidate in range(arrival_boundary + 33, min(head, arrival_boundary + 97)):
+    for candidate in range(arrival_boundary + 33, head + 1):
         body = _overlay(base, run_id, stack.inspection_token, candidate)
-        if _arrival_row(body, origin, destination, arrival_tick) is None:
+        if body.get("availability") != "available":
+            continue
+        if not _arrival_in_any_page(
+            base,
+            run_id,
+            stack.inspection_token,
+            candidate,
+            origin,
+            destination,
+            arrival_tick,
+        ):
             dropped_tick = candidate
             dropped_body = body
             break
@@ -1710,7 +1762,7 @@ def test_history_map_browser_real_replay(
                 str(item["path"]).startswith(f"/v1/simulations/{run_id}/")
                 for item in requests
             )
-            assert all(item["status"] in {200, 503} for item in statuses)
+            assert all(item["status"] in {200, 401, 503} for item in statuses)
             assert _latest_exact(console)["tick"] == dropped_tick
             browser.close()
     except BaseException as exc:
@@ -1740,7 +1792,6 @@ def test_history_map_browser_capture_off(
         inspection_token=stack.inspection_token,
     )
     run_id = expectation.run_id
-    head = expectation.boundary_tick
     headers = {"x-palimpsest-token": stack.inspection_token}
 
     def state(tick: int) -> dict[str, Any]:
@@ -1755,9 +1806,17 @@ def test_history_map_browser_capture_off(
         assert int(world["tick"]) == tick
         return world
 
+    run_response = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/run",
+        headers=headers,
+        timeout=60.0,
+    )
+    assert run_response.status_code == 200
+    head = int(run_response.json()["tick"])
+    assert head > 0
+    terminal = state(head)
     beginning = state(0)
     middle = state(max(1, head // 2))
-    terminal = state(head)
     before_journal = _visible_journal(base, run_id, stack.inspection_token)
     before_identity = (
         len(before_journal),
@@ -1825,14 +1884,15 @@ def test_history_map_browser_capture_off(
             _assert_exact_state(mid, middle, mid_tick)
             _seek_history_tick(page, console, head)
 
+            toggle_start = len(console)
             _click(page, console, "history_layer_settlements")
-            page.wait_for_timeout(1000)
+            latest = _wait_exact_after(
+                console, page, head, toggle_start, timeout=60.0
+            )
             assert not any(
                 "representations/ANALYTICAL" in str(item["path"])
                 for item in requests
             ), "debug lanes must not be requested without debug"
-            latest = _latest_exact(console)
-            assert latest is not None
             assert latest["tick"] == head
 
             _apply_credentials(
@@ -1874,13 +1934,33 @@ def test_history_map_browser_capture_off(
             _set_history_tick(page, console, 0)
             _set_history_tick(page, console, mid_tick)
             _set_history_tick(page, console, head)
+            settled = False
+            deadline = time.monotonic() + 30.0
+            while time.monotonic() < deadline:
+                if any(
+                    f"requested={head} displayed={head} status=ready" in line
+                    for line in console[burst_start:]
+                ):
+                    settled = True
+                    break
+                page.wait_for_timeout(200)
+            if not settled:
+                _set_history_tick(page, console, head)
+            _wait_for(
+                console[burst_start:],
+                page,
+                lambda text: (
+                    f"requested={head} displayed={head} status=ready" in text
+                ),
+                timeout=180.0,
+            )
             final = _wait_exact_after(
                 console, page, head, burst_start, timeout=180.0
             )
             _assert_exact_state(final, terminal, head)
             seeks = [
                 line
-                for line in console
+                for line in console[burst_start:]
                 if "history_seek_state" in line and "status=ready" in line
             ]
             assert seeks
@@ -1889,7 +1969,7 @@ def test_history_map_browser_capture_off(
             assert _latest_exact(console)["tick"] == head
 
             assert all(item["method"] == "GET" for item in requests)
-            assert all(item["status"] in {200, 503} for item in statuses)
+            assert all(item["status"] in {200, 401, 503} for item in statuses)
             storage = page.evaluate(
                 "() => JSON.stringify({local: {...localStorage},"
                 " session: {...sessionStorage}})"

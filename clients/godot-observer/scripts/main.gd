@@ -504,12 +504,17 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	if _text_field_focused():
+		if (event as InputEventKey).keycode == KEY_G:
+			ObserverLog.debug("acceptance", "coarse_glyph blocked=text_field")
 		return
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
 		return
 	if key.keycode == KEY_G:
-		_world.select_coarse_glyph()
+		var selected := bool(_world.select_coarse_glyph())
+		ObserverLog.debug(
+			"acceptance", "coarse_glyph selected=%s" % selected
+		)
 		get_viewport().set_input_as_handled()
 		return
 	if not key.alt_pressed:
