@@ -51,6 +51,7 @@ from api.routes import (
     macro_society_router,
     market_institutions_router,
     migration_displacement_router,
+    observer_diplomacy_conflict_router,
     observer_router,
     observer_stream_router,
     observer_v4_router,
@@ -281,6 +282,66 @@ def _attach_observer_v4_service(app: FastAPI, settings: Settings) -> None:
     )
 
 
+def _attach_observer_diplomacy_conflict_service(
+    app: FastAPI, settings: Settings
+) -> None:
+    from api.observer_diplomacy_conflict_cursor import (
+        ObserverDiplomacyConflictCursorCodec,
+    )
+    from api.observer_diplomacy_conflict_service import (
+        ObserverDiplomacyConflictReadService,
+    )
+
+    observer = getattr(app.state, "observer_service", None)
+    if observer is None or not hasattr(observer, "resolve_v4_history"):
+        app.state.observer_diplomacy_conflict_service = None
+        _LOGGER.warning(
+            "observer_diplomacy_conflict_service_attach_failed",
+            reason_code="observer_unavailable",
+        )
+        return
+    cursor_codec = None
+    if settings.observer_diplomacy_conflict_cursor_key is not None:
+        cursor_codec = ObserverDiplomacyConflictCursorCodec(
+            settings.observer_diplomacy_conflict_cursor_key.get_secret_value().encode(
+                "utf-8"
+            )
+        )
+    evidence_reader = None
+    if settings.observer_diplomacy_conflict_root is not None:
+        from persistence.observer_diplomacy_conflict_filesystem import (
+            create_observer_diplomacy_conflict_reader,
+        )
+
+        evidence_reader = create_observer_diplomacy_conflict_reader(
+            settings.observer_diplomacy_conflict_root
+        )
+    app.state.observer_diplomacy_conflict_service = (
+        ObserverDiplomacyConflictReadService(
+            observer,
+            borders_reader=getattr(app.state, "borders_reader", None),
+            diplomacy_reader=getattr(app.state, "diplomacy_reader", None),
+            organized_conflict_reader=getattr(
+                app.state, "organized_conflict_reader", None
+            ),
+            migration_reader=getattr(
+                app.state, "migration_displacement_reader", None
+            ),
+            representation_reader=getattr(
+                app.state, "representation_reader", None
+            ),
+            evidence_reader=evidence_reader,
+            cursor_codec=cursor_codec,
+            max_page_size=settings.api_max_page_size,
+        )
+    )
+    _LOGGER.info(
+        "observer_diplomacy_conflict_service_attached",
+        has_evidence_reader=evidence_reader is not None,
+        has_cursor_key=cursor_codec is not None,
+    )
+
+
 async def _api_error_exception_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
@@ -291,6 +352,7 @@ async def _api_error_exception_handler(
     if (
         "/civilization-analytics" in request.url.path
         or "/observer/representations/" in request.url.path
+        or "/observer/diplomacy-conflict" in request.url.path
     ):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -1238,6 +1300,7 @@ def create_app(
     _attach_science_diffusion_reader(app)
     _attach_credit_relationships_reader(app)
     _attach_research_cultural_service(app)
+    _attach_observer_diplomacy_conflict_service(app, resolved)
     if getattr(app.state, "research_cultural_cursor_codec", None) is None:
         app.state.research_cultural_cursor_codec = CulturalCursorCodec.from_secret(
             secrets.token_bytes(32)
@@ -1297,6 +1360,7 @@ def create_app(
     app.include_router(streams_router)
     app.include_router(observer_router)
     app.include_router(observer_v4_router)
+    app.include_router(observer_diplomacy_conflict_router)
     app.include_router(civilization_router)
     app.include_router(observer_stream_router)
     app.include_router(version_router)

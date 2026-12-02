@@ -154,6 +154,9 @@ class _Reader:
             raise ValueError("borders_store_corrupt")
         return snapshot
 
+    def read_snapshot(self, run_id: str) -> BordersSnapshot | None:
+        return self.snapshot(run_id)
+
     def read_summary(self, run_id: str) -> BordersSummary | None:
         snapshot = self.snapshot(run_id)
         if snapshot is None:

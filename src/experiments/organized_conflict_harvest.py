@@ -15,7 +15,7 @@ from analysis.organized_conflict_alignment import (
 )
 from analysis.organized_conflict_detection import (
     ConflictEpisodeCandidate,
-    detect_organized_conflict_episodes,
+    detect_organized_conflict_episodes_with_groups,
 )
 from analysis.organized_conflict_identity import (
     ConflictLineageEdge,
@@ -52,12 +52,15 @@ class OrganizedConflictHarvest:
     summary: ConflictAnalysisSummary
     notices: tuple[str, ...] = ()
     has_ledger: bool = False
+    member_rows: tuple[tuple[str, tuple[object, ...]], ...] = ()
 
 
 def build_completed_run_organized_conflict_harvest(
     runner_result: object,
     committed_events: Sequence[object],
     policy: OrganizedConflictAnalysisPolicy | None = None,
+    *,
+    include_member_rows: bool = False,
 ) -> OrganizedConflictHarvest:
     """Compose one completed run's conflict analysis without changing the result."""
 
@@ -66,10 +69,16 @@ def build_completed_run_organized_conflict_harvest(
     rows = harvest_organized_conflict_rows(
         ledgers, committed_events, policy=resolved_policy
     )
+    paired = detect_organized_conflict_episodes_with_groups(
+        rows.objective_events, policy=resolved_policy
+    )
     candidates = assign_organized_conflict_identities(
-        detect_organized_conflict_episodes(
-            rows.objective_events, policy=resolved_policy
-        )
+        tuple(candidate for candidate, _group in paired)
+    )
+    member_rows = (
+        tuple((candidate.candidate_key, group) for candidate, group in paired)
+        if include_member_rows
+        else ()
     )
     lineage = derive_organized_conflict_lineage(candidates)
     org_candidates = tuple(getattr(runner_result, "organization_candidates", ()) or ())
@@ -94,4 +103,5 @@ def build_completed_run_organized_conflict_harvest(
         summary=summary,
         notices=rows.notices,
         has_ledger=bool(ledgers),
+        member_rows=member_rows,
     )

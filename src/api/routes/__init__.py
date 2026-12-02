@@ -40,6 +40,9 @@ from api.routes.migration_displacement import (
     router as migration_displacement_router,
 )
 from api.routes.observer import router as observer_router
+from api.routes.observer_diplomacy_conflict import (
+    router as observer_diplomacy_conflict_router,
+)
 from api.routes.observer_stream import router as observer_stream_router
 from api.routes.observer_v4 import router as observer_v4_router
 from api.routes.organization import router as organization_router
@@ -89,6 +92,7 @@ __all__ = [
     "macro_society_router",
     "market_institutions_router",
     "migration_displacement_router",
+    "observer_diplomacy_conflict_router",
     "observer_router",
     "observer_stream_router",
     "observer_v4_router",

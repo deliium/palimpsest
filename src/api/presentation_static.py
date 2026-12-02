@@ -22,6 +22,7 @@ from infrastructure.logging import get_logger
 from infrastructure.settings import Settings
 from observer.capabilities import (
     observer_capability_manifest,
+    observer_diplomacy_conflict_payload,
     observer_v4_representation_payload,
 )
 from observer.version import OBSERVER_PROTOCOL_VERSION
@@ -165,9 +166,13 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
     payload["observer_capabilities"] = [
         *manifest.capabilities,
         *cast(list[str], extension["capabilities"]),
+        *cast(list[str], [observer_diplomacy_conflict_payload()["capability"]]),
     ]
     payload["observer_representation_protocols"] = cast(
         list[str], extension["observer_representation_protocols"]
+    )
+    payload["observer_diplomacy_conflict_protocol"] = cast(
+        str, observer_diplomacy_conflict_payload()["protocol"]
     )
     return payload
 

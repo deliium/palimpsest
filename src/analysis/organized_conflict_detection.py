@@ -23,6 +23,7 @@ __all__ = [
     "classify_conflict_episode",
     "conflict_candidate_key",
     "detect_organized_conflict_episodes",
+    "detect_organized_conflict_episodes_with_groups",
 ]
 
 _LOG: Final[logging.Logger] = logging.getLogger("analysis.organized_conflict.detection")
@@ -263,12 +264,34 @@ def detect_organized_conflict_episodes(
 ) -> tuple[ConflictEpisodeCandidate, ...]:
     """Detect deterministic individual, coordinated, and persistent episodes."""
 
+    return tuple(
+        candidate
+        for candidate, _group in detect_organized_conflict_episodes_with_groups(
+            rows, policy=policy
+        )
+    )
+
+
+def detect_organized_conflict_episodes_with_groups(
+    rows: Sequence[ConflictEventRow],
+    *,
+    policy: OrganizedConflictAnalysisPolicy,
+) -> tuple[tuple[ConflictEpisodeCandidate, tuple[ConflictEventRow, ...]], ...]:
+    """Return each candidate with the exact ordered member rows that formed it.
+
+    The existing detector delegates here so candidate ordering, identity keys,
+    classifications and metrics stay byte-identical. Membership is a detached
+    private projection used only by explicit provenance publication.
+    """
+
     hostile_rows = [row for row in rows if _hostile(row)]
     if not hostile_rows:
         return ()
     windows = build_conflict_windows(hostile_rows, policy)
     groups = _episode_groups(windows, policy)
-    candidates: list[ConflictEpisodeCandidate] = []
+    paired: list[
+        tuple[ConflictEpisodeCandidate, tuple[ConflictEventRow, ...]]
+    ] = []
     for group in groups:
         sides = _sides(group)
         if not sides:
@@ -297,39 +320,38 @@ def detect_organized_conflict_episodes(
             classification
             == ConflictEpisodeClass.PERSISTENT_INTER_GROUP_CONFLICT.value
         )
-        candidates.append(
-            ConflictEpisodeCandidate(
-                candidate_key=conflict_candidate_key(
-                    participant_tokens=participants,
-                    opponent_tokens=opponents,
-                    classification=classification,
-                    start_tick=start_tick,
-                ),
+        candidate = ConflictEpisodeCandidate(
+            candidate_key=conflict_candidate_key(
+                participant_tokens=participants,
+                opponent_tokens=opponents,
                 classification=classification,
                 start_tick=start_tick,
-                end_tick=max(row.tick for row in group),
-                participant_tokens=tuple(participants),
-                opponent_tokens=tuple(opponents),
-                side_count=len(sides),
-                hostile_event_count=len(group),
-                active_window_count=active_windows,
-                reciprocal_window_count=counts["reciprocal_window_count"],
-                role_counts=(("attacker", len(participants)),),
-                event_classes=tuple(sorted(event_classes)),
-                sustained=sustained,
-                recurrent=active_windows >= policy.min_coordinated_windows,
-            )
+            ),
+            classification=classification,
+            start_tick=start_tick,
+            end_tick=max(row.tick for row in group),
+            participant_tokens=tuple(participants),
+            opponent_tokens=tuple(opponents),
+            side_count=len(sides),
+            hostile_event_count=len(group),
+            active_window_count=active_windows,
+            reciprocal_window_count=counts["reciprocal_window_count"],
+            role_counts=(("attacker", len(participants)),),
+            event_classes=tuple(sorted(event_classes)),
+            sustained=sustained,
+            recurrent=active_windows >= policy.min_coordinated_windows,
         )
-    candidates.sort(key=lambda row: (row.start_tick, row.candidate_key))
+        paired.append((candidate, tuple(group)))
+    paired.sort(key=lambda item: (item[0].start_tick, item[0].candidate_key))
     _LOG.debug(
         "organized_conflict_detection episodes=%s organized=%s persistent=%s",
-        len(candidates),
+        len(paired),
         sum(
             1
-            for candidate in candidates
+            for candidate, _group in paired
             if candidate.classification
             != ConflictEpisodeClass.INDIVIDUAL_VIOLENCE.value
         ),
-        sum(1 for candidate in candidates if candidate.sustained),
+        sum(1 for candidate, _group in paired if candidate.sustained),
     )
-    return tuple(candidates)
+    return tuple(paired)

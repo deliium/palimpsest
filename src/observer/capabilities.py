@@ -11,6 +11,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
+from observer.diplomacy_conflict import (
+    OBSERVER_DIPLOMACY_CONFLICT_CAPABILITY,
+    OBSERVER_DIPLOMACY_CONFLICT_ENVELOPE_SCHEMA,
+    OBSERVER_DIPLOMACY_CONFLICT_PROTOCOL,
+)
 from observer.v4_representations import (
     OBSERVER_V4_REPRESENTATION_CAPABILITY,
     OBSERVER_V4_REPRESENTATION_PROTOCOL,
@@ -138,6 +143,16 @@ def observer_v4_representation_payload() -> dict[str, object]:
     }
 
 
+def observer_diplomacy_conflict_payload() -> dict[str, object]:
+    """Additive discovery for the diplomacy/conflict sidecar."""
+
+    return {
+        "capability": OBSERVER_DIPLOMACY_CONFLICT_CAPABILITY,
+        "protocol": OBSERVER_DIPLOMACY_CONFLICT_PROTOCOL,
+        "schema": OBSERVER_DIPLOMACY_CONFLICT_ENVELOPE_SCHEMA,
+    }
+
+
 __all__ = [
     "OBSERVER_CAPABILITIES",
     "RESERVED_OBSERVER_CAPABILITIES",
@@ -148,6 +163,7 @@ __all__ = [
     "ObserverV4RepresentationMetadata",
     "observer_capability_manifest",
     "observer_capability_payload",
+    "observer_diplomacy_conflict_payload",
     "observer_v4_representation_metadata",
     "observer_v4_representation_payload",
 ]

@@ -142,6 +142,17 @@ def get_observer_v4_service(request: Request) -> ObserverV4ReadService:
     return cast(ObserverV4ReadService, service)
 
 
+def get_observer_diplomacy_conflict_service(
+    request: Request,
+) -> object:
+    service = getattr(request.app.state, "observer_diplomacy_conflict_service", None)
+    if service is None:
+        from api.errors import service_unavailable
+
+        raise service_unavailable(code="observer_diplomacy_conflict_disabled")
+    return service
+
+
 def get_replay_api_service(request: Request) -> ReplayApiService:
     service = getattr(request.app.state, "replay_api_service", None)
     if service is None:

@@ -170,6 +170,9 @@ class _Reader:
             raise ValueError("organized_conflict_store_corrupt")
         return snapshot
 
+    def read_snapshot(self, run_id: str) -> OrganizedConflictSnapshot | None:
+        return self.snapshot(run_id)
+
 
 def create_organized_conflict_reader(root: Path) -> _Reader:
     return _Reader(Path(root))
