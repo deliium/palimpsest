@@ -35,7 +35,6 @@ signal unpin_requested
 var _model: TimelineModel = null
 var _updating := false
 
-var _title: Label
 var _mode_button: Button
 var _refresh: Button
 var _runtime: Label
@@ -50,6 +49,8 @@ var _generation: OptionButton
 var _generation_first: Button
 var _generation_next: Button
 var _generation_previous: Button
+var _generation_index: LineEdit
+var _generation_seek: Button
 var _generation_status: Label
 var _period: OptionButton
 var _period_seek: Button
@@ -99,6 +100,8 @@ func _log_acceptance_controls() -> void:
 		"history_generation_first": _generation_first,
 		"history_generation_previous": _generation_previous,
 		"history_generation_next": _generation_next,
+		"history_generation_index": _generation_index,
+		"history_generation_seek": _generation_seek,
 		"history_period": _period,
 		"history_seek_period": _period_seek,
 		"history_pin": _pin,
@@ -127,10 +130,6 @@ func _ensure_layout() -> void:
 	var column := VBoxContainer.new()
 	column.name = "Column"
 	add_child(column)
-	_title = Label.new()
-	_title.name = "Title"
-	_title.text = "History map"
-	column.add_child(_title)
 	var mode_row := HBoxContainer.new()
 	mode_row.name = "ModeRow"
 	column.add_child(mode_row)
@@ -218,6 +217,19 @@ func _ensure_layout() -> void:
 	_generation_next.text = "Next"
 	_generation_next.pressed.connect(func() -> void: generation_next_requested.emit())
 	generation_row.add_child(_generation_next)
+	_generation_index = LineEdit.new()
+	_generation_index.name = "GenerationIndex"
+	_generation_index.placeholder_text = "generation"
+	_generation_index.custom_minimum_size = Vector2(72, 0)
+	_generation_index.text_submitted.connect(
+		func(_value: String) -> void: _on_generation_text_seek()
+	)
+	generation_row.add_child(_generation_index)
+	_generation_seek = Button.new()
+	_generation_seek.name = "SeekGeneration"
+	_generation_seek.text = "Seek gen"
+	_generation_seek.pressed.connect(_on_generation_text_seek)
+	generation_row.add_child(_generation_seek)
 	_generation_status = Label.new()
 	_generation_status.name = "GenerationStatus"
 	_generation_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -332,11 +344,18 @@ func _ensure_layout() -> void:
 	_marker_status.name = "MarkerStatus"
 	_marker_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_marker_status)
+	var marker_scroll := ScrollContainer.new()
+	marker_scroll.name = "MarkerScroll"
+	marker_scroll.custom_minimum_size = Vector2(0, 120)
+	marker_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(marker_scroll)
 	_marker_list = VBoxContainer.new()
 	_marker_list.name = "MarkerList"
-	column.add_child(_marker_list)
-	var layer_row := HBoxContainer.new()
+	_marker_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	marker_scroll.add_child(_marker_list)
+	var layer_row := GridContainer.new()
 	layer_row.name = "LayerRow"
+	layer_row.columns = 4
 	column.add_child(layer_row)
 	for layer in HISTORY_LAYERS:
 		var box := CheckBox.new()
@@ -403,6 +422,14 @@ func _bind_existing() -> void:
 	_generation_next = get_node_or_null("Column/GenerationRow/GenerationNext") as Button
 	if _generation_next != null:
 		_generation_next.pressed.connect(func() -> void: generation_next_requested.emit())
+	_generation_index = get_node_or_null("Column/GenerationRow/GenerationIndex") as LineEdit
+	if _generation_index != null:
+		_generation_index.text_submitted.connect(
+			func(_value: String) -> void: _on_generation_text_seek()
+		)
+	_generation_seek = get_node_or_null("Column/GenerationRow/SeekGeneration") as Button
+	if _generation_seek != null:
+		_generation_seek.pressed.connect(_on_generation_text_seek)
 	_generation_status = get_node_or_null("Column/GenerationStatus") as Label
 	_period = get_node_or_null("Column/PeriodRow/Period") as OptionButton
 	if _period != null:
@@ -566,8 +593,46 @@ func apply_history_markers(rows: Array, state: Dictionary) -> void:
 		]
 		button.tooltip_text = "Seek the proved post-event boundary"
 		var boundary := int(row.get("boundary", -1))
-		button.pressed.connect(func() -> void: marker_seek_requested.emit(boundary))
+		button.pressed.connect(func() -> void: _on_marker_row_pressed(boundary))
 		_marker_list.add_child(button)
+	var logged: Array[String] = []
+	for row in visible:
+		logged.append("%s|%s|%d|%d|%s" % [
+			str(row.get("category", "")),
+			str(row.get("type", "")),
+			int(row.get("tick", 0)),
+			int(row.get("boundary", -1)),
+			str(row.get("event_id", "")),
+		])
+	ObserverLog.debug("acceptance", "history_markers_visible count=%d rows=%s" % [
+		visible.size(), ";".join(logged),
+	])
+	for index in _marker_list.get_child_count():
+		var child := _marker_list.get_child(index) as Button
+		call_deferred("_log_marker_control", index, visible[index], child)
+
+
+func _on_marker_row_pressed(boundary: int) -> void:
+	ObserverLog.debug(
+		"acceptance", "history_marker_seek boundary=%d" % boundary
+	)
+	marker_seek_requested.emit(boundary)
+
+
+func _log_marker_control(index: int, row: Variant, button: Button) -> void:
+	await get_tree().process_frame
+	if button == null or not button.is_inside_tree():
+		return
+	if typeof(row) != TYPE_DICTIONARY:
+		return
+	var rect: Rect2 = button.get_global_rect()
+	ObserverLog.debug(
+		"acceptance",
+		"control id=history_marker_row_%d x=%s y=%s w=%s h=%s tick=%s boundary=%s" % [
+			index, rect.position.x, rect.position.y, rect.size.x, rect.size.y,
+			int(row.get("tick", 0)), int(row.get("boundary", -1)),
+		],
+	)
 
 
 func _emit_layers() -> void:
@@ -688,6 +753,10 @@ func _render() -> void:
 		_generation_previous.disabled = not has_head
 	if _generation_next != null:
 		_generation_next.disabled = not has_head or _model == null or not _model.has_next_marker_page()
+	if _generation_index != null:
+		_generation_index.editable = has_head
+	if _generation_seek != null:
+		_generation_seek.disabled = not has_head
 	if _generation_status != null:
 		_generation_status.text = _generation_text()
 	if _period != null:
@@ -788,6 +857,23 @@ func _on_generation_selected(index: int) -> void:
 		return
 	ObserverLog.debug("ui", "history_intent action=generation")
 	generation_seek_requested.emit(int(metadata))
+
+
+func _on_generation_text_seek() -> void:
+	if _updating or _model == null or not _model.has_head():
+		return
+	var text := ""
+	if _generation_index != null:
+		text = _generation_index.text.strip_edges()
+	if text == "" or not text.is_valid_int():
+		set_status("Enter an admitted generation index")
+		return
+	var index := int(text)
+	if index < 0:
+		set_status("Enter an admitted generation index")
+		return
+	ObserverLog.debug("ui", "history_intent action=generation index=%s" % index)
+	generation_seek_requested.emit(index)
 
 
 func _on_period_selected(index: int) -> void:

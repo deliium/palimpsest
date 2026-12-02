@@ -1744,6 +1744,69 @@ func _refresh_history_render() -> void:
 			int(model.get("total_unplaced", 0)),
 		],
 	)
+	ObserverLog.debug(
+		"acceptance",
+		"history_exact %s" % _history_summary(
+			model, _session.history_lane_snapshot()
+		),
+	)
+
+
+func _history_summary(model: Dictionary, lanes: Dictionary) -> String:
+	## Camera-independent, bounded summary of the exact drawn historical state.
+	## It carries counts and proved retained rows, never a raw frame or label.
+	var population: Array[String] = []
+	for glyph in model.get("glyphs", []):
+		if str(glyph.get("kind", "")) != "population":
+			continue
+		population.append("%s=%d" % [
+			str(glyph.get("location_id", "")), int(glyph.get("count", 0)),
+		])
+	population.sort()
+	var links: Array[String] = []
+	for link in model.get("links", []):
+		if str(link.get("kind", "")) != "migration":
+			continue
+		links.append("%s>%s=%d:%s" % [
+			str(link.get("origin_id", "")),
+			str(link.get("destination_id", "")),
+			int(link.get("count", 0)),
+			str(link.get("phase", "")),
+		])
+	links.sort()
+	var lane_parts: Array[String] = []
+	var migration_rows: Array[String] = []
+	var lane_counts: Dictionary = model.get("lane_counts", {})
+	for lane in lane_counts.keys():
+		var state: Dictionary = lane_counts[lane]
+		lane_parts.append("%s=%s:%d:%s" % [
+			str(lane),
+			str(state.get("status", "off")),
+			int(state.get("retained", 0)),
+			str(state.get("reason_code", "")),
+		])
+	for lane in lanes.keys():
+		var state: Dictionary = lanes[lane]
+		var status := str(state.get("status", "off"))
+		if str(lane) != "migration" or status not in ["available", "partial"]:
+			continue
+		for row in state.get("rows", []):
+			var arrived: Variant = row.get("arrived_tick", null)
+			migration_rows.append("%s>%s=%d@%s" % [
+				str(row.get("origin_location_id", "")),
+				str(row.get("destination_location_id", "")),
+				int(row.get("arrival_count", 0)),
+				"-" if arrived == null else str(int(arrived)),
+			])
+	lane_parts.sort()
+	migration_rows.sort()
+	return "tick=%d population=%s migration_links=%s migration_rows=%s lanes=%s" % [
+		int(model.get("tick", -1)),
+		",".join(population),
+		",".join(links),
+		",".join(migration_rows),
+		",".join(lane_parts),
+	]
 
 
 func _on_history_snapshot(value: String) -> void:
@@ -1817,6 +1880,15 @@ func _on_history_state_changed(state: Dictionary) -> void:
 				_refresh_history_render()
 	_ui.bind_history_model(_history_model)
 	_ui.apply_history_runtime(state)
+	if (
+		displayed >= 0
+		and str(state.get("state", "")) == "ready"
+		and str(_session.history_snapshot().get("marker_state", "off"))
+		in ["off", "unavailable"]
+	):
+		# A seek cancels in-flight head-scoped reads; re-request the admitted
+		# generation page once the accepted frame is settled.
+		_session.request_history_markers_first()
 	ObserverLog.debug(
 		"acceptance",
 		"history_seek_state requested=%s displayed=%s status=%s" % [

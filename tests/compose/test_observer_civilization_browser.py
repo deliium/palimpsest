@@ -1014,7 +1014,7 @@ def test_multiscale_browser_real_history(
             ) or "camera interrupted" in "\n".join(console)
             browser.close()
     except BaseException:
-        pytest.fail(redact_secrets("\n".join(console[-300:])))
+        pytest.fail(redact_secrets("\n".join(console[-3000:])))
 
     assert _lens_markers(console)
 
@@ -1112,7 +1112,136 @@ def test_multiscale_browser_capture_off(
             ), "optional evidence rows survived debug revocation"
             browser.close()
     except BaseException:
-        pytest.fail(redact_secrets("\n".join(console[-300:])))
+        pytest.fail(redact_secrets("\n".join(console[-3000:])))
+
+
+_EXACT_RE = re.compile(
+    r"history_exact tick=(?P<tick>\d+) population=(?P<population>\S*) "
+    r"migration_links=(?P<links>\S*) migration_rows=(?P<rows>\S*) "
+    r"lanes=(?P<lanes>\S*)"
+)
+_MARKERS_RE = re.compile(
+    r"history_markers_visible count=(?P<count>\d+) rows=(?P<rows>\S*)"
+)
+_MARKER_CONTROL_RE = re.compile(
+    r"control id=(?P<id>history_marker_row_\d+) .*"
+    r"tick=(?P<tick>\d+) boundary=(?P<boundary>-?\d+)"
+)
+
+
+def _state_summary(world: dict[str, Any]) -> dict[str, str]:
+    """Exact-B occupancy and active-journey summary matching the client."""
+    location_ids = {str(row["location_id"]) for row in world.get("locations", [])}
+    living = {location_id: 0 for location_id in location_ids}
+    flows: dict[tuple[str, str, str], int] = {}
+    for agent in world.get("agents", []):
+        entity_location = str(agent.get("location_id") or "")
+        if agent.get("life_status") == "alive" and entity_location in living:
+            living[entity_location] += 1
+        journey = agent.get("journey")
+        if not isinstance(journey, dict):
+            continue
+        origin = str(journey.get("origin_location_id") or entity_location)
+        destination = str(journey.get("destination_location_id") or "")
+        phase = str(journey.get("phase") or "")
+        if origin in location_ids and destination in location_ids:
+            key = (origin, destination, phase)
+            flows[key] = flows.get(key, 0) + 1
+    population = ",".join(
+        f"{location_id}={count}" for location_id, count in sorted(living.items())
+    )
+    links = ",".join(
+        f"{origin}>{destination}={count}:{phase}"
+        for (origin, destination, phase), count in sorted(flows.items())
+    )
+    return {"population": population, "migration_links": links}
+
+
+def _exact_rows(console: list[str]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line in console:
+        match = _EXACT_RE.search(line)
+        if match is None:
+            continue
+        rows.append(
+            {
+                "tick": int(match.group("tick")),
+                "population": match.group("population"),
+                "migration_links": match.group("links"),
+                "migration_rows": match.group("rows"),
+                "lanes": match.group("lanes"),
+            }
+        )
+    return rows
+
+
+def _latest_exact(console: list[str]) -> dict[str, Any] | None:
+    rows = _exact_rows(console)
+    return rows[-1] if rows else None
+
+
+def _wait_exact(
+    console: list[str], page: Any, tick: int, *, timeout: float = 120.0
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for row in reversed(_exact_rows(console)):
+            if row["tick"] == tick:
+                return row
+        page.wait_for_timeout(100)
+    pytest.fail(
+        f"exact history render missing tick={tick}\n"
+        + redact_secrets("\n".join(console[-120:]))
+    )
+
+
+def _wait_exact_lane(
+    console: list[str],
+    page: Any,
+    tick: int,
+    needle: str,
+    *,
+    timeout: float = 120.0,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for row in reversed(_exact_rows(console)):
+            if row["tick"] == tick and needle in row["lanes"]:
+                return row
+        page.wait_for_timeout(100)
+    pytest.fail(
+        f"exact history render missing tick={tick} lane={needle}\n"
+        + redact_secrets("\n".join(console[-120:]))
+    )
+
+
+def _wait_exact_after(
+    console: list[str],
+    page: Any,
+    tick: int,
+    after: int,
+    *,
+    timeout: float = 120.0,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for row in reversed(_exact_rows(console[after:])):
+            if row["tick"] == tick:
+                return row
+        page.wait_for_timeout(100)
+    pytest.fail(
+        f"exact history render missing tick={tick} after={after}\n"
+        + redact_secrets("\n".join(console[-120:]))
+    )
+
+
+def _assert_exact_state(
+    row: dict[str, Any], world: dict[str, Any], tick: int
+) -> None:
+    assert row["tick"] == tick
+    summary = _state_summary(world)
+    assert row["population"] == summary["population"]
+    assert row["migration_links"] == summary["migration_links"]
 
 
 def _set_history_tick(page: Any, console: list[str], tick: int) -> None:
@@ -1124,14 +1253,181 @@ def _set_history_tick(page: Any, console: list[str], tick: int) -> None:
     page.keyboard.press("Backspace")
     page.keyboard.type(str(tick))
     page.keyboard.press("Enter")
+    _click(page, console, "history_seek_tick")
 
 
-def _wait_history_ready(console: list[str], page: Any) -> None:
+def _seek_history_tick(page: Any, console: list[str], tick: int) -> dict[str, Any]:
+    _set_history_tick(page, console, tick)
+    return _wait_exact(console, page, tick)
+
+
+def _seek_generation(page: Any, console: list[str], index: int) -> None:
+    rect = _controls(console).get("history_generation_index")
+    if rect is None:
+        pytest.fail("control missing id=history_generation_index")
+    page.mouse.click(rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
+    page.keyboard.press("Control+A")
+    page.keyboard.press("Backspace")
+    page.keyboard.type(str(index))
+    _click(page, console, "history_generation_seek")
+
+
+def _generation_markers(
+    base: str, run_id: str, token: str, head: int
+) -> list[dict[str, Any]]:
+    response = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/generation-markers",
+        params={"tick": head, "from_tick": 0, "to_tick": head, "limit": 100},
+        headers={"x-palimpsest-token": token},
+        timeout=60.0,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["availability"] == "available"
+    return list(body["markers"])
+
+
+def _overlay(
+    base: str,
+    run_id: str,
+    token: str,
+    tick: int,
+    *,
+    layer: str = "migration",
+    evidence_class: str = "OBJECTIVE",
+) -> dict[str, Any]:
+    response = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/civilization/overlays",
+        params={
+            "tick": tick,
+            "layer": layer,
+            "evidence_class": evidence_class,
+            "limit": 100,
+        },
+        headers={"x-palimpsest-token": token},
+        timeout=60.0,
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _arrival_row(
+    body: dict[str, Any], origin: str, destination: str, tick: int
+) -> dict[str, Any] | None:
+    for row in body.get("rows", []):
+        if (
+            str(row.get("origin_location_id")) == origin
+            and str(row.get("destination_location_id")) == destination
+            and row.get("arrived_tick") == tick
+            and int(row.get("arrival_count", 0)) >= 1
+        ):
+            return row
+    return None
+
+
+def _marker_rows(console: list[str]) -> list[list[str]]:
+    for line in reversed(console):
+        match = _MARKERS_RE.search(line)
+        if match is None:
+            continue
+        raw = match.group("rows")
+        if raw == "":
+            return []
+        return [item.split("|") for item in raw.split(";")]
+    return []
+
+
+def _wait_marker_event(
+    console: list[str],
+    page: Any,
+    *,
+    event_id: str,
+    tick: int,
+    boundary: int,
+    timeout: float = 120.0,
+) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for row in _marker_rows(console):
+            if len(row) == 5 and row[4] == event_id:
+                assert row[0] == "movement"
+                assert row[2] == str(tick)
+                assert row[3] == str(boundary)
+                return
+        page.wait_for_timeout(100)
+    pytest.fail(
+        f"marker event missing event_id={event_id}\n"
+        + redact_secrets("\n".join(console[-120:]))
+    )
+
+
+def _wait_generation_page(
+    console: list[str], page: Any, *, after: int = 0, timeout: float = 120.0
+) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if any(
+            "marker_page state=available" in line
+            or "marker_page state=partial" in line
+            for line in console[after:]
+        ):
+            return
+        page.wait_for_timeout(100)
+    pytest.fail(
+        "admitted generation page missing\n"
+        + redact_secrets("\n".join(console[-120:]))
+    )
+
+
+def _marker_control(console: list[str], tick: int, boundary: int) -> str | None:
+    for line in reversed(console):
+        match = _MARKER_CONTROL_RE.search(line)
+        if match is None:
+            continue
+        if (
+            int(match.group("tick")) == tick
+            and int(match.group("boundary")) == boundary
+        ):
+            return match.group("id")
+    return None
+
+
+def _set_network_latency(page: Any, session: Any, milliseconds: int) -> None:
+    session.send(
+        "Network.emulateNetworkConditions",
+        {
+            "offline": False,
+            "latency": milliseconds,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1,
+            "connectionType": "cellular3g",
+        },
+    )
+
+
+def _apply_credentials(
+    page: Any,
+    console: list[str],
+    inspection: str,
+    debug: str,
+) -> None:
+    _click(page, console, "credentials_inspection")
+    page.wait_for_timeout(200)
+    _paste(page, inspection)
+    _click(page, console, "credentials_debug")
+    page.wait_for_timeout(200)
+    _paste(page, debug)
+    _click(page, console, "credentials_apply")
     _wait_for(
         console,
         page,
-        lambda text: "history_seek_state" in text and "status=ready" in text,
+        lambda text: "credentials_applied ok=true" in text,
+        timeout=30.0,
     )
+
+
+def _request_url_is_clean(url: str, *secrets: str) -> bool:
+    return all(secret not in url for secret in secrets if secret)
 
 
 def test_history_map_browser_real_replay(
@@ -1150,16 +1446,74 @@ def test_history_map_browser_real_replay(
     manifest = json.loads(seed_civilization(stack))
     run_id = str(manifest["run_id"])
     head = int(manifest["boundary_tick"])
-    state = httpx.get(
-        f"{base}/v1/simulations/{run_id}/observer/state",
-        params={"tick": head, "layout_id": "regional-migration-ay-v1"},
-        headers={"x-palimpsest-token": stack.inspection_token},
-        timeout=60.0,
+    headers = {"x-palimpsest-token": stack.inspection_token}
+
+    def state(tick: int) -> dict[str, Any]:
+        response = httpx.get(
+            f"{base}/v1/simulations/{run_id}/observer/state",
+            params={"tick": tick, "layout_id": "regional-migration-ay-v1"},
+            headers=headers,
+            timeout=60.0,
+        )
+        assert response.status_code == 200
+        world = response.json()["world"]
+        assert int(world["tick"]) == tick
+        return world
+
+    beginning = state(0)
+    middle = state(max(1, head // 2))
+    terminal = state(head)
+    markers = _generation_markers(
+        base, run_id, stack.inspection_token, head
     )
-    assert state.status_code == 200
-    head = int(state.json()["world"]["tick"])
+    later = [
+        (position, marker)
+        for position, marker in enumerate(markers)
+        if int(marker["generation_index"]) >= 1
+        and 0 <= int(marker["seek_tick"]) <= head
+    ]
+    assert later, f"no admitted later generation: {markers}"
+    _, later_marker = later[0]
+    later_tick = int(later_marker["seek_tick"])
+    later_world = state(later_tick)
+
+    journal = _visible_journal(base, run_id, stack.inspection_token)
+    arrivals = [
+        row
+        for row in journal
+        if row.get("type") == "JOURNEY_ARRIVED"
+        and int(row["tick"]) + 34 < head
+        and (int(row["tick"]) % 32 <= 5 or int(row["tick"]) % 32 == 31)
+        and row.get("origin_location_id")
+        and row.get("destination_location_id")
+    ]
+    assert arrivals, "producer journal has no testable JOURNEY_ARRIVED"
+    arrival = arrivals[0]
+    arrival_tick = int(arrival["tick"])
+    arrival_boundary = arrival_tick + 1
+    origin = str(arrival["origin_location_id"])
+    destination = str(arrival["destination_location_id"])
+    arrival_body = _overlay(base, run_id, stack.inspection_token, arrival_boundary)
+    arrival_row = _arrival_row(arrival_body, origin, destination, arrival_tick)
+    assert arrival_row is not None
+    expected_row = (
+        f"{origin}>{destination}={int(arrival_row['arrival_count'])}"
+        f"@{arrival_tick}"
+    )
+    dropped_tick = -1
+    dropped_body: dict[str, Any] = {}
+    for candidate in range(arrival_boundary + 33, min(head, arrival_boundary + 97)):
+        body = _overlay(base, run_id, stack.inspection_token, candidate)
+        if _arrival_row(body, origin, destination, arrival_tick) is None:
+            dropped_tick = candidate
+            dropped_body = body
+            break
+    assert dropped_tick >= 0, "arrival stayed inside every scanned receipt window"
+    del dropped_body
+
     console: list[str] = []
-    requests: list[dict[str, object]] = []
+    requests: list[dict[str, Any]] = []
+    statuses: list[dict[str, Any]] = []
     url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick={head}"
     try:
         with sync_playwright() as playwright:
@@ -1176,38 +1530,135 @@ def test_history_map_browser_real_replay(
             page.on(
                 "request",
                 lambda request: requests.append(
-                    {"method": request.method, "path": urlsplit(request.url).path}
+                    {
+                        "method": request.method,
+                        "path": urlsplit(request.url).path,
+                        "query": urlsplit(request.url).query,
+                        "url": request.url,
+                    }
                 )
                 if "/v1/" in request.url
+                else None,
+            )
+            page.on(
+                "response",
+                lambda response: statuses.append(
+                    {
+                        "method": response.request.method,
+                        "path": urlsplit(response.url).path,
+                        "status": response.status,
+                    }
+                )
+                if "/v1/" in response.url
                 else None,
             )
             page.goto(url, wait_until="domcontentloaded")
             _authenticate(page, console, stack)
             _wait_for(console, page, lambda text: "map_built" in text)
             _click(page, console, "history_mode")
-            _wait_for(console, page, lambda text: "history_render tick=" in text)
+            entry = _wait_exact(console, page, head)
+            _assert_exact_state(entry, terminal, head)
 
-            entry_start = len(console)
-            _click(page, console, "history_generation_first")
-            page.wait_for_timeout(1000)
-            _click(page, console, "history_seek_period")
-            _wait_for(
-                console[entry_start:],
-                page,
-                lambda text: "history_render tick=" in text,
+            begin = _seek_history_tick(page, console, 0)
+            _assert_exact_state(begin, beginning, 0)
+            mid_tick = max(1, head // 2)
+            mid = _seek_history_tick(page, console, mid_tick)
+            _assert_exact_state(mid, middle, mid_tick)
+            marker_start = len(console)
+            returned = _seek_history_tick(page, console, head)
+            _assert_exact_state(returned, terminal, head)
+            assert returned["population"] == entry["population"]
+            assert returned["migration_links"] == entry["migration_links"]
+            _wait_generation_page(console, page, after=marker_start)
+
+            _seek_generation(
+                page, console, int(later_marker["generation_index"])
             )
-            _click(page, console, "history_pin")
-            _click(page, console, "history_mode")
+            generation = _wait_exact(console, page, later_tick)
+            _assert_exact_state(generation, later_world, later_tick)
+
+            period = _seek_history_tick(page, console, 32)
+            assert period["tick"] == 32
+            _seek_history_tick(page, console, 33)
+            period_start = len(console)
+            _click(page, console, "history_seek_period")
+            period_again = _wait_exact_after(
+                console, page, 32, period_start
+            )
+            _assert_exact_state(period_again, state(32), 32)
+
+            boundary_world = state(arrival_boundary)
+            _seek_history_tick(page, console, arrival_boundary)
+            retained = _wait_exact_lane(
+                console, page, arrival_boundary, "migration=available"
+            )
+            _assert_exact_state(retained, boundary_world, arrival_boundary)
+            assert expected_row in retained["migration_rows"].split(",")
+
+            block_start = (arrival_boundary // 32) * 32
+            for category in ("population", "environment", "infrastructure"):
+                _click(page, console, f"history_marker_{category}")
+            alt = block_start if block_start != arrival_boundary else (
+                block_start + 1 if block_start + 1 <= head else block_start - 1
+            )
+            _seek_history_tick(page, console, alt)
+            _wait_marker_event(
+                console,
+                page,
+                event_id=str(arrival["event_id"]),
+                tick=arrival_tick,
+                boundary=arrival_boundary,
+            )
+            control = _marker_control(console, arrival_tick, arrival_boundary)
+            assert control is not None
+            marker_start = len(console)
+            _click(page, console, control)
+            _wait_for(
+                console[marker_start:],
+                page,
+                lambda text: f"history_marker_seek boundary={arrival_boundary}" in text,
+            )
+            marker_landing = _wait_exact_after(
+                console, page, arrival_boundary, marker_start
+            )
+            _assert_exact_state(marker_landing, boundary_world, arrival_boundary)
+
+            marker_filter_start = len(console)
+            _click(page, console, "history_marker_movement")
+            _wait_for(
+                console[marker_filter_start:],
+                page,
+                lambda text: all(
+                    row[-1] != str(arrival["event_id"])
+                    for row in _marker_rows(console)
+                ),
+            )
+
+            dropped_world = state(dropped_tick)
+            _seek_history_tick(page, console, dropped_tick)
+            dropped = _wait_exact_lane(
+                console, page, dropped_tick, "migration=available"
+            )
+            _assert_exact_state(dropped, dropped_world, dropped_tick)
+            assert expected_row not in dropped["migration_rows"].split(",")
             assert all(item["method"] == "GET" for item in requests)
             assert all(
                 str(item["path"]).startswith(f"/v1/simulations/{run_id}/")
-                or str(item["path"]) == "/version"
                 for item in requests
             )
+            assert all(item["status"] == 200 for item in statuses)
+            assert _latest_exact(console)["tick"] == dropped_tick
             browser.close()
+    except BaseException as exc:
+        pytest.fail(
+            f"{type(exc).__name__}: {exc}\n"
+            + redact_secrets("\n".join(console[-3000:]))
+        )
     finally:
         assert all(
-            "x-palimpsest-token=" not in str(item.get("path", ""))
+            _request_url_is_clean(
+                str(item["url"]), stack.inspection_token, stack.debug_token
+            )
             for item in requests
         )
 
@@ -1225,9 +1676,35 @@ def test_history_map_browser_capture_off(
         inspection_token=stack.inspection_token,
     )
     run_id = expectation.run_id
+    head = expectation.boundary_tick
+    headers = {"x-palimpsest-token": stack.inspection_token}
+
+    def state(tick: int) -> dict[str, Any]:
+        response = httpx.get(
+            f"{base}/v1/simulations/{run_id}/observer/state",
+            params={"tick": tick, "layout_id": "regional-migration-ay-v1"},
+            headers=headers,
+            timeout=60.0,
+        )
+        assert response.status_code == 200
+        world = response.json()["world"]
+        assert int(world["tick"]) == tick
+        return world
+
+    beginning = state(0)
+    middle = state(max(1, head // 2))
+    terminal = state(head)
+    before_journal = _visible_journal(base, run_id, stack.inspection_token)
+    before_identity = (
+        len(before_journal),
+        before_journal[-1]["tick"] if before_journal else -1,
+        before_journal[-1]["sequence"] if before_journal else -1,
+    )
+
     console: list[str] = []
-    requests: list[dict[str, object]] = []
-    url = f"{base}/?run_id={run_id}"
+    requests: list[dict[str, Any]] = []
+    statuses: list[dict[str, Any]] = []
+    url = f"{base}/?run_id={run_id}&layout_id=regional-migration-ay-v1&tick={head}"
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -1243,24 +1720,137 @@ def test_history_map_browser_capture_off(
             page.on(
                 "request",
                 lambda request: requests.append(
-                    {"method": request.method, "path": urlsplit(request.url).path}
+                    {
+                        "method": request.method,
+                        "path": urlsplit(request.url).path,
+                        "query": urlsplit(request.url).query,
+                        "url": request.url,
+                    }
                 )
                 if "/v1/" in request.url
+                else None,
+            )
+            page.on(
+                "response",
+                lambda response: statuses.append(
+                    {
+                        "method": response.request.method,
+                        "path": urlsplit(response.url).path,
+                        "status": response.status,
+                    }
+                )
+                if "/v1/" in response.url
                 else None,
             )
             page.goto(url, wait_until="domcontentloaded")
             _authenticate(page, console, stack, debug=False)
             _wait_for(console, page, lambda text: "map_built" in text)
             _click(page, console, "history_mode")
-            _wait_history_ready(console, page)
-            debug_paths = [
+            entry = _wait_exact(console, page, head)
+            _assert_exact_state(entry, terminal, head)
+            assert not any(
+                "representations/ANALYTICAL" in str(item["path"])
+                or "historical-lineage" in str(item["path"])
+                for item in requests
+            ), "debug lanes must not be requested without debug"
+
+            begin = _seek_history_tick(page, console, 0)
+            _assert_exact_state(begin, beginning, 0)
+            mid_tick = max(1, head // 2)
+            mid = _seek_history_tick(page, console, mid_tick)
+            _assert_exact_state(mid, middle, mid_tick)
+            _seek_history_tick(page, console, head)
+
+            _click(page, console, "history_layer_settlements")
+            off = _wait_exact_lane(
+                console, page, head, "settlements=off"
+            )
+            assert off["lanes"]
+            assert not any(
+                "representations/ANALYTICAL" in str(item["path"])
+                for item in requests
+            )
+
+            _apply_credentials(
+                page, console, stack.inspection_token, stack.debug_token
+            )
+            gated = _wait_exact_lane(
+                console, page, head, "settlements=unavailable"
+            )
+            _assert_exact_state(gated, terminal, head)
+            assert "settlements=available" not in gated["lanes"]
+
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Network.enable")
+            _set_network_latency(page, cdp, 2500)
+            _click(page, console, "history_layer_settlements")
+            _click(page, console, "history_layer_settlements")
+            revoke_start = len(console)
+            _apply_credentials(page, console, stack.inspection_token, "")
+            _set_network_latency(page, cdp, 0)
+            page.wait_for_timeout(1000)
+            revoked = _wait_exact_lane(
+                console, page, head, "settlements=off"
+            )
+            _assert_exact_state(revoked, terminal, head)
+            assert not any(
+                "settlements=available" in row["lanes"]
+                for row in _exact_rows(console[revoke_start:])
+            )
+            delayed = [
                 item
                 for item in requests
-                if "representations/ANALYTICAL" in str(item["path"])
+                if "/civilization/overlays" in str(item["path"])
+                and "layer=settlements" in str(item["query"])
             ]
-            assert debug_paths == [], "debug lanes must not be requested without debug"
+            assert delayed, "no delayed analytical read was issued"
+
+            burst_start = len(console)
+            _set_network_latency(page, cdp, 600)
+            _set_history_tick(page, console, 0)
+            _set_history_tick(page, console, mid_tick)
+            _set_history_tick(page, console, head)
+            final = _wait_exact_after(
+                console, page, head, burst_start, timeout=180.0
+            )
+            _assert_exact_state(final, terminal, head)
+            seeks = [
+                line
+                for line in console
+                if "history_seek_state" in line and "status=ready" in line
+            ]
+            assert seeks
+            final_seek = seeks[-1]
+            assert f"requested={head} displayed={head}" in final_seek
+            assert _latest_exact(console)["tick"] == head
+
             assert all(item["method"] == "GET" for item in requests)
-            _click(page, console, "history_mode")
+            assert all(item["status"] == 200 for item in statuses)
+            storage = page.evaluate(
+                "() => JSON.stringify({local: {...localStorage},"
+                " session: {...sessionStorage}})"
+            )
+            assert stack.inspection_token not in storage
+            assert stack.debug_token not in storage
             browser.close()
+    except BaseException as exc:
+        pytest.fail(
+            f"{type(exc).__name__}: {exc}\n"
+            + redact_secrets("\n".join(console[-3000:]))
+        )
     finally:
-        assert not any("analy" in str(item.get("path", "")) for item in requests)
+        assert all(
+            _request_url_is_clean(
+                str(item["url"]), stack.inspection_token, stack.debug_token
+            )
+            for item in requests
+        )
+
+    after_journal = _visible_journal(base, run_id, stack.inspection_token)
+    after_identity = (
+        len(after_journal),
+        after_journal[-1]["tick"] if after_journal else -1,
+        after_journal[-1]["sequence"] if after_journal else -1,
+    )
+    assert before_identity == after_identity
+    assert state(head) == terminal
