@@ -638,8 +638,10 @@ func _log_marker_control(index: int, row: Variant, button: Button) -> void:
 	var rect: Rect2 = button.get_global_rect()
 	ObserverLog.debug(
 		"acceptance",
-		"control id=history_marker_row_%d x=%s y=%s w=%s h=%s "
-		+ "tick=%s boundary=%s type=%s event=%s" % [
+		(
+			"control id=history_marker_row_%d x=%s y=%s w=%s h=%s "
+			+ "tick=%s boundary=%s type=%s event=%s"
+		) % [
 			index, rect.position.x, rect.position.y, rect.size.x, rect.size.y,
 			int(row.get("tick", 0)), int(row.get("boundary", -1)),
 			str(row.get("type", "")), str(row.get("event_id", "")),

@@ -234,7 +234,8 @@ func request_read_plan(descriptors: Array) -> void:
 		}
 		_pages[lane] = 0
 		_cursors.erase(lane)
-		_queue.append(lane)
+		if lane not in _queue:
+			_queue.append(lane)
 		_lane_changed(lane)
 	for lane in _lanes.keys():
 		if lane not in seen:
@@ -373,6 +374,8 @@ func _pump_lane() -> void:
 	var route := "history-lane-%d" % _lane_serial
 	var page := int(_pages.get(lane, 0)) + 1
 	_pages[lane] = page - 1  # completed pages; incremented on response
+	if page == 1:
+		_lanes[lane]["rows"] = []
 	var expected: Dictionary = descriptor.get("expected", {}).duplicate(true)
 	expected["run_id"] = str(_read_scope.get("run_id", ""))
 	if not expected.has("tick"):
