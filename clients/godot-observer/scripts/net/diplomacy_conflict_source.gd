@@ -327,6 +327,12 @@ func deliver(_lane: String, response_code: int, body_text: String, serial: int =
 
 
 func _on_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	ObserverLog.debug(
+		"diplomacy_conflict",
+		"http_completed result=%s status=%s bytes=%s serial=%s" % [
+			result, response_code, body.size(), _request_serial,
+		],
+	)
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_on_response(0, "", _request_serial)
 		return
@@ -337,6 +343,13 @@ func _on_completed(result: int, response_code: int, _headers: PackedStringArray,
 
 
 func _on_response(response_code: int, body_text: String, serial: int) -> void:
+	ObserverLog.debug(
+		"diplomacy_conflict",
+		"http_response status=%s serial=%s inflight=%s expected=%s" % [
+			response_code, serial, _inflight,
+			int(_request_meta.get("serial", -1)),
+		],
+	)
 	if serial != int(_request_meta.get("serial", -1)):
 		return
 	if int(_request_meta.get("generation", -1)) != _generation:
@@ -417,6 +430,7 @@ func _cancel() -> void:
 
 
 func _state_failed(family: String, reason: String) -> void:
+	ObserverLog.debug("diplomacy_conflict", "state_failed family=%s reason=%s" % [family, reason])
 	_states[family] = _unavailable(family, reason)
 	state_changed.emit(_states.duplicate(true))
 

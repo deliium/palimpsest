@@ -170,6 +170,7 @@ def _generational_stack(
         '"${PALIMPSEST_ACCEPT_AGENT_VISIBLE}"',
         '      PALIMPSEST_API_DEBUG_ENABLED: "true"',
         '      PALIMPSEST_API_DEBUG_CREDENTIAL: "${PALIMPSEST_ACCEPT_DEBUG}"',
+        '      PALIMPSEST_OBSERVER_MAX_CONCURRENT_READS: "8"',
         '      PALIMPSEST_BORDERS_ROOT: "/borders"',
         '      PALIMPSEST_BORDERS_CURSOR_KEY: "${PALIMPSEST_V458_CURSOR_KEY}"',
         '      PALIMPSEST_DIPLOMACY_ROOT: "/diplomacy"',

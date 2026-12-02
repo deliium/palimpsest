@@ -13,7 +13,42 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
+from experiments.observer_diplomacy_conflict_publication import (
+    publish_observer_diplomacy_conflict_evidence,
+)
 from infrastructure.settings import redact_secrets
+from persistence.borders_filesystem import create_borders_publisher
+from persistence.observer_diplomacy_conflict_filesystem import (
+    create_observer_diplomacy_conflict_writer,
+)
+from persistence.organized_conflict_filesystem import (
+    create_organized_conflict_publisher,
+)
+from simulation.borders_codec import finalize_borders_snapshot
+from simulation.borders_models import (
+    BORDERS_SNAPSHOT_POLICY,
+    BORDERS_SNAPSHOT_SCHEMA,
+    BordersAgreementRow,
+    BordersClaimRow,
+    BordersSnapshot,
+    BordersSummaryRow,
+)
+from simulation.observer_diplomacy_conflict_evidence import (
+    ObserverDiplomacyConflictEvidence,
+    ObserverDiplomacyConflictLink,
+    ObserverDiplomacyConflictOccurrence,
+    ObserverDiplomacyConflictSourceAnchor,
+)
+from simulation.organized_conflict_codec import (
+    finalize_organized_conflict_snapshot,
+)
+from simulation.organized_conflict_models import (
+    ORGANIZED_CONFLICT_SNAPSHOT_POLICY,
+    ORGANIZED_CONFLICT_SNAPSHOT_SCHEMA,
+    OrganizedConflictEpisodeRow,
+    OrganizedConflictSnapshot,
+    OrganizedConflictSummaryRow,
+)
 from tests.compose.conftest import (
     GenerationalStack,
     docker_cli,
@@ -76,9 +111,7 @@ def _authenticate(
 
 def _paste(page: Any, value: str) -> None:
     for _ in range(2):
-        page.evaluate(
-            "text => navigator.clipboard.writeText(text)", value
-        )
+        page.evaluate("text => navigator.clipboard.writeText(text)", value)
         page.keyboard.press("Control+A")
         page.keyboard.press("Control+V")
         page.wait_for_timeout(150)
@@ -507,13 +540,9 @@ def _row_markers(console: list[str]) -> list[dict[str, str]]:
     return found
 
 
-def _camera_elapsed(
-    console: list[str], reason: str, start: int = 0
-) -> int | None:
+def _camera_elapsed(console: list[str], reason: str, start: int = 0) -> int | None:
     pattern = re.compile(
-        r"\[observer.camera\].*reason="
-        + re.escape(reason)
-        + r" elapsed_ms=(\d+)"
+        r"\[observer.camera\].*reason=" + re.escape(reason) + r" elapsed_ms=(\d+)"
     )
     for line in reversed(console[start:]):
         match = pattern.search(line)
@@ -768,9 +797,8 @@ def test_multiscale_browser_real_history(
             glyph_log_start = len(console)
             _ensure_lens(page, console, "world")
             deadline = time.monotonic() + 15.0
-            while (
-                time.monotonic() < deadline
-                and not _glyph_markers(console[glyph_log_start:])
+            while time.monotonic() < deadline and not _glyph_markers(
+                console[glyph_log_start:]
             ):
                 page.wait_for_timeout(200)
             glyph_start = len(console)
@@ -800,9 +828,7 @@ def test_multiscale_browser_real_history(
             deadline = time.monotonic() + 10.0
             while time.monotonic() < deadline and receipt_row is None:
                 event_rows = [
-                    row
-                    for row in _visible_rows(console)
-                    if row["kind"] == "event"
+                    row for row in _visible_rows(console) if row["kind"] == "event"
                 ]
                 for row in reversed(event_rows):
                     tick = int(row["tick"])
@@ -817,9 +843,7 @@ def test_multiscale_browser_real_history(
                         receipt = {"tick": tick, "sequence": sequence}
                         break
                 if receipt_row is None:
-                    earlier = [
-                        row for row in event_rows if int(row["tick"]) < terminal
-                    ]
+                    earlier = [row for row in event_rows if int(row["tick"]) < terminal]
                     if earlier:
                         receipt_row = earlier[-1]
                         receipt = {
@@ -920,8 +944,9 @@ def test_multiscale_browser_real_history(
                 _wait_for(
                     console,
                     page,
-                    lambda text, start=warm_start: "camera settled"
-                    in "\n".join(console[start:]),
+                    lambda text, start=warm_start: (
+                        "camera settled" in "\n".join(console[start:])
+                    ),
                 )
                 page.wait_for_timeout(100)
             settle_start = len(console)
@@ -930,16 +955,16 @@ def test_multiscale_browser_real_history(
             _wait_for(
                 console,
                 page,
-                lambda text: "reason=transition_done elapsed_ms="
-                in "\n".join(console[settle_start:]),
+                lambda text: (
+                    "reason=transition_done elapsed_ms="
+                    in "\n".join(console[settle_start:])
+                ),
             )
             settle_ms = _camera_elapsed(console, "transition_done", settle_start)
             assert settle_ms is not None and settle_ms <= 500.0, (
                 f"camera_settle_ms={settle_ms}"
             )
-            _LOGGER.info(
-                "[observer.browser] camera_settle elapsed_ms=%s", settle_ms
-            )
+            _LOGGER.info("[observer.browser] camera_settle elapsed_ms=%s", settle_ms)
             assert state_requests == sum(
                 1 for item in requests if str(item["path"]).endswith("/observer/state")
             ), "lens switching must not request a new frame"
@@ -951,9 +976,7 @@ def test_multiscale_browser_real_history(
             ), [item["path"] for item in requests]
 
             for index in range(4):
-                _press_lens(
-                    page, console, "world" if index % 2 == 0 else "location"
-                )
+                _press_lens(page, console, "world" if index % 2 == 0 else "location")
                 page.wait_for_timeout(300)
             page.wait_for_timeout(200)
             timings: list[float] = []
@@ -963,9 +986,7 @@ def test_multiscale_browser_real_history(
                 marker = _press_lens(page, console, lens)
                 elapsed = marker.get("elapsed_ms")
                 timings.append(
-                    float(elapsed)
-                    if elapsed
-                    else (time.monotonic() - started) * 1000.0
+                    float(elapsed) if elapsed else (time.monotonic() - started) * 1000.0
                 )
                 settle_before = len(console)
                 deadline = time.monotonic() + 1.0
@@ -1263,9 +1284,7 @@ def _wait_migration_settled(
     )
 
 
-def _assert_exact_state(
-    row: dict[str, Any], world: dict[str, Any], tick: int
-) -> None:
+def _assert_exact_state(row: dict[str, Any], world: dict[str, Any], tick: int) -> None:
     assert row["tick"] == tick
     summary = _state_summary(world)
     assert row["population"] == summary["population"]
@@ -1433,15 +1452,13 @@ def _wait_generation_page(
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if any(
-            "marker_page state=available" in line
-            or "marker_page state=partial" in line
+            "marker_page state=available" in line or "marker_page state=partial" in line
             for line in console[after:]
         ):
             return
         page.wait_for_timeout(100)
     pytest.fail(
-        "admitted generation page missing\n"
-        + redact_secrets("\n".join(console[-120:]))
+        "admitted generation page missing\n" + redact_secrets("\n".join(console[-120:]))
     )
 
 
@@ -1478,8 +1495,7 @@ def _wait_marker_control(
         page.wait_for_timeout(100)
     pytest.fail(
         f"marker control missing tick={tick} boundary={boundary} "
-        f"event={event_id}\n"
-        + redact_secrets("\n".join(console[-120:]))
+        f"event={event_id}\n" + redact_secrets("\n".join(console[-120:]))
     )
 
 
@@ -1554,9 +1570,7 @@ def test_history_map_browser_real_replay(
     beginning = state(0)
     middle = state(max(1, head // 2))
     terminal = state(head)
-    markers = _generation_markers(
-        base, run_id, stack.inspection_token, head
-    )
+    markers = _generation_markers(base, run_id, stack.inspection_token, head)
     later = [
         (position, marker)
         for position, marker in enumerate(markers)
@@ -1575,16 +1589,10 @@ def test_history_map_browser_real_replay(
         window_start = max(0, block_start - 1)
         window_end = min(head - 1, block_start + 30)
         window = sorted(
-            (
-                row
-                for row in journal
-                if window_start <= int(row["tick"]) <= window_end
-            ),
+            (row for row in journal if window_start <= int(row["tick"]) <= window_end),
             key=lambda row: (int(row["tick"]), int(row["sequence"])),
         )
-        movement = [
-            row for row in window if row.get("type") in movement_types
-        ]
+        movement = [row for row in window if row.get("type") in movement_types]
         if not movement or movement[0].get("type") != "JOURNEY_ARRIVED":
             continue
         candidate = movement[0]
@@ -1608,8 +1616,7 @@ def test_history_map_browser_real_replay(
     arrival_row = _arrival_row(arrival_body, origin, destination, arrival_tick)
     assert arrival_row is not None
     expected_row = (
-        f"{origin}>{destination}={int(arrival_row['arrival_count'])}"
-        f"@{arrival_tick}"
+        f"{origin}>{destination}={int(arrival_row['arrival_count'])}@{arrival_tick}"
     )
     dropped_tick = head
     for candidate in range(arrival_boundary + 33, head + 1):
@@ -1646,28 +1653,32 @@ def test_history_map_browser_real_replay(
             page.on("console", lambda message: console.append(message.text))
             page.on(
                 "request",
-                lambda request: requests.append(
-                    {
-                        "method": request.method,
-                        "path": urlsplit(request.url).path,
-                        "query": urlsplit(request.url).query,
-                        "url": request.url,
-                    }
-                )
-                if "/v1/" in request.url
-                else None,
+                lambda request: (
+                    requests.append(
+                        {
+                            "method": request.method,
+                            "path": urlsplit(request.url).path,
+                            "query": urlsplit(request.url).query,
+                            "url": request.url,
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
             )
             page.on(
                 "response",
-                lambda response: statuses.append(
-                    {
-                        "method": response.request.method,
-                        "path": urlsplit(response.url).path,
-                        "status": response.status,
-                    }
-                )
-                if "/v1/" in response.url
-                else None,
+                lambda response: (
+                    statuses.append(
+                        {
+                            "method": response.request.method,
+                            "path": urlsplit(response.url).path,
+                            "status": response.status,
+                        }
+                    )
+                    if "/v1/" in response.url
+                    else None
+                ),
             )
             page.goto(url, wait_until="domcontentloaded")
             _authenticate(page, console, stack)
@@ -1688,9 +1699,7 @@ def test_history_map_browser_real_replay(
             assert returned["migration_links"] == entry["migration_links"]
             _wait_generation_page(console, page, after=marker_start)
 
-            _seek_generation(
-                page, console, int(later_marker["generation_index"])
-            )
+            _seek_generation(page, console, int(later_marker["generation_index"]))
             generation = _wait_exact(console, page, later_tick)
             _assert_exact_state(generation, later_world, later_tick)
 
@@ -1699,9 +1708,7 @@ def test_history_map_browser_real_replay(
             _seek_history_tick(page, console, 33)
             period_start = len(console)
             _click(page, console, "history_seek_period")
-            period_again = _wait_exact_after(
-                console, page, 32, period_start
-            )
+            period_again = _wait_exact_after(console, page, 32, period_start)
             _assert_exact_state(period_again, state(32), 32)
 
             boundary_world = state(arrival_boundary)
@@ -1715,8 +1722,10 @@ def test_history_map_browser_real_replay(
             block_start = (arrival_boundary // 32) * 32
             for category in ("population", "environment", "infrastructure"):
                 _click(page, console, f"history_marker_{category}")
-            alt = block_start if block_start != arrival_boundary else (
-                block_start + 1 if block_start + 1 <= head else block_start - 1
+            alt = (
+                block_start
+                if block_start != arrival_boundary
+                else (block_start + 1 if block_start + 1 <= head else block_start - 1)
             )
             _seek_history_tick(page, console, alt)
             _wait_marker_event(
@@ -1752,8 +1761,7 @@ def test_history_map_browser_real_replay(
                 console[marker_filter_start:],
                 page,
                 lambda text: all(
-                    row[-1] != str(arrival["event_id"])
-                    for row in _marker_rows(console)
+                    row[-1] != str(arrival["event_id"]) for row in _marker_rows(console)
                 ),
             )
 
@@ -1849,28 +1857,32 @@ def test_history_map_browser_capture_off(
             page.on("console", lambda message: console.append(message.text))
             page.on(
                 "request",
-                lambda request: requests.append(
-                    {
-                        "method": request.method,
-                        "path": urlsplit(request.url).path,
-                        "query": urlsplit(request.url).query,
-                        "url": request.url,
-                    }
-                )
-                if "/v1/" in request.url
-                else None,
+                lambda request: (
+                    requests.append(
+                        {
+                            "method": request.method,
+                            "path": urlsplit(request.url).path,
+                            "query": urlsplit(request.url).query,
+                            "url": request.url,
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
             )
             page.on(
                 "response",
-                lambda response: statuses.append(
-                    {
-                        "method": response.request.method,
-                        "path": urlsplit(response.url).path,
-                        "status": response.status,
-                    }
-                )
-                if "/v1/" in response.url
-                else None,
+                lambda response: (
+                    statuses.append(
+                        {
+                            "method": response.request.method,
+                            "path": urlsplit(response.url).path,
+                            "status": response.status,
+                        }
+                    )
+                    if "/v1/" in response.url
+                    else None
+                ),
             )
             page.goto(url, wait_until="domcontentloaded")
             _authenticate(page, console, stack, debug=False)
@@ -1893,21 +1905,14 @@ def test_history_map_browser_capture_off(
 
             toggle_start = len(console)
             _click(page, console, "history_layer_settlements")
-            latest = _wait_exact_after(
-                console, page, head, toggle_start, timeout=60.0
-            )
+            latest = _wait_exact_after(console, page, head, toggle_start, timeout=60.0)
             assert not any(
-                "representations/ANALYTICAL" in str(item["path"])
-                for item in requests
+                "representations/ANALYTICAL" in str(item["path"]) for item in requests
             ), "debug lanes must not be requested without debug"
             assert latest["tick"] == head
 
-            _apply_credentials(
-                page, console, stack.inspection_token, stack.debug_token
-            )
-            gated = _wait_exact_lane(
-                console, page, head, "settlements=unavailable"
-            )
+            _apply_credentials(page, console, stack.inspection_token, stack.debug_token)
+            gated = _wait_exact_lane(console, page, head, "settlements=unavailable")
             _assert_exact_state(gated, terminal, head)
             assert "settlements=available" not in gated["lanes"]
 
@@ -1920,9 +1925,7 @@ def test_history_map_browser_capture_off(
             _apply_credentials(page, console, stack.inspection_token, "")
             _set_network_latency(page, cdp, 0)
             page.wait_for_timeout(1000)
-            revoked = _wait_exact_lane(
-                console, page, head, "settlements=off"
-            )
+            revoked = _wait_exact_lane(console, page, head, "settlements=off")
             _assert_exact_state(revoked, terminal, head)
             assert not any(
                 "settlements=available" in row["lanes"]
@@ -1956,14 +1959,10 @@ def test_history_map_browser_capture_off(
             _wait_for(
                 console[burst_start:],
                 page,
-                lambda text: (
-                    f"requested={head} displayed={head} status=ready" in text
-                ),
+                lambda text: f"requested={head} displayed={head} status=ready" in text,
                 timeout=180.0,
             )
-            final = _wait_exact_after(
-                console, page, head, burst_start, timeout=180.0
-            )
+            final = _wait_exact_after(console, page, head, burst_start, timeout=180.0)
             _assert_exact_state(final, terminal, head)
             seeks = [
                 line
@@ -2005,3 +2004,246 @@ def test_history_map_browser_capture_off(
     )
     assert before_identity == after_identity
     assert state(head) == terminal
+
+
+def _wait_control(
+    page: Any, console: list[str], control_id: str, timeout: float = 15.0
+) -> tuple[float, float, float, float]:
+    return _wait_control_since(page, console, control_id, 0, timeout)
+
+
+def _wait_control_since(
+    page: Any,
+    console: list[str],
+    control_id: str,
+    start: int,
+    timeout: float = 15.0,
+) -> tuple[float, float, float, float]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for line in console[start:]:
+            match = _CONTROL_RE.search(line)
+            if match is not None and match.group("id") == control_id:
+                return (
+                    float(match.group("x")),
+                    float(match.group("y")),
+                    float(match.group("w")),
+                    float(match.group("h")),
+                )
+        page.wait_for_timeout(50)
+    pytest.fail(redact_secrets("\n".join(console[-120:])))
+
+
+def _publish_v458_sources(
+    stack: GenerationalStack,
+    *,
+    run_id: str,
+    boundary_tick: int,
+    occurrence: dict[str, Any],
+) -> tuple[str, str]:
+    token = "b" * 16
+    assert stack.borders_root is not None
+    assert stack.organized_conflict_root is not None
+    assert stack.diplomacy_conflict_root is not None
+    for root in (
+        stack.borders_root,
+        stack.organized_conflict_root,
+        stack.diplomacy_conflict_root,
+    ):
+        for parent in (root, *root.parents):
+            if str(parent).startswith("/tmp/pytest-of-"):
+                parent.chmod(0o755)
+    claim = BordersClaimRow(
+        "bdc-" + token,
+        "bown-" + token,
+        "bdc-" + token,
+        ("bloc-" + token,),
+        (),
+        "claimed",
+        0.8,
+    )
+    agreement = BordersAgreementRow(
+        "bda-" + token,
+        "bdc-" + token,
+        "bcp-" + token,
+        ("passage",),
+        "apparent_acceptance",
+        "recognized",
+    )
+    borders = finalize_borders_snapshot(
+        BordersSnapshot(
+            schema_version=BORDERS_SNAPSHOT_SCHEMA,
+            policy_version=BORDERS_SNAPSHOT_POLICY,
+            catalog_version="metric-catalog-v1",
+            run_id=run_id,
+            publication_id="bd-pub-pending",
+            digest="0" * 64,
+            summary=BordersSummaryRow(
+                run_id=run_id,
+                publication_id="bd-pub-pending",
+                digest="0" * 64,
+                schema_version=BORDERS_SNAPSHOT_SCHEMA,
+                policy_version=BORDERS_SNAPSHOT_POLICY,
+                catalog_version="metric-catalog-v1",
+                claim_count=1,
+                agreement_count=1,
+            ),
+            claims=(claim,),
+            agreements=(agreement,),
+        )
+    )
+    create_borders_publisher(stack.borders_root).publish(borders)
+
+    episode = OrganizedConflictEpisodeRow(
+        episode_id="oc-" + token,
+        classification="coordinated_conflict",
+        start_tick=max(0, boundary_tick - 1),
+        end_tick=boundary_tick,
+        participant_tokens=("a" * 16,),
+        opponent_tokens=("c" * 16,),
+        side_count=1,
+        hostile_event_count=1,
+        active_window_count=1,
+    )
+    conflict = finalize_organized_conflict_snapshot(
+        OrganizedConflictSnapshot(
+            schema_version=ORGANIZED_CONFLICT_SNAPSHOT_SCHEMA,
+            policy_version=ORGANIZED_CONFLICT_SNAPSHOT_POLICY,
+            run_id=run_id,
+            publication_id="oc-pub-" + token,
+            digest="0" * 64,
+            summary=OrganizedConflictSummaryRow(
+                episode_count=1,
+                coordinated_episode_count=1,
+                participant_count=1,
+            ),
+            episodes=(episode,),
+            coverage="complete",
+        )
+    )
+    create_organized_conflict_publisher(stack.organized_conflict_root).publish(conflict)
+    for root in (
+        stack.borders_root,
+        stack.organized_conflict_root,
+    ):
+        for path in root.rglob("*"):
+            if path.is_dir():
+                path.chmod(0o755)
+            else:
+                path.chmod(0o644)
+
+    event_id = str(occurrence["event_id"])
+    tick = int(occurrence["tick"])
+    sequence = int(occurrence["sequence"])
+    evidence = ObserverDiplomacyConflictEvidence(
+        run_id=run_id,
+        boundary_tick=boundary_tick,
+        predecessor_commit_hash="a" * 64,
+        sources=(
+            ObserverDiplomacyConflictSourceAnchor(
+                source_family="borders",
+                publication_id=borders.publication_id,
+                digest=borders.digest,
+            ),
+            ObserverDiplomacyConflictSourceAnchor(
+                source_family="organized_conflict",
+                publication_id=conflict.publication_id,
+                digest=conflict.digest,
+            ),
+        ),
+        links=(
+            ObserverDiplomacyConflictLink(
+                row_id=agreement.agreement_token,
+                link_kind="declared",
+                occurrence=ObserverDiplomacyConflictOccurrence(
+                    event_id=event_id, tick=tick, sequence=sequence
+                ),
+            ),
+            ObserverDiplomacyConflictLink(
+                row_id=episode.episode_id,
+                link_kind="committed_member",
+                episode_id=episode.episode_id,
+                occurrence=ObserverDiplomacyConflictOccurrence(
+                    event_id=event_id, tick=tick, sequence=sequence
+                ),
+            ),
+        ),
+    )
+    publish_observer_diplomacy_conflict_evidence(
+        evidence,
+        create_observer_diplomacy_conflict_writer(stack.diplomacy_conflict_root),
+    )
+    return agreement.agreement_token, episode.episode_id
+
+
+def test_v458_retained_diplomacy_conflict_evidence(
+    published_civilization_capture_off: GenerationalStack,
+) -> None:
+    """Prove authored retained evidence through the real authenticated API.
+
+    The browser selection/jump lane remains an explicit unexecuted gate; this
+    test stops at the produced-artifact read boundary.
+    """
+
+    stack = published_civilization_capture_off
+    expectation = start_generational(
+        stack.base_url,
+        control_token=stack.control_token,
+        inspection_token=stack.inspection_token,
+    )
+    run_id = expectation.run_id
+    boundary = expectation.boundary_tick
+    journal = _visible_journal(stack.base_url, run_id, stack.inspection_token)
+    occurrence = next(
+        (row for row in journal if int(row["tick"]) < boundary),
+        None,
+    )
+    assert occurrence is not None, "history fixture requires a committed receipt"
+    agreement_id, episode_id = _publish_v458_sources(
+        stack, run_id=run_id, boundary_tick=boundary, occurrence=occurrence
+    )
+    headers = {"x-palimpsest-token": stack.debug_token}
+    overview = httpx.get(
+        f"{stack.base_url}/v1/simulations/{run_id}/observer/diplomacy-conflict",
+        params={"family": "border_agreements", "tick": boundary},
+        headers=headers,
+        timeout=30.0,
+    )
+    assert overview.status_code == 200, overview.json()
+    page = overview.json()
+    assert any(row["row_id"] == agreement_id for row in page["items"]), page
+    revision = page["revision"]
+    lineage = httpx.get(
+        f"{stack.base_url}/v1/simulations/{run_id}/observer/diplomacy-conflict/"
+        f"border_agreements/{agreement_id}/lineage",
+        params={"tick": boundary, "revision": revision},
+        headers=headers,
+        timeout=30.0,
+    )
+    assert lineage.status_code == 200, lineage.json()
+    assert any(link["event"] is not None for link in lineage.json()["links"])
+
+    conflict_overview = httpx.get(
+        f"{stack.base_url}/v1/simulations/{run_id}/observer/diplomacy-conflict",
+        params={"family": "organized_conflict", "tick": boundary},
+        headers=headers,
+        timeout=30.0,
+    )
+    assert conflict_overview.status_code == 200, conflict_overview.json()
+    conflict_page = conflict_overview.json()
+    assert any(row["row_id"] == episode_id for row in conflict_page["items"])
+    conflict_lineage = httpx.get(
+        f"{stack.base_url}/v1/simulations/{run_id}/observer/diplomacy-conflict/"
+        f"organized_conflict/{episode_id}/lineage",
+        params={
+            "tick": boundary,
+            "revision": conflict_page["revision"],
+        },
+        headers=headers,
+        timeout=30.0,
+    )
+    assert conflict_lineage.status_code == 200, conflict_lineage.json()
+    assert any(
+        link["relation"] == "committed_member" and link["event"] is not None
+        for link in conflict_lineage.json()["links"]
+    )

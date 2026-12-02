@@ -233,6 +233,7 @@ func _ready() -> void:
 	_ui.diplomacy_conflict_retry_requested.connect(_on_diplomacy_conflict_retry)
 	_ui.diplomacy_conflict_more_requested.connect(_on_diplomacy_conflict_more)
 	_ui.diplomacy_conflict_closed.connect(func() -> void: _on_diplomacy_conflict_toggled(false))
+	_ui.diplomacy_conflict_event_jump_requested.connect(_on_event_seek)
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(func() -> void:
 		ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
@@ -547,6 +548,10 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not key.alt_pressed:
+		return
+	if key.keycode == KEY_D:
+		_on_diplomacy_conflict_toggled(not _diplomacy_conflict_enabled)
+		get_viewport().set_input_as_handled()
 		return
 	var shortcuts := {
 		KEY_1: "agent",
@@ -2354,6 +2359,7 @@ func _diplomacy_conflict_families() -> Array:
 
 func _on_diplomacy_conflict_toggled(enabled: bool) -> void:
 	_diplomacy_conflict_enabled = enabled
+	ObserverLog.debug("main", "diplomacy_conflict_toggle enabled=%s" % enabled)
 	_ui.set_diplomacy_conflict_visible(enabled)
 	_session.set_diplomacy_conflict_enabled(enabled)
 	if not enabled:
@@ -2372,13 +2378,21 @@ func _on_diplomacy_conflict_filter(enabled: Dictionary) -> void:
 
 
 func _request_diplomacy_conflict() -> void:
-	if not _diplomacy_conflict_enabled or _navigation_scope.is_empty():
+	if not _diplomacy_conflict_enabled:
+		return
+	var tick := int(_navigation_scope.get("tick", -1))
+	var through: Variant = _navigation_scope.get("through_sequence", null)
+	if tick < 0:
+		var world: Variant = _world.displayed_world()
+		if world != null:
+			tick = int(world.tick)
+	if tick < 0:
 		return
 	_session.set_diplomacy_conflict_enabled(true)
 	_session.set_diplomacy_conflict_families(_diplomacy_conflict_families())
 	_session.request_diplomacy_conflict({
-		"tick": int(_navigation_scope.get("tick", -1)),
-		"through_sequence": _navigation_scope.get("through_sequence", null),
+		"tick": tick,
+		"through_sequence": through,
 		"families": _diplomacy_conflict_families(),
 	}, true)
 

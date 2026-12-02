@@ -10,6 +10,9 @@ signal filter_changed(enabled: Dictionary)
 signal selection_changed(family: String, row_id: String)
 signal retry_requested
 signal more_requested(family: String)
+signal event_jump_requested(tick: int, sequence: int)
+
+const _Log := preload("res://scripts/log.gd")
 
 const CATEGORIES: Array[String] = [
 	"claim", "agreement", "physical_control", "analytical_society_boundary",
@@ -41,18 +44,28 @@ var _rows: Array = []
 var _family_rows := {}
 var _selected_family := ""
 var _selected_row := ""
+var _toggles := {}
 var _list: ItemList
 var _coverage: Label
 var _lineage: RichTextLabel
 var _more: Button
 var _retry: Button
 var _close: Button
+var _go: Button
+var _jump_tick := -1
+var _jump_sequence := -1
 
 
 func _ready() -> void:
 	visible = false
 	set_process_input(true)
 	_build()
+	call_deferred("_log_acceptance_controls")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and visible:
+		call_deferred("_log_acceptance_controls")
 
 
 func _build() -> void:
@@ -74,16 +87,20 @@ func _build() -> void:
 		var toggle := CheckBox.new()
 		toggle.text = category.capitalize()
 		toggle.button_pressed = false
+		toggle.name = "Category%s" % category.capitalize()
 		toggle.toggled.connect(_on_category_toggled.bind(category))
 		root.add_child(toggle)
+		_toggles["diplomacy_category_%s" % category] = toggle
 	for family in FAMILIES:
 		if FAMILY_CATEGORY.has(family):
 			continue
 		var family_toggle := CheckBox.new()
 		family_toggle.text = family.capitalize()
 		family_toggle.button_pressed = false
+		family_toggle.name = "Family%s" % family.capitalize()
 		family_toggle.toggled.connect(_on_family_toggled.bind(family))
 		root.add_child(family_toggle)
+		_toggles["diplomacy_family_%s" % family] = family_toggle
 	_coverage = Label.new()
 	_coverage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_coverage)
@@ -101,6 +118,15 @@ func _build() -> void:
 	_retry.text = "Retry"
 	_retry.pressed.connect(func() -> void: retry_requested.emit())
 	actions.add_child(_retry)
+	_go = Button.new()
+	_go.name = "GoToEvent"
+	_go.text = "Go to event"
+	_go.disabled = true
+	_go.pressed.connect(func() -> void:
+		if _jump_tick >= 0 and _jump_sequence >= 0:
+			event_jump_requested.emit(_jump_tick, _jump_sequence)
+	)
+	actions.add_child(_go)
 	_lineage = RichTextLabel.new()
 	_lineage.fit_content = true
 	_lineage.scroll_active = true
@@ -110,6 +136,7 @@ func _build() -> void:
 
 func _on_category_toggled(value: bool, category: String) -> void:
 	_enabled[category] = value
+	_Log.debug("ui", "diplomacy_filter category=%s enabled=%s" % [category, value])
 	_apply_filter()
 	filter_changed.emit(_enabled.duplicate(true))
 
@@ -153,6 +180,47 @@ func apply_state(states: Dictionary, lineage: Dictionary = {}) -> void:
 	if not lineage.is_empty():
 		_render_lineage(lineage)
 	_apply_filter()
+	_Log.debug(
+		"ui",
+		"diplomacy_state families=%s rows=%s" % [states.size(), _rows.size()],
+	)
+	call_deferred("_log_acceptance_controls")
+
+
+func _log_acceptance_controls() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for id in _toggles.keys():
+		var toggle: CheckBox = _toggles[id]
+		if not toggle.is_visible_in_tree():
+			continue
+		var rect := toggle.get_global_rect()
+		_Log.debug(
+			"acceptance",
+			"control id=%s x=%s y=%s w=%s h=%s" % [
+				id, rect.position.x, rect.position.y, rect.size.x, rect.size.y,
+			],
+		)
+	for index in range(_rows.size()):
+		var rect := _list.get_item_rect(index)
+		var row: Dictionary = _rows[index]
+		_Log.debug(
+			"acceptance",
+			"control id=diplomacy_row_%s x=%s y=%s w=%s h=%s family=%s row=%s" % [
+				str(index), rect.position.x, rect.position.y, rect.size.x,
+				rect.size.y, str(row.get("family", "")), str(row.get("row_id", "")),
+			],
+		)
+	if _go != null and _go.is_visible_in_tree():
+		var go_rect := _go.get_global_rect()
+		_Log.debug(
+			"acceptance",
+			"control id=diplomacy_go_event x=%s y=%s w=%s h=%s" % [
+				go_rect.position.x, go_rect.position.y, go_rect.size.x, go_rect.size.y,
+			],
+		)
 
 
 func clear() -> void:
@@ -160,6 +228,10 @@ func clear() -> void:
 	_rows = []
 	_selected_family = ""
 	_selected_row = ""
+	_jump_tick = -1
+	_jump_sequence = -1
+	if _go != null:
+		_go.disabled = true
 	_list.clear()
 	_lineage.text = ""
 	_coverage.text = ""
@@ -167,6 +239,10 @@ func clear() -> void:
 
 func _render_lineage(lineage: Dictionary) -> void:
 	var lines: Array[String] = []
+	_jump_tick = -1
+	_jump_sequence = -1
+	if _go != null:
+		_go.disabled = true
 	var coverage: Dictionary = lineage.get("coverage", {})
 	var status := str(coverage.get("status", ""))
 	if status == "not_captured":
@@ -177,6 +253,9 @@ func _render_lineage(lineage: Dictionary) -> void:
 		var text := relation.replace("_", " ")
 		if link.get("event") != null:
 			var event: Dictionary = link["event"]
+			if _jump_tick < 0:
+				_jump_tick = int(event.get("tick", -1))
+				_jump_sequence = int(event.get("sequence", -1))
 			text += " · tick %s · sequence %s · %s" % [
 				str(event.get("tick", "")), str(event.get("sequence", "")),
 				str(event.get("display_code", "")),
@@ -190,6 +269,16 @@ func _render_lineage(lineage: Dictionary) -> void:
 	if unavailable > 0:
 		lines.append("%s unreachable event link(s)" % str(unavailable))
 	_lineage.text = "\n".join(lines)
+	if _go != null:
+		_go.disabled = _jump_tick < 0 or _jump_sequence < 0
+	_Log.debug(
+		"ui",
+		"diplomacy_lineage links=%s events=%s unavailable=%s" % [
+			str(lineage.get("links", []).size()),
+			"yes" if _jump_tick >= 0 else "no",
+			str(unavailable),
+		],
+	)
 
 
 func _coverage_text(states: Dictionary) -> String:

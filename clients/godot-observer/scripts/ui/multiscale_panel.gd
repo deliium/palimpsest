@@ -156,9 +156,14 @@ func _ensure_layout() -> void:
 	diplomacy.toggle_mode = true
 	diplomacy.tooltip_text = "Open claims, agreements, conflict and event lineage"
 	diplomacy.toggled.connect(func(enabled: bool) -> void:
+		ObserverLog.debug("ui", "diplomacy_button toggled=%s" % enabled)
 		diplomacy_conflict_toggled.emit(enabled)
 	)
+	diplomacy.pressed.connect(func() -> void:
+		ObserverLog.debug("ui", "diplomacy_button pressed=%s" % diplomacy.button_pressed)
+	)
 	evidence_row.add_child(diplomacy)
+	evidence_row.move_child(diplomacy, 0)
 	_diplomacy = diplomacy
 	_lanes = VBoxContainer.new()
 	_lanes.name = "LaneList"

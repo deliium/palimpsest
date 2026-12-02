@@ -200,6 +200,10 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
         app.state, "observer_v4_service", None
     ) is None:
         _attach_observer_v4_service(app, active_settings)
+    if active_settings is not None and getattr(
+        app.state, "observer_diplomacy_conflict_service", None
+    ) is None:
+        _attach_observer_diplomacy_conflict_service(app, active_settings)
     if getattr(app.state, "observer_admission", None) is None:
         active_settings = settings
         if active_settings is None:
@@ -1300,7 +1304,6 @@ def create_app(
     _attach_science_diffusion_reader(app)
     _attach_credit_relationships_reader(app)
     _attach_research_cultural_service(app)
-    _attach_observer_diplomacy_conflict_service(app, resolved)
     if getattr(app.state, "research_cultural_cursor_codec", None) is None:
         app.state.research_cultural_cursor_codec = CulturalCursorCodec.from_secret(
             secrets.token_bytes(32)

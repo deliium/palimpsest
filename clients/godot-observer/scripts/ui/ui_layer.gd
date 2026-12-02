@@ -98,6 +98,7 @@ signal diplomacy_conflict_selection_changed(family: String, row_id: String)
 signal diplomacy_conflict_retry_requested
 signal diplomacy_conflict_more_requested(family: String)
 signal diplomacy_conflict_closed
+signal diplomacy_conflict_event_jump_requested(tick: int, sequence: int)
 
 var _live_tick := 0
 var _selected_id := ""
@@ -163,6 +164,10 @@ func _ready() -> void:
 		)
 		diplomacy_panel.closed.connect(func() -> void:
 			diplomacy_conflict_closed.emit()
+		)
+		diplomacy_panel.event_jump_requested.connect(
+			func(tick: int, sequence: int) -> void:
+				diplomacy_conflict_event_jump_requested.emit(tick, sequence)
 		)
 	var history_panel = get_node_or_null("HistoryMapPanel")
 	if history_panel != null:
@@ -918,6 +923,7 @@ func set_diplomacy_conflict_visible(enabled: bool) -> void:
 	var panel = get_node_or_null("DiplomacyConflictPanel")
 	if panel != null:
 		panel.visible = enabled
+		ObserverLog.debug("ui", "diplomacy_panel_visible enabled=%s" % enabled)
 	if not enabled:
 		clear_diplomacy_conflict()
 

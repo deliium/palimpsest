@@ -471,9 +471,18 @@ class ObserverDiplomacyConflictReadService:
         if boundary.through_sequence is not None:
             return None
         try:
-            return await asyncio.to_thread(self._evidence.read, run_id, boundary.tick)
+            evidence = await asyncio.to_thread(
+                self._evidence.read, run_id, boundary.tick
+            )
         except ValueError as exc:
             raise service_unavailable(code="observer_diplomacy_source_invalid") from exc
+        _LOGGER.info(
+            "observer_diplomacy_evidence_read",
+            run_id=run_id,
+            boundary_tick=boundary.tick,
+            found=evidence is not None,
+        )
+        return evidence
 
     async def _project(
         self,

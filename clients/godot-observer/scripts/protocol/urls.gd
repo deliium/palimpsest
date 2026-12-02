@@ -87,6 +87,7 @@ static func _build(origin: String, path: String, query: Dictionary, method: Stri
 		"tick",
 		"layout_id",
 		"through_sequence",
+		"family",
 		"from_tick",
 		"to_tick",
 		"agent_id",

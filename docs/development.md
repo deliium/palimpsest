@@ -1172,7 +1172,8 @@ The headless suite registers `test_diplomacy_conflict_models.gd`,
 `test_diplomacy_conflict_panel.gd`. The pinned Godot `4.7.2-stable` editor import
 and the full headless suite passed with `godot_protocol_tests failed=0`. The
 pinned Web export also completed (`observer_export_finished`, 10 files,
-39,514,754 wasm bytes), and the existing published-image
-`test_multiscale_browser_capture_off` lane passed against the V4-58 image.
-The new V4-58 real-data browser scenarios and the authored retained-evidence
-fixture remain `UNEXECUTED` here; they are not reported as certification.
+39,514,754 wasm bytes). The existing published-image
+`test_multiscale_browser_capture_off` lane passed, and the authored retained
+evidence fixture passed `test_v458_retained_diplomacy_conflict_evidence`
+against the real authenticated API. The V4-58 browser selection and explicit
+jump scenario remains `UNEXECUTED`; it is not reported as certification.

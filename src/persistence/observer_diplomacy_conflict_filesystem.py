@@ -178,6 +178,7 @@ class FilesystemObserverDiplomacyConflictEvidenceWriter:
                 handle.write(content)
                 handle.flush()
                 os.fsync(handle.fileno())
+            os.chmod(temporary, 0o644)
             try:
                 os.link(temporary, path)
             except FileExistsError:
