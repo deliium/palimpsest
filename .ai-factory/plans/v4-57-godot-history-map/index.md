@@ -134,7 +134,7 @@ the meaning of a frame, event or publication. The roadmap sets milestone scope.
 
 ### Phase 4: Replay parity, Web acceptance, and documentation
 - [x] Task 7: Prove exact replay and legacy playback parity ([details](phase-04-acceptance.md#task-7-prove-exact-replay-and-legacy-playback-parity)) (depends on 6)
-- [ ] Task 8: Qualify the historical map in the prebuilt Godot Web export ([details](phase-04-acceptance.md#task-8-qualify-the-historical-map-in-the-prebuilt-godot-web-export)) (depends on 7)
+- [x] Task 8: Qualify the historical map in the prebuilt Godot Web export ([details](phase-04-acceptance.md#task-8-qualify-the-historical-map-in-the-prebuilt-godot-web-export)) (depends on 7)
 - [x] Task 9: Document navigation and evidence semantics ([details](phase-04-acceptance.md#task-9-document-navigation-and-evidence-semantics)) (depends on 8)
 
 ## Commit Plan

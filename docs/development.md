@@ -1144,16 +1144,14 @@ PALIMPSEST_API_PUBLISH_PORT=8080 \
 Execution record for V4-57: the headless editor load, full pinned protocol
 suite (`godot_protocol_tests failed=0`, including the five history suites), and
 the architecture/V1/V2 selection (`862 passed, 1 skipped`) were executed and
-passed. The new historical-map browser cases were executed against the local
-attested release-candidate image `palimpsest-api:v457-task8j-attested`, built
-from a clean `git archive` of revision `79a89470` with
-`PALIMPSEST_SOURCE_CLEAN=true`: `test_history_map_browser_real_replay` and
-`test_history_map_browser_capture_off` passed together (`2 passed`, `136.53 s`).
-The full required civilization browser file is **not yet green**: the
-pre-existing `test_multiscale_browser_real_history` fails because its event-row
-controls all report the panel origin (`y=288`) after the details toggle, so the
-row click cannot seek; and one full-file run of
-`test_civilization_browser_history_and_assets` failed its WebSocket bootstrap
-with `unauthorized` while the same case passed in earlier runs of this image.
-Certification for Task 8 is withheld and the task stays open; publication
-through the CI observer-image workflow remains an operational release step.
+passed. The required browser file was then executed against the local attested
+release-candidate image `palimpsest-api:v457-cert-attested`, built from a clean
+`git archive` of revision `85034f46` with `PALIMPSEST_SOURCE_CLEAN=true`: the
+full `tests/compose/test_observer_civilization_browser.py` lane passed
+**6 passed, 0 skipped** (`406.63 s`). That includes exact tick/generation/period
+parity, the positive retained migration row at its receipt boundary and its
+absence at the run head, movement-marker jump and category removal, capture-off
+scrubbing with explicit unavailable retained data, debug grant/revoke with a
+delayed reply, and the delayed latest-target-wins burst. Publication of the
+attested revision through the CI observer-image workflow remains an operational
+release step; the local image is the certified release candidate.
