@@ -1539,6 +1539,7 @@ func _history_descriptors(plan: Dictionary) -> Array:
 			"scope_key": "migration:%d" % tick,
 			"expected": {"tick": tick, "layer": "migration"},
 		})
+		_append_marker_descriptor(descriptors, tick, head, run_id)
 	if debug:
 		for layer in ["settlements", "institutions", "technology"]:
 			descriptors.append({
@@ -1617,50 +1618,61 @@ func _history_descriptors(plan: Dictionary) -> Array:
 					"target_window_start": target_start,
 				},
 			})
-		if inspection and _history_model.has_head() and _history_marker_categories.size() > 0:
-			var block_start := int(tick / 32) * 32
-			var block_end := block_start + 31
-			var period: Dictionary = _history_model.selected_period
-			var range_start := maxi(block_start, int(period.get("start", block_start)))
-			var range_end := mini(mini(block_end, head), int(period.get("end", block_end)))
-			var from_event := maxi(0, range_start - 1)
-			var to_event := mini(mini(head - 1, range_end - 1), from_event + 31)
-			ObserverLog.debug(
-				"history",
-				"marker_window tick=%d from=%d to=%d period=%s categories=%s" % [
-					tick, from_event, to_event, str(period.get("label", "")),
-					",".join(_history_marker_categories),
-				],
-			)
-			if from_event <= to_event:
-				var marker_query := {"from_tick": from_event, "to_tick": to_event, "limit": 50}
-				if _history_marker_cursor != "":
-					var parts := _history_marker_cursor.split(":", false)
-					if parts.size() == 2:
-						marker_query["after_tick"] = int(parts[0])
-						marker_query["after_sequence"] = int(parts[1])
-				descriptors.append({
-					"lane": "markers",
-					"kind": "marker_window",
-					"path": "/v1/simulations/%s/observer/events" % run_id,
-					"query": marker_query,
-					"capability": "inspection",
-					"evidence_class": "OBJECTIVE",
-					"scope_key": "markers:%d:%d:%s:%s" % [
-						from_event, to_event, _history_marker_cursor,
-						",".join(_history_marker_categories),
-					],
-					"enabled_categories": ["population", "environment", "infrastructure", "movement"],
-					"page_rows": 50,
-					"single_page": true,
-					"cursor_param": "scan",
-					"expected": {
-						"run_id": run_id,
-						"from_tick": from_event,
-						"to_tick": to_event,
-					},
-				})
 	return descriptors
+
+
+func _append_marker_descriptor(
+	descriptors: Array, tick: int, head: int, run_id: String
+) -> void:
+	if (
+		not _session.has_inspection_credential()
+		or not _history_model.has_head()
+		or _history_marker_categories.is_empty()
+	):
+		return
+	var block_start := int(tick / 32) * 32
+	var block_end := block_start + 31
+	var period: Dictionary = _history_model.selected_period
+	var range_start := maxi(block_start, int(period.get("start", block_start)))
+	var range_end := mini(mini(block_end, head), int(period.get("end", block_end)))
+	var from_event := maxi(0, range_start - 1)
+	var to_event := mini(mini(head - 1, range_end - 1), from_event + 31)
+	ObserverLog.debug(
+		"history",
+		"marker_window tick=%d from=%d to=%d period=%s categories=%s" % [
+			tick, from_event, to_event, str(period.get("label", "")),
+			",".join(_history_marker_categories),
+		],
+	)
+	if from_event > to_event:
+		return
+	var marker_query := {"from_tick": from_event, "to_tick": to_event, "limit": 50}
+	if _history_marker_cursor != "":
+		var parts := _history_marker_cursor.split(":", false)
+		if parts.size() == 2:
+			marker_query["after_tick"] = int(parts[0])
+			marker_query["after_sequence"] = int(parts[1])
+	descriptors.append({
+		"lane": "markers",
+		"kind": "marker_window",
+		"path": "/v1/simulations/%s/observer/events" % run_id,
+		"query": marker_query,
+		"capability": "inspection",
+		"evidence_class": "OBJECTIVE",
+		"scope_key": "markers:%d:%d:%s:%s" % [
+			from_event, to_event, _history_marker_cursor,
+			",".join(_history_marker_categories),
+		],
+		"enabled_categories": ["population", "environment", "infrastructure", "movement"],
+		"page_rows": 50,
+		"single_page": true,
+		"cursor_param": "scan",
+		"expected": {
+			"run_id": run_id,
+			"from_tick": from_event,
+			"to_tick": to_event,
+		},
+	})
 
 
 func _on_history_owner(owner_id: String) -> void:
