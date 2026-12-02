@@ -242,7 +242,7 @@ func _on_details_toggled(enabled: bool) -> void:
 			label.visible = not enabled
 	var target_height := 420.0 if enabled else 232.0
 	custom_minimum_size = Vector2(custom_minimum_size.x, target_height)
-	size = Vector2(size.x, target_height)
+	offset_bottom = offset_top + target_height
 	_refresh_availability()
 	call_deferred("_log_acceptance_controls")
 	call_deferred("_log_acceptance_rows")
