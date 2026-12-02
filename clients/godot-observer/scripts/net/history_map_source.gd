@@ -478,6 +478,7 @@ func _finish_lane(
 			lane, status, rows.size(), reason_code,
 		],
 	)
+	_pump_lane()
 
 
 func _state(lane: String, state: Dictionary) -> void:

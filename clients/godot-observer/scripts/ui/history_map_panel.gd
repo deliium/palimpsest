@@ -81,6 +81,7 @@ var _mode_active := false
 
 func _ready() -> void:
 	_ensure_layout()
+	set_mode(false)
 	_render()
 	call_deferred("_log_acceptance_controls")
 
@@ -483,6 +484,11 @@ func set_status(text: String) -> void:
 func set_mode(active: bool) -> void:
 	_mode_active = active
 	offset_bottom = 715.0 if active else 44.0
+	var column := get_node_or_null("Column") as VBoxContainer
+	if column != null:
+		for child in column.get_children():
+			if child is Control:
+				(child as Control).visible = active or child.name == "ModeRow"
 	if _mode_button != null:
 		_mode_button.text = "Exit history" if active else "Enter history"
 	if _refresh != null:

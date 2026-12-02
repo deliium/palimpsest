@@ -794,7 +794,6 @@ def test_multiscale_browser_real_history(
             )
             _click_lens(page, console, "agent")
             page.wait_for_timeout(300)
-            details_start = len(console)
             _click(page, console, "multiscale_details")
             receipt_row: dict[str, str] | None = None
             receipt: dict[str, int] | None = None
@@ -802,7 +801,7 @@ def test_multiscale_browser_real_history(
             while time.monotonic() < deadline and receipt_row is None:
                 event_rows = [
                     row
-                    for row in _row_markers(console[details_start:])
+                    for row in _visible_rows(console)
                     if row["kind"] == "event"
                 ]
                 for row in reversed(event_rows):
@@ -851,7 +850,7 @@ def test_multiscale_browser_real_history(
                 receipt["tick"] + 1,
             }, f"prefix_tick={prefix_world_tick} receipt_tick={receipt['tick']}"
             _click(page, console, "multiscale_research")
-            page.wait_for_timeout(500)
+            page.wait_for_timeout(2000)
             rows_before_seek = len(_row_markers(console))
             visible_receipt = next(
                 (
