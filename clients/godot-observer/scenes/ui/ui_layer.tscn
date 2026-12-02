@@ -18,6 +18,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/research_focus_panel.tscn" id="16_research_focus"]
 [ext_resource type="PackedScene" path="res://scenes/ui/multiscale_panel.tscn" id="17_multiscale"]
 [ext_resource type="Script" path="res://scripts/ui/history_map_panel.gd" id="18_history"]
+[ext_resource type="PackedScene" path="res://scenes/ui/diplomacy_conflict_panel.tscn" id="19_diplomacy_conflict"]
 
 [node name="UILayer" type="CanvasLayer"]
 script = ExtResource("1_ui")
@@ -195,6 +196,13 @@ offset_left = 16.0
 offset_top = 288.0
 offset_right = 560.0
 offset_bottom = 520.0
+clip_contents = true
+
+[node name="DiplomacyConflictPanel" parent="." instance=ExtResource("19_diplomacy_conflict")]
+offset_left = 580.0
+offset_top = 288.0
+offset_right = 960.0
+offset_bottom = 828.0
 clip_contents = true
 
 [node name="HistoryMapPanel" type="PanelContainer" parent="."]

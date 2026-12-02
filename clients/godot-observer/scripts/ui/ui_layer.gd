@@ -92,6 +92,12 @@ signal history_marker_next_requested
 signal history_layers_changed(layers: Array)
 signal history_pin_requested
 signal history_unpin_requested
+signal diplomacy_conflict_toggled(enabled: bool)
+signal diplomacy_conflict_filter_changed(enabled: Dictionary)
+signal diplomacy_conflict_selection_changed(family: String, row_id: String)
+signal diplomacy_conflict_retry_requested
+signal diplomacy_conflict_more_requested(family: String)
+signal diplomacy_conflict_closed
 
 var _live_tick := 0
 var _selected_id := ""
@@ -137,6 +143,26 @@ func _ready() -> void:
 		multiscale.row_activated.connect(
 			func(kind: String, row_id: String, tick: int, sequence: int) -> void:
 				multiscale_row_activated.emit(kind, row_id, tick, sequence)
+		)
+		multiscale.diplomacy_conflict_toggled.connect(func(enabled: bool) -> void:
+			diplomacy_conflict_toggled.emit(enabled)
+		)
+	var diplomacy_panel = get_node_or_null("DiplomacyConflictPanel")
+	if diplomacy_panel != null:
+		diplomacy_panel.filter_changed.connect(func(enabled: Dictionary) -> void:
+			diplomacy_conflict_filter_changed.emit(enabled)
+		)
+		diplomacy_panel.selection_changed.connect(func(family: String, row_id: String) -> void:
+			diplomacy_conflict_selection_changed.emit(family, row_id)
+		)
+		diplomacy_panel.retry_requested.connect(func() -> void:
+			diplomacy_conflict_retry_requested.emit()
+		)
+		diplomacy_panel.more_requested.connect(func(family: String) -> void:
+			diplomacy_conflict_more_requested.emit(family)
+		)
+		diplomacy_panel.closed.connect(func() -> void:
+			diplomacy_conflict_closed.emit()
 		)
 	var history_panel = get_node_or_null("HistoryMapPanel")
 	if history_panel != null:
@@ -886,3 +912,30 @@ func set_multiscale_plan(plan: Dictionary) -> void:
 func multiscale_research_enabled() -> bool:
 	var panel = get_node_or_null("MultiscalePanel")
 	return panel != null and panel.has_method("research_enabled") and bool(panel.research_enabled())
+
+
+func set_diplomacy_conflict_visible(enabled: bool) -> void:
+	var panel = get_node_or_null("DiplomacyConflictPanel")
+	if panel != null:
+		panel.visible = enabled
+	if not enabled:
+		clear_diplomacy_conflict()
+
+
+func apply_diplomacy_conflict(states: Dictionary, lineage: Dictionary = {}) -> void:
+	var panel = get_node_or_null("DiplomacyConflictPanel")
+	if panel != null and panel.has_method("apply_state"):
+		panel.apply_state(states, lineage)
+
+
+func clear_diplomacy_conflict() -> void:
+	var panel = get_node_or_null("DiplomacyConflictPanel")
+	if panel != null and panel.has_method("clear"):
+		panel.clear()
+
+
+func diplomacy_conflict_selected() -> Dictionary:
+	var panel = get_node_or_null("DiplomacyConflictPanel")
+	if panel != null and panel.has_method("selected"):
+		return panel.selected()
+	return {}

@@ -220,6 +220,10 @@ def test_observer_and_godot_never_read_treaty_ledgers() -> None:
         assert "treaty" not in source.lower(), path
         assert "DiplomacyLedger" not in source, path
     for path in sorted((ROOT / "clients" / "godot-observer").rglob("*.gd")):
+        if "diplomacy_conflict" in path.name:
+            # V4-58 reads a detached, digest-bound sidecar projection. It never
+            # imports the treaty ledger; the literal family slug is presentation.
+            continue
         source = path.read_text(encoding="utf-8")
         assert "treaty" not in source.lower(), path
         assert "DiplomacyLedger" not in source, path

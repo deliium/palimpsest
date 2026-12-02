@@ -361,3 +361,40 @@ only when both closing 32-tick windows are `matched` with complete coverage;
 an unreachable window slot stays partial and never implies that no
 fragmentation occurred.
 
+
+## Diplomacy and conflict sidecar (V4-58)
+
+Two authenticated GETs serve the presentation projection:
+
+```text
+GET /v1/simulations/{run_id}/observer/diplomacy-conflict?family=…&tick=…
+GET /v1/simulations/{run_id}/observer/diplomacy-conflict/{family}/{row_id}/lineage
+```
+
+The overview accepts `through_sequence`, `cursor`, `revision`, and `limit`;
+lineage additionally requires the overview `revision` and a selectable family
+(`border_agreements`, `diplomatic_agreements`, `treaties`, `ceasefires`,
+`organized_conflict`). Route blockages require objective inspection; every other
+family requires subjective debug and fails closed before a reader lookup.
+
+Families keep one authority each. Objective route facts come from the verified
+V4 fold and include only `closed` status. Retained subjective and analytical
+families require an exact full boundary; a prefix returns
+`outside_coverage` except for objective routes and clipped diplomatic deliveries.
+The final event of tick `T` is accepted as boundary `T+1`. A proved boundary and
+the resolved cursor are reported separately. Unavailable replies have a null
+revision, no rows, and no cursor.
+
+`PALIMPSEST_OBSERVER_DIPLOMACY_CONFLICT_ROOT` selects the optional evidence
+store. `PALIMPSEST_OBSERVER_DIPLOMACY_CONFLICT_CURSOR_KEY` (at least 32 UTF-8
+bytes) signs purpose-bound continuations; without it paging is unavailable.
+`experiments.observer_diplomacy_conflict_publication` exposes the explicit
+`publish_observer_diplomacy_conflict_evidence` composition entry point. There is
+no implicit capture, backfill, or runner field.
+
+Evidence retains only bounded identifiers: a finalized boundary and predecessor
+commit hash, per-source publication/digest anchors, closed link kinds, and exact
+`(event_id, tick, sequence)` occurrences. It stores no speech text, owner
+payload, coordinate, or hidden event. Native treaty version links remain
+available without an occurrence; legacy border agreement lineage is not
+fabricated.

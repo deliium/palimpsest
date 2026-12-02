@@ -1155,3 +1155,24 @@ observer changes have not yet been rebuilt into an attested image, so the Web
 lane is **unexecuted for this follow-up** and must be rerun before claiming
 certification. Publication of the attested revision through the CI
 observer-image workflow remains an operational release step.
+
+## Diplomacy and conflict verification (V4-58)
+
+```bash
+uv run --frozen --python 3.12.14 pytest --cov --cov-report=term -q \
+  tests/unit/test_observer_diplomacy_conflict_projection.py \
+  tests/unit/test_observer_diplomacy_conflict_evidence.py \
+  tests/unit/test_observer_diplomacy_conflict_api.py tests/architecture
+"${GODOT_BIN}" --headless --editor --path clients/godot-observer --quit
+"${GODOT_BIN}" --headless --path clients/godot-observer --script res://tests/run_protocol.gd
+```
+
+The headless suite registers `test_diplomacy_conflict_models.gd`,
+`test_diplomacy_conflict_source.gd`, `test_diplomacy_conflict_view.gd`, and
+`test_diplomacy_conflict_panel.gd`. The pinned Godot `4.7.2-stable` editor import
+and the full headless suite passed with `godot_protocol_tests failed=0`. The
+pinned Web export also completed (`observer_export_finished`, 10 files,
+39,514,754 wasm bytes), and the existing published-image
+`test_multiscale_browser_capture_off` lane passed against the V4-58 image.
+The new V4-58 real-data browser scenarios and the authored retained-evidence
+fixture remain `UNEXECUTED` here; they are not reported as certification.

@@ -24,6 +24,7 @@ signal claims_toggled(enabled: bool)
 signal retry_requested
 signal institution_owner_changed(owner_id: String)
 signal row_activated(kind: String, row_id: String, tick: int, sequence: int)
+signal diplomacy_conflict_toggled(enabled: bool)
 
 var _updating := false
 var _lens := "location"
@@ -40,6 +41,7 @@ var _reframe: Button
 var _research: CheckBox
 var _claims: CheckBox
 var _details: Button
+var _diplomacy: Button
 var _drill: Button
 var _retry: Button
 var _owner: LineEdit
@@ -148,6 +150,16 @@ func _ensure_layout() -> void:
 	_details.tooltip_text = "Show or hide lens evidence rows"
 	_details.toggled.connect(_on_details_toggled)
 	evidence_row.add_child(_details)
+	var diplomacy := Button.new()
+	diplomacy.name = "DiplomacyConflict"
+	diplomacy.text = "Diplomacy & conflict"
+	diplomacy.toggle_mode = true
+	diplomacy.tooltip_text = "Open claims, agreements, conflict and event lineage"
+	diplomacy.toggled.connect(func(enabled: bool) -> void:
+		diplomacy_conflict_toggled.emit(enabled)
+	)
+	evidence_row.add_child(diplomacy)
+	_diplomacy = diplomacy
 	_lanes = VBoxContainer.new()
 	_lanes.name = "LaneList"
 	_lanes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -594,6 +606,15 @@ func _log_acceptance_controls() -> void:
 			"acceptance",
 			"control id=multiscale_details x=%s y=%s w=%s h=%s" % [
 				details_rect.position.x, details_rect.position.y, details_rect.size.x, details_rect.size.y,
+			],
+		)
+	if _diplomacy != null:
+		var diplomacy_rect := _diplomacy.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=diplomacy_conflict x=%s y=%s w=%s h=%s" % [
+				diplomacy_rect.position.x, diplomacy_rect.position.y,
+				diplomacy_rect.size.x, diplomacy_rect.size.y,
 			],
 		)
 	if _drill != null:

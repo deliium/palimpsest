@@ -11,6 +11,7 @@ const MultiscalePlan := preload("res://scripts/presentation/multiscale_plan.gd")
 const MultiscaleModels := preload("res://scripts/protocol/multiscale_models.gd")
 const HistoryTimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
 const HistoryMapPlan := preload("res://scripts/presentation/history_map_plan.gd")
+const DiplomacyConflictView := preload("res://scripts/presentation/diplomacy_conflict_view.gd")
 const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
 
 @onready var _world: Node2D = $WorldView
@@ -25,6 +26,20 @@ var _navigation_scope: Dictionary = {}
 var _resolved_scope: Dictionary = {}
 var _settlement_rows: Array = []
 var _multiscale_lanes: Dictionary = {}
+var _diplomacy_conflict_enabled := false
+var _diplomacy_conflict_categories := {
+	"claim": false,
+	"agreement": false,
+	"physical_control": false,
+	"analytical_society_boundary": false,
+	"representatives": false,
+	"diplomatic_communication": false,
+	"organized_conflict": false,
+	"movement_groups": false,
+	"route_blockages": false,
+}
+var _diplomacy_conflict_states: Dictionary = {}
+var _diplomacy_conflict_lineage: Dictionary = {}
 var _multiscale_plan: Dictionary = {}
 var _multiscale_research := false
 var _multiscale_claims := false
@@ -155,6 +170,10 @@ func _ready() -> void:
 			_multiscale_v4_supported = supported
 			_session.set_multiscale_v4_supported(supported)
 		)
+		if status_bar.has_signal("diplomacy_conflict_changed"):
+			status_bar.diplomacy_conflict_changed.connect(func(supported: bool) -> void:
+				_session.set_diplomacy_conflict_supported(supported)
+			)
 	_session.generational_updated.connect(_on_generational_updated)
 	_session.lineage_source_updated.connect(_on_lineage_updated)
 	_session.focus_changed.connect(_on_session_focus_changed)
@@ -208,6 +227,12 @@ func _ready() -> void:
 	_ui.multiscale_retry_requested.connect(_on_multiscale_retry)
 	_ui.multiscale_institution_owner_changed.connect(_on_multiscale_institution_owner)
 	_ui.multiscale_row_activated.connect(_on_multiscale_row)
+	_ui.diplomacy_conflict_toggled.connect(_on_diplomacy_conflict_toggled)
+	_ui.diplomacy_conflict_filter_changed.connect(_on_diplomacy_conflict_filter)
+	_ui.diplomacy_conflict_selection_changed.connect(_on_diplomacy_conflict_selection)
+	_ui.diplomacy_conflict_retry_requested.connect(_on_diplomacy_conflict_retry)
+	_ui.diplomacy_conflict_more_requested.connect(_on_diplomacy_conflict_more)
+	_ui.diplomacy_conflict_closed.connect(func() -> void: _on_diplomacy_conflict_toggled(false))
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(func() -> void:
 		ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
@@ -216,6 +241,8 @@ func _ready() -> void:
 		ObserverLog.debug("acceptance", "camera interrupted lens=%s" % _navigation.lens)
 	)
 	_session.multiscale_lane_changed.connect(_on_multiscale_lane)
+	_session.diplomacy_conflict_changed.connect(_on_diplomacy_conflict_changed)
+	_session.diplomacy_conflict_lineage_changed.connect(_on_diplomacy_conflict_lineage)
 	_session.world_replaced.connect(_on_multiscale_world_applied)
 	_session.frame_sought.connect(_on_multiscale_frame_sought)
 	_session.playback_bundle_ready.connect(_on_multiscale_playback_bundle)
@@ -1440,6 +1467,8 @@ func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: V
 	if _world.displayed_world() == null:
 		return
 	_refresh_multiscale(false)
+	if _diplomacy_conflict_enabled:
+		_request_diplomacy_conflict()
 
 
 func _on_multiscale_run_changed(_run_id: String) -> void:
@@ -1977,12 +2006,18 @@ func _on_history_mode_changed(active: bool) -> void:
 		_ui.bind_history_model(_history_model)
 		_ui.apply_history_runtime(_session.history_runtime_snapshot())
 		call_deferred("_refresh_multiscale", false)
+		if _diplomacy_conflict_enabled:
+			_session.set_diplomacy_conflict_enabled(true)
+			call_deferred("_request_diplomacy_conflict")
 		return
 	# History owns the accepted frame; legacy automatic sidecar lanes stop
 	# fetching until the researcher returns to live playback.
 	_multiscale_lanes.clear()
 	_multiscale_request_key = ""
 	_history_frag_proof_tick = -1
+	_session.set_diplomacy_conflict_enabled(false)
+	_world.clear_diplomacy_conflict_layout()
+	_ui.clear_diplomacy_conflict()
 
 
 func _on_history_state_changed(state: Dictionary) -> void:
@@ -2289,3 +2324,114 @@ func _camera_scope_ready(resolved: Dictionary) -> bool:
 		"world":
 			return true
 	return false
+
+
+const DIPLOMACY_CATEGORY_FAMILIES := {
+	"claim": ["territorial_claims", "disputed_claims"],
+	"agreement": [
+		"border_agreements", "diplomatic_agreements", "treaties", "ceasefires",
+	],
+	"physical_control": ["physical_control"],
+	"analytical_society_boundary": ["analytical_society_boundary"],
+	"representatives": ["representatives"],
+	"diplomatic_communication": ["diplomatic_communication"],
+	"organized_conflict": ["organized_conflict"],
+	"movement_groups": ["movement_groups"],
+	"route_blockages": ["route_blockages"],
+}
+
+
+func _diplomacy_conflict_families() -> Array:
+	var families: Array = []
+	for key in _diplomacy_conflict_categories.keys():
+		if not bool(_diplomacy_conflict_categories[key]):
+			continue
+		for family in DIPLOMACY_CATEGORY_FAMILIES.get(str(key), []):
+			if family not in families:
+				families.append(family)
+	return families
+
+
+func _on_diplomacy_conflict_toggled(enabled: bool) -> void:
+	_diplomacy_conflict_enabled = enabled
+	_ui.set_diplomacy_conflict_visible(enabled)
+	_session.set_diplomacy_conflict_enabled(enabled)
+	if not enabled:
+		_world.clear_diplomacy_conflict_layout()
+		_session.set_diplomacy_conflict_enabled(false)
+		return
+	_session.set_diplomacy_conflict_families(_diplomacy_conflict_families())
+	_request_diplomacy_conflict()
+
+
+func _on_diplomacy_conflict_filter(enabled: Dictionary) -> void:
+	for key in enabled.keys():
+		_diplomacy_conflict_categories[str(key)] = bool(enabled[key])
+	_session.set_diplomacy_conflict_families(_diplomacy_conflict_families())
+	_request_diplomacy_conflict()
+
+
+func _request_diplomacy_conflict() -> void:
+	if not _diplomacy_conflict_enabled or _navigation_scope.is_empty():
+		return
+	_session.set_diplomacy_conflict_enabled(true)
+	_session.set_diplomacy_conflict_families(_diplomacy_conflict_families())
+	_session.request_diplomacy_conflict({
+		"tick": int(_navigation_scope.get("tick", -1)),
+		"through_sequence": _navigation_scope.get("through_sequence", null),
+		"families": _diplomacy_conflict_families(),
+	}, true)
+
+
+func _on_diplomacy_conflict_changed(states: Dictionary) -> void:
+	_diplomacy_conflict_states = states
+	_ui.apply_diplomacy_conflict(states, _diplomacy_conflict_lineage)
+	_rebuild_diplomacy_conflict_layout()
+
+
+func _on_diplomacy_conflict_lineage(lineage: Dictionary) -> void:
+	_diplomacy_conflict_lineage = lineage
+	_ui.apply_diplomacy_conflict(_diplomacy_conflict_states, lineage)
+
+
+func _on_diplomacy_conflict_selection(family: String, row_id: String) -> void:
+	if not _diplomacy_conflict_enabled:
+		return
+	_diplomacy_conflict_lineage = {}
+	_ui.apply_diplomacy_conflict(_diplomacy_conflict_states, {})
+	_session.request_diplomacy_conflict_lineage(family, row_id)
+
+
+func _on_diplomacy_conflict_retry() -> void:
+	_request_diplomacy_conflict()
+
+
+func _on_diplomacy_conflict_more(family: String) -> void:
+	_session.load_more_diplomacy_conflict(family)
+
+
+func _rebuild_diplomacy_conflict_layout() -> void:
+	var centers: Dictionary = _world.centers_snapshot()
+	var glyphs: Array = []
+	var links: Array = []
+	var labels: Array = []
+	for family in _diplomacy_conflict_states.keys():
+		var category := DiplomacyConflictView.category_for_family(str(family))
+		if not bool(_diplomacy_conflict_categories.get(category, false)):
+			continue
+		var state: Dictionary = _diplomacy_conflict_states[family]
+		var placed: Dictionary = DiplomacyConflictView.place_rows(
+			str(family), state.get("rows", []), centers,
+			str(_diplomacy_conflict_lineage.get("row_id", "")),
+		)
+		for glyph in placed.get("glyphs", []):
+			glyphs.append(glyph)
+		for link in placed.get("links", []):
+			links.append(link)
+		for label in placed.get("labels", []):
+			labels.append(label)
+	_world.set_diplomacy_conflict_layout({
+		"glyphs": glyphs.slice(0, DiplomacyConflictView.MAX_GLYPHS),
+		"links": links.slice(0, DiplomacyConflictView.MAX_LINKS),
+		"labels": labels.slice(0, DiplomacyConflictView.MAX_LABELS),
+	})

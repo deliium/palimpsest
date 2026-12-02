@@ -574,3 +574,49 @@ category can be disabled. While history mode owns the accepted frame, the
 legacy multiscale and civilization automatic sidecar reads stay suspended;
 returning to live playback refreshes them with their existing preferences.
 
+
+## Diplomacy and conflict overlays (V4-58)
+
+The **Diplomacy & conflict** button in the multiscale evidence row opens a
+default-closed panel. It is available only when `/version` advertises the
+`diplomacy_conflict` capability; an older server receives no request.
+
+Four independent border categories have their own toggles and visual language:
+
+- **Claim** — dashed rings for territorial claims; a split marker and
+  `disputed` label for retained disputes. Two claims at one location remain
+  separate rows and separate marks.
+- **Agreement** — double outlines for border and diplomatic agreements, with
+  `treaty` or `ceasefire` labels taken from the source subject kind. A
+  double link is drawn only when both endpoints are explicit.
+- **Physical control** — solid outlined glyphs labelled
+  `observed presence/use`. This is never an owner, sovereign, or jurisdiction.
+- **Analytical society boundary** — dotted hollow place witnesses only. A
+  pattern never becomes a polygon, fill, mutually exclusive society, or
+  objective terrain.
+
+Representatives, diplomatic communication, organized conflict, movement
+groups, and route blockages are separate family toggles. Only an objective,
+verified `closed` route draws the solid `Route closed` crossbar. A ceasefire,
+conflict episode, movement wave, or `restricted` route never proves a closure.
+Movement waves draw endpoint witnesses only and never a straight connector as a
+claimed route.
+
+Coordinates never enter the accepted world. `bloc-` tokens are the first 16 hex
+characters of SHA-256 over the location ID; `mdl-` tokens hash
+`location|<id>`. Unknown or ambiguous tokens stay selectable in the panel as
+unplaced rows. Coincident evidence receives deterministic screen offsets.
+
+Selecting an agreement or conflict opens its lineage inside the panel. A
+selection never seeks. **Go to event** is offered only for an ordinary,
+verified event and routes through the existing accepted event seek. Version
+links remain visible when an event is unavailable; the panel shows one
+unresolved bucket and never exposes a hidden event ID or coordinate. A border
+agreement without a retained occurrence shows `Event lineage not captured.`
+
+Reads are bounded to one page per family, 25 rows per page, at most four pages
+through **More**, and 256 KiB per response. A stale revision, source, boundary,
+credential, or selection clears its lane and never repaints. Earlier servers,
+offline sessions, missing credentials, and historical-map mode issue no
+requests. The panel never owns the camera or changes routes, adjacency,
+collisions, or playback.

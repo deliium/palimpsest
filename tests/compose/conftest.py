@@ -83,6 +83,10 @@ class GenerationalStack:
     civilization_root: Path | None = None
     benchmark_root: Path | None = None
     matrix_root: Path | None = None
+    diplomacy_conflict_root: Path | None = None
+    borders_root: Path | None = None
+    diplomacy_root: Path | None = None
+    organized_conflict_root: Path | None = None
     compose_files: tuple[Path, ...] = (COMPOSE_FILE,)
 
 
@@ -112,6 +116,18 @@ def _generational_stack(
     matrix_root = tmp_path / "matrices"
     matrix_root.mkdir()
     matrix_root.chmod(0o777)
+    diplomacy_conflict_root = tmp_path / "diplomacy_conflict"
+    diplomacy_conflict_root.mkdir()
+    diplomacy_conflict_root.chmod(0o777)
+    borders_root = tmp_path / "borders"
+    borders_root.mkdir()
+    borders_root.chmod(0o777)
+    diplomacy_root = tmp_path / "diplomacy"
+    diplomacy_root.mkdir()
+    diplomacy_root.chmod(0o777)
+    organized_conflict_root = tmp_path / "organized_conflict"
+    organized_conflict_root.mkdir()
+    organized_conflict_root.chmod(0o777)
     control = secrets.token_urlsafe(32)
     inspection = secrets.token_urlsafe(32)
     debug = secrets.token_urlsafe(32)
@@ -126,6 +142,7 @@ def _generational_stack(
             "PALIMPSEST_ACCEPT_AGENT_VISIBLE": secrets.token_urlsafe(32),
             "PALIMPSEST_CIVILIZATION_HOST_ROOT": str(civilization_root),
             "PALIMPSEST_CIVILIZATION_CURSOR_KEY": secrets.token_urlsafe(32),
+            "PALIMPSEST_V458_CURSOR_KEY": secrets.token_urlsafe(32),
         }
     )
     env["PALIMPSEST_API_INSPECTION_CREDENTIAL"] = inspection
@@ -153,6 +170,16 @@ def _generational_stack(
         '"${PALIMPSEST_ACCEPT_AGENT_VISIBLE}"',
         '      PALIMPSEST_API_DEBUG_ENABLED: "true"',
         '      PALIMPSEST_API_DEBUG_CREDENTIAL: "${PALIMPSEST_ACCEPT_DEBUG}"',
+        '      PALIMPSEST_BORDERS_ROOT: "/borders"',
+        '      PALIMPSEST_BORDERS_CURSOR_KEY: "${PALIMPSEST_V458_CURSOR_KEY}"',
+        '      PALIMPSEST_DIPLOMACY_ROOT: "/diplomacy"',
+        '      PALIMPSEST_DIPLOMACY_CURSOR_KEY: "${PALIMPSEST_V458_CURSOR_KEY}"',
+        '      PALIMPSEST_ORGANIZED_CONFLICT_ROOT: "/organized-conflict"',
+        "      PALIMPSEST_ORGANIZED_CONFLICT_CURSOR_KEY: "
+        '"${PALIMPSEST_V458_CURSOR_KEY}"',
+        '      PALIMPSEST_OBSERVER_DIPLOMACY_CONFLICT_ROOT: "/observer-diplomacy"',
+        "      PALIMPSEST_OBSERVER_DIPLOMACY_CONFLICT_CURSOR_KEY: "
+        '"${PALIMPSEST_V458_CURSOR_KEY}"',
     ]
     volume_lines: list[str] = []
     if lineage_enabled:
@@ -173,7 +200,7 @@ def _generational_stack(
         lines.extend(
             [
                 '      PALIMPSEST_CIVILIZATION_ROOT: "/civilization"',
-                '      PALIMPSEST_CIVILIZATION_CURSOR_KEY: '
+                "      PALIMPSEST_CIVILIZATION_CURSOR_KEY: "
                 '"${PALIMPSEST_CIVILIZATION_CURSOR_KEY}"',
                 '      PALIMPSEST_LOG_LEVEL: "DEBUG"',
                 '      PALIMPSEST_RESEARCH_MATRIX_ROOT: "/matrices"',
@@ -195,6 +222,26 @@ def _generational_stack(
                 "        read_only: false",
             ]
         )
+    volume_lines.extend(
+        [
+            "      - type: bind",
+            f"        source: {borders_root}",
+            "        target: /borders",
+            "        read_only: false",
+            "      - type: bind",
+            f"        source: {diplomacy_root}",
+            "        target: /diplomacy",
+            "        read_only: false",
+            "      - type: bind",
+            f"        source: {organized_conflict_root}",
+            "        target: /organized-conflict",
+            "        read_only: false",
+            "      - type: bind",
+            f"        source: {diplomacy_conflict_root}",
+            "        target: /observer-diplomacy",
+            "        read_only: false",
+        ]
+    )
     if volume_lines:
         lines.append("    volumes:")
         lines.extend(volume_lines)
@@ -238,11 +285,15 @@ def _generational_stack(
             inspection_token=inspection,
             debug_token=debug,
             lineage_enabled=lineage_enabled,
-            civilization_root=civilization_root if (
-                civilization_enabled or benchmark_enabled
-            ) else None,
+            civilization_root=civilization_root
+            if (civilization_enabled or benchmark_enabled)
+            else None,
             benchmark_root=benchmark_root if benchmark_enabled else None,
             matrix_root=matrix_root if benchmark_enabled else None,
+            diplomacy_conflict_root=diplomacy_conflict_root,
+            borders_root=borders_root,
+            diplomacy_root=diplomacy_root,
+            organized_conflict_root=organized_conflict_root,
             compose_files=tuple(compose_files),
         )
     except Exception:
@@ -334,9 +385,7 @@ def benchmark_stack() -> Iterator[tuple[GenerationalStack, dict[str, Any]]]:
     happens once per session and the same shipped image serves every check.
     """
     root = Path(tempfile.mkdtemp(prefix="v3-benchmark-"))
-    generator = _generational_stack(
-        root, lineage_enabled=True, benchmark_enabled=True
-    )
+    generator = _generational_stack(root, lineage_enabled=True, benchmark_enabled=True)
     try:
         stack = next(generator)
     except StopIteration:  # pragma: no cover - defensive

@@ -2,6 +2,7 @@ extends PanelContainer
 
 signal connect_requested(run_id: String)
 signal v4_representations_changed(supported: bool)
+signal diplomacy_conflict_changed(supported: bool)
 
 const ObserverLog := preload("res://scripts/log.gd")
 const Origin := preload("res://scripts/net/origin.gd")
@@ -182,6 +183,12 @@ func _emit_v4_support(lines: Dictionary) -> void:
 	if typeof(protocols) == TYPE_ARRAY:
 		supported = (protocols as Array).has("observer-v4-representations-v1")
 	v4_representations_changed.emit(supported)
+	var capabilities: Variant = lines.get("observer_capabilities", [])
+	var diplomacy := (
+		typeof(capabilities) == TYPE_ARRAY
+		and (capabilities as Array).has("diplomacy_conflict")
+	)
+	diplomacy_conflict_changed.emit(diplomacy)
 
 
 func _count(lines: Dictionary, key: String) -> int:
