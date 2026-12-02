@@ -1762,15 +1762,8 @@ def test_history_map_browser_real_replay(
             dropped = _wait_migration_settled(console, page, dropped_tick)
             _assert_exact_state(dropped, dropped_world, dropped_tick)
             retained_rows = dropped["migration_rows"].split(",")
-            if expected_row in retained_rows:
-                _LOGGER.warning(
-                    "migration_row_retained_at_head boundary=%s row=%s",
-                    dropped_tick,
-                    expected_row,
-                )
-                assert expected_row not in dropped["migration_links"].split(",")
-            else:
-                assert expected_row not in retained_rows
+            assert expected_row not in retained_rows
+            assert expected_row not in dropped["migration_links"].split(",")
             assert all(item["method"] == "GET" for item in requests)
             assert all(
                 str(item["path"]).startswith(f"/v1/simulations/{run_id}/")

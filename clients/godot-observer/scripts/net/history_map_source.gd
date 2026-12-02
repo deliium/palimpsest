@@ -502,6 +502,7 @@ func _same_read_scope(scope: Dictionary) -> bool:
 		str(scope.get("run_id", "")) == str(_read_scope.get("run_id", ""))
 		and str(scope.get("layout_id", "")) == str(_read_scope.get("layout_id", ""))
 		and int(scope.get("head", -1)) == int(_read_scope.get("head", -1))
+		and int(scope.get("tick", -1)) == int(_read_scope.get("tick", -1))
 		and int(scope.get("credential_generation", -1))
 		== int(_read_scope.get("credential_generation", -1))
 		and int(scope.get("epoch", -1)) == int(_read_scope.get("epoch", -1))
