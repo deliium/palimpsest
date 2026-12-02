@@ -64,6 +64,10 @@ const SUITES: Array[String] = [
 	"res://tests/test_history_map_markers.gd",
 	"res://tests/test_history_map_rendering.gd",
 	"res://tests/test_history_map_integration.gd",
+	"res://tests/test_diplomacy_conflict_models.gd",
+	"res://tests/test_diplomacy_conflict_view.gd",
+	"res://tests/test_diplomacy_conflict_panel.gd",
+	"res://tests/test_diplomacy_conflict_source.gd",
 ]
 
 

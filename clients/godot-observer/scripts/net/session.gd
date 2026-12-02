@@ -13,6 +13,7 @@ const GenerationalSourceScript := preload("res://scripts/net/generational_source
 const LineageSourceScript := preload("res://scripts/net/lineage_source.gd")
 const CivilizationSourceScript := preload("res://scripts/net/civilization_source.gd")
 const MultiscaleSourceScript := preload("res://scripts/net/multiscale_source.gd")
+const DiplomacyConflictSourceScript := preload("res://scripts/net/diplomacy_conflict_source.gd")
 const HistoryMapSourceScript := preload("res://scripts/net/history_map_source.gd")
 const HistoryTimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
 const ResearchFocusScript := preload("res://scripts/net/research_focus.gd")
@@ -63,6 +64,8 @@ signal history_changed
 signal history_mode_changed(active: bool)
 signal history_state_changed(state: Dictionary)
 signal history_lane_changed(lane: String, state: Dictionary)
+signal diplomacy_conflict_changed(states: Dictionary)
+signal diplomacy_conflict_lineage_changed(lineage: Dictionary)
 
 const NAV_STACK_LIMIT := 16
 const BRANCH_PAGE_LIMIT := 50
@@ -111,6 +114,7 @@ var generational
 var private_lineage
 var civilization
 var multiscale
+var diplomacy_conflict
 var history
 var _http: Node
 var _history_http: Node
@@ -211,6 +215,16 @@ func _ready() -> void:
 	)
 	multiscale.busy_changed.connect(func(busy: bool) -> void:
 		multiscale_busy_changed.emit(busy)
+	)
+	diplomacy_conflict = DiplomacyConflictSourceScript.new()
+	diplomacy_conflict.name = "DiplomacyConflictSource"
+	add_child(diplomacy_conflict)
+	diplomacy_conflict.configure(origin, Callable(self, "_token_for"))
+	diplomacy_conflict.state_changed.connect(func(states: Dictionary) -> void:
+		diplomacy_conflict_changed.emit(states)
+	)
+	diplomacy_conflict.lineage_changed.connect(func(lineage: Dictionary) -> void:
+		diplomacy_conflict_lineage_changed.emit(lineage)
 	)
 	history = HistoryMapSourceScript.new()
 	history.set_request_sink(Callable(self, "_request_path"))
@@ -1247,6 +1261,12 @@ func _generational_frame(frame: Variant, refresh_civilization: bool = true) -> v
 			multiscale.configure(origin, Callable(self, "_token_for"))
 		multiscale.set_context(run_id, _http_epoch, _credential_generation)
 		multiscale.set_credentials(not _inspection_token.is_empty(), not _debug_token.is_empty())
+		if diplomacy_conflict != null:
+			diplomacy_conflict.configure(origin, Callable(self, "_token_for"))
+			diplomacy_conflict.set_context(run_id, _http_epoch, _credential_generation)
+			diplomacy_conflict.set_credentials(
+				not _inspection_token.is_empty(), not _debug_token.is_empty()
+			)
 		civilization.on_frame(frame, _http_epoch, _credential_generation)
 
 
@@ -1427,6 +1447,49 @@ func set_multiscale_v4_supported(supported: bool) -> void:
 func retry_multiscale() -> void:
 	if multiscale != null:
 		multiscale.retry()
+
+
+func request_diplomacy_conflict(intent: Dictionary, immediate: bool = false) -> void:
+	if diplomacy_conflict == null:
+		return
+	intent["run_id"] = run_id
+	intent["layout_id"] = _layout_id
+	diplomacy_conflict.set_context(run_id, _http_epoch, _credential_generation)
+	diplomacy_conflict.request_scope(intent, immediate)
+
+
+func request_diplomacy_conflict_lineage(family: String, row_id: String) -> void:
+	if diplomacy_conflict == null:
+		return
+	diplomacy_conflict.set_context(run_id, _http_epoch, _credential_generation)
+	diplomacy_conflict.request_lineage(family, row_id)
+
+
+func set_diplomacy_conflict_enabled(enabled: bool) -> void:
+	if diplomacy_conflict != null:
+		diplomacy_conflict.set_enabled(enabled)
+
+
+func set_diplomacy_conflict_supported(supported: bool) -> void:
+	if diplomacy_conflict != null:
+		diplomacy_conflict.set_supported(supported)
+
+
+func set_diplomacy_conflict_families(families: Array) -> void:
+	if diplomacy_conflict != null:
+		diplomacy_conflict.set_families(families)
+
+
+func set_diplomacy_conflict_credentials() -> void:
+	if diplomacy_conflict != null:
+		diplomacy_conflict.set_credentials(
+			not _inspection_token.is_empty(), not _debug_token.is_empty()
+		)
+
+
+func load_more_diplomacy_conflict(family: String) -> void:
+	if diplomacy_conflict != null:
+		diplomacy_conflict.load_more(family)
 
 
 func request_history_head() -> void:
@@ -1939,6 +2002,8 @@ func _teardown_source() -> void:
 		civilization.clear("switch_run")
 	if history != null:
 		history.clear("switch_run")
+	if diplomacy_conflict != null:
+		diplomacy_conflict.clear("switch_run")
 	_switching = true
 	status_changed.emit("switching_run", "Switching run")
 	if _stream != null:
