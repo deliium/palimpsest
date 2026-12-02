@@ -2247,3 +2247,224 @@ def test_v458_retained_diplomacy_conflict_evidence(
         link["relation"] == "committed_member" and link["event"] is not None
         for link in conflict_lineage.json()["links"]
     )
+
+
+def test_v458_browser_diplomacy_conflict_selection(
+    published_civilization_capture_off: GenerationalStack,
+) -> None:
+    """Select real retained rows and jump to the proven committed occurrence."""
+
+    stack = published_civilization_capture_off
+    sync_playwright = playwright_api()
+    expectation = start_generational(
+        stack.base_url,
+        control_token=stack.control_token,
+        inspection_token=stack.inspection_token,
+    )
+    journal = _visible_journal(
+        stack.base_url, expectation.run_id, stack.inspection_token
+    )
+    occurrence = next(
+        (row for row in journal if int(row["tick"]) < expectation.boundary_tick),
+        None,
+    )
+    assert occurrence is not None
+    _publish_v458_sources(
+        stack,
+        run_id=expectation.run_id,
+        boundary_tick=expectation.boundary_tick,
+        occurrence=occurrence,
+    )
+    console: list[str] = []
+    requests: list[dict[str, object]] = []
+    sidecar_status: list[int] = []
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.on("console", lambda message: console.append(message.text))
+            page.on(
+                "request",
+                lambda request: (
+                    requests.append(
+                        {
+                            "path": urlsplit(request.url).path,
+                            "query": urlsplit(request.url).query,
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
+            )
+            page.on(
+                "response",
+                lambda response: (
+                    sidecar_status.append(response.status)
+                    if "/observer/diplomacy-conflict" in response.url
+                    else None
+                ),
+            )
+            page.goto(
+                f"{stack.base_url}/?run_id={expectation.run_id}",
+                wait_until="domcontentloaded",
+            )
+            _authenticate(page, console, stack)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _wait_for(console, page, lambda text: "version_loaded" in text)
+            assert not any(
+                "/observer/diplomacy-conflict" in str(item["path"]) for item in requests
+            ), "the closed panel must not request evidence"
+            page.keyboard.press("Escape")
+            page.keyboard.press("Alt+D")
+            panel_start = len(console)
+            rect = _wait_control_since(
+                page, console, "diplomacy_category_agreement", panel_start
+            )
+            page.wait_for_timeout(500)
+            page.mouse.click(rect[0] + 20.0, rect[1] + rect[3] / 2.0)
+            _wait_for(console, page, lambda text: "diplomacy_state" in text)
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline and not any(
+                "diplomacy_state" in line and "rows=1" in line for line in console
+            ):
+                page.wait_for_timeout(100)
+            assert any(
+                "diplomacy_state" in line and "rows=1" in line for line in console
+            ), "\n".join(console[-200:])
+            assert sidecar_status and sidecar_status[-1] == 200, sidecar_status
+            row_rect = _wait_control(page, console, "diplomacy_row_0")
+            page.mouse.click(row_rect[0] + 20.0, row_rect[1] + row_rect[3] / 2.0)
+            _wait_for(
+                console,
+                page,
+                lambda text: "diplomacy_lineage" in text and "events=yes" in text,
+            )
+            assert any(
+                "/border_agreements/" in str(item["path"]) for item in requests
+            ), "selection must request lineage"
+            before = len(
+                [
+                    item
+                    for item in requests
+                    if str(item["path"]).endswith("/observer/state")
+                ]
+            )
+            go_rect = _wait_control(page, console, "diplomacy_go_event")
+            page.mouse.click(go_rect[0] + 20.0, go_rect[1] + go_rect[3] / 2.0)
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                states = [
+                    item
+                    for item in requests
+                    if str(item["path"]).endswith("/observer/state")
+                ]
+                if len(states) > before and (
+                    f"tick={int(occurrence['tick'])}" in str(states[-1]["query"])
+                ):
+                    break
+                page.wait_for_timeout(100)
+            assert any(
+                f"tick={int(occurrence['tick'])}" in str(item["query"])
+                and f"through_sequence={int(occurrence['sequence'])}"
+                in str(item["query"])
+                for item in requests
+                if str(item["path"]).endswith("/observer/state")
+            ), "Go to event must seek the verified receipt"
+            browser.close()
+    except BaseException:
+        pytest.fail(
+            redact_secrets("\n".join(console[-2000:]))
+            + f"\nsidecar_status={sidecar_status}"
+        )
+
+
+def test_v458_browser_diplomacy_conflict_capture_off(
+    published_civilization_capture_off: GenerationalStack,
+) -> None:
+    """Inspection-only sessions restrict debug lanes and send no credentials in URLs."""
+
+    stack = published_civilization_capture_off
+    sync_playwright = playwright_api()
+    expectation = start_generational(
+        stack.base_url,
+        control_token=stack.control_token,
+        inspection_token=stack.inspection_token,
+    )
+    console: list[str] = []
+    requests: list[dict[str, object]] = []
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.on("console", lambda message: console.append(message.text))
+            page.on(
+                "request",
+                lambda request: (
+                    requests.append(
+                        {
+                            "path": urlsplit(request.url).path,
+                            "query": urlsplit(request.url).query,
+                            "token": request.headers.get("x-palimpsest-token", ""),
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
+            )
+            page.goto(
+                f"{stack.base_url}/?run_id={expectation.run_id}",
+                wait_until="domcontentloaded",
+            )
+            _authenticate(page, console, stack, debug=False)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _wait_for(console, page, lambda text: "version_loaded" in text)
+            page.keyboard.press("Escape")
+            page.keyboard.press("Alt+D")
+            panel_start = len(console)
+            claim = _wait_control_since(
+                page, console, "diplomacy_category_claim", panel_start
+            )
+            page.wait_for_timeout(500)
+            page.mouse.click(claim[0] + 20.0, claim[1] + claim[3] / 2.0)
+            page.wait_for_timeout(800)
+            assert not any(
+                "/observer/diplomacy-conflict" in str(item["path"]) for item in requests
+            ), "a debug retained lane must not request without a debug credential"
+            assert any("restricted" in line for line in console), "\n".join(
+                console[-120:]
+            )
+            route = _wait_control_since(
+                page, console, "diplomacy_family_route_blockages", panel_start
+            )
+            page.mouse.click(route[0] + 20.0, route[1] + route[3] / 2.0)
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline and not any(
+                "/observer/diplomacy-conflict" in str(item["path"]) for item in requests
+            ):
+                page.wait_for_timeout(100)
+            route_requests = [
+                item
+                for item in requests
+                if "/observer/diplomacy-conflict" in str(item["path"])
+            ]
+            assert len(route_requests) == 1, route_requests
+            assert "family=route_blockages" in str(route_requests[0]["query"])
+            for item in requests:
+                assert "token=" not in str(item["query"])
+            browser.close()
+    except BaseException:
+        pytest.fail(redact_secrets("\n".join(console[-2000:])))

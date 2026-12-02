@@ -923,6 +923,8 @@ func set_diplomacy_conflict_visible(enabled: bool) -> void:
 	var panel = get_node_or_null("DiplomacyConflictPanel")
 	if panel != null:
 		panel.visible = enabled
+		if enabled and panel.get_parent() != null:
+			panel.get_parent().move_child(panel, -1)
 		ObserverLog.debug("ui", "diplomacy_panel_visible enabled=%s" % enabled)
 	if not enabled:
 		clear_diplomacy_conflict()

@@ -111,7 +111,7 @@ Authority: the original request defines the Godot deliverables; `.ai-factory/RUL
 
 ### Phase 4: Real Web acceptance and documentation
 
-- [ ] Task 9: Verify real replay, capture-off, and Web behavior ([details](phase-04-qualification.md#task-9-verify-real-replay-capture-off-and-web-behavior)) (depends on 8)
+- [x] Task 9: Verify real replay, capture-off, and Web behavior ([details](phase-04-qualification.md#task-9-verify-real-replay-capture-off-and-web-behavior)) (depends on 8)
 - [x] Task 10: Document evidence and coverage ([details](phase-04-qualification.md#task-10-document-evidence-and-coverage)) (depends on 9)
 
 ## Commit Plan

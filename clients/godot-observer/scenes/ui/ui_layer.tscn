@@ -200,9 +200,9 @@ clip_contents = true
 
 [node name="DiplomacyConflictPanel" parent="." instance=ExtResource("19_diplomacy_conflict")]
 offset_left = 580.0
-offset_top = 288.0
+offset_top = 16.0
 offset_right = 960.0
-offset_bottom = 828.0
+offset_bottom = 700.0
 clip_contents = true
 
 [node name="HistoryMapPanel" type="PanelContainer" parent="."]

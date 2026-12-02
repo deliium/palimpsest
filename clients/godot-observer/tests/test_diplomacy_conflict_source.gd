@@ -68,7 +68,7 @@ func _row(row_id: String) -> Dictionary:
 func _root_checks(failures: Array) -> void:
 	var source := _source()
 	var calls: Array = []
-	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+	source.set_transport(func(lane: String, path: String, query: Dictionary, _serial: int) -> void:
 		calls.append({"lane": lane, "path": path, "query": query})
 	)
 	source.request_scope({"tick": 5, "through_sequence": null, "families": ["territorial_claims"]}, true)
@@ -81,7 +81,7 @@ func _root_checks(failures: Array) -> void:
 func _page_and_lineage(failures: Array) -> void:
 	var source := _source()
 	var calls: Array = []
-	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+	source.set_transport(func(lane: String, path: String, query: Dictionary, _serial: int) -> void:
 		calls.append({"lane": lane, "path": path, "query": query})
 	)
 	source.request_scope({"tick": 5, "through_sequence": null, "families": ["treaties"]}, true)
@@ -115,7 +115,7 @@ func _restricted_without_debug(failures: Array) -> void:
 	var source := _source()
 	source.set_credentials(true, false)
 	var calls: Array = []
-	source.set_transport(func(lane: String, path: String, query: Dictionary) -> void:
+	source.set_transport(func(lane: String, path: String, query: Dictionary, _serial: int) -> void:
 		calls.append(path)
 	)
 	source.request_scope({"tick": 5, "through_sequence": null, "families": ["territorial_claims"]}, true)
@@ -127,7 +127,7 @@ func _restricted_without_debug(failures: Array) -> void:
 
 func _stale_reply_ignored(failures: Array) -> void:
 	var source := _source()
-	source.set_transport(func(_lane: String, _path: String, _query: Dictionary) -> void: pass)
+	source.set_transport(func(_lane: String, _path: String, _query: Dictionary, _serial: int) -> void: pass)
 	source.request_scope({"tick": 5, "through_sequence": null, "families": ["treaties"]}, true)
 	source.deliver("diplomacy_conflict", 200, JSON.stringify(_page("treaties", "SUBJECTIVE", [_row("a")])), 0)
 	_expect(failures, source.states_snapshot().is_empty(), "stale serial cannot repaint")

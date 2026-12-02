@@ -220,6 +220,9 @@ func _ready() -> void:
 	diplomacy_conflict.name = "DiplomacyConflictSource"
 	add_child(diplomacy_conflict)
 	diplomacy_conflict.configure(origin, Callable(self, "_token_for"))
+	diplomacy_conflict.set_transport(
+		Callable(self, "_request_diplomacy_conflict_via_session")
+	)
 	diplomacy_conflict.state_changed.connect(func(states: Dictionary) -> void:
 		diplomacy_conflict_changed.emit(states)
 	)
@@ -1458,6 +1461,27 @@ func request_diplomacy_conflict(intent: Dictionary, immediate: bool = false) -> 
 	diplomacy_conflict.request_scope(intent, immediate)
 
 
+func _request_diplomacy_conflict_via_session(
+	_lane: String, path: String, query: Dictionary, serial: int
+) -> void:
+	var capability := (
+		"inspection"
+		if str(query.get("family", "")) == "route_blockages"
+		else "debug"
+	)
+	_request_path(
+		"diplomacy_conflict",
+		path,
+		{
+			"source": "diplomacy_conflict",
+			"capability": capability,
+			"expected_root": "object",
+			"sidecar_serial": serial,
+		},
+		query,
+	)
+
+
 func request_diplomacy_conflict_lineage(family: String, row_id: String) -> void:
 	if diplomacy_conflict == null:
 		return
@@ -2599,6 +2623,10 @@ func _request_path(
 			history.handle_response(meta, null, reason, 0)
 		if str(meta.get("source", "")) == "research_focus" and research_focus != null:
 			research_focus.handle_response(meta, null, reason, 0)
+		elif str(meta.get("source", "")) == "diplomacy_conflict" and diplomacy_conflict != null:
+			diplomacy_conflict.deliver(
+				"diplomacy_conflict", 0, "", int(meta.get("sidecar_serial", -1))
+			)
 		elif kind == "metric_catalog" or kind == "metric_document":
 			_emit_overlay_unavailable(str(meta.get("overlay_kind", kind)), reason)
 		elif kind == "causal_debugger" or kind == "causal_debugger_lineage":
@@ -2728,6 +2756,17 @@ func _on_http(route: String, status: int, body: Variant, reason_code: String) ->
 		return
 	if str(meta.get("source", "")) == "history":
 		history.handle_response(meta, body, reason_code, status)
+		return
+	if str(meta.get("source", "")) == "diplomacy_conflict":
+		var sidecar_serial := int(meta.get("sidecar_serial", -1))
+		if reason_code != "":
+			diplomacy_conflict.deliver(
+				"diplomacy_conflict", 0, "", sidecar_serial
+			)
+		else:
+			diplomacy_conflict.deliver(
+				"diplomacy_conflict", status, JSON.stringify(body), sidecar_serial
+			)
 		return
 	if str(meta.get("source", "")) == "generational":
 		generational.handle_response(meta, body, reason_code, status)

@@ -305,12 +305,15 @@ func _dispatch(family: String, path: String, query: Dictionary, capability: Stri
 	if capability == "inspection" and not _inspection_present:
 		token = ""
 	if capability == "debug" and (not _debug_present or token.is_empty()):
+		ObserverLog.debug(
+			"diplomacy_conflict", "restricted family=%s" % family
+		)
 		_states[family] = _unavailable(family, "restricted")
 		state_changed.emit(_states.duplicate(true))
 		_finish()
 		return
 	if not _transport.is_null():
-		_transport.call("diplomacy_conflict", path, query)
+		_transport.call("diplomacy_conflict", path, query, _request_serial)
 		return
 	if _origin.is_empty():
 		_on_response(0, "", _request_serial)
@@ -320,7 +323,12 @@ func _dispatch(family: String, path: String, query: Dictionary, capability: Stri
 		_on_response(0, "", _request_serial)
 		return
 	var headers := HttpClient.build_headers(token)
-	if _http.request(str(built["url"]), headers, HTTPClient.METHOD_GET) != OK:
+	call_deferred("_issue_request", str(built["url"]), headers)
+
+
+func _issue_request(url: String, headers: PackedStringArray) -> void:
+	var err := _http.request(url, headers, HTTPClient.METHOD_GET)
+	if err != OK:
 		_on_response(0, "", _request_serial)
 
 

@@ -148,6 +148,7 @@ func _on_family_toggled(value: bool, family: String) -> void:
 
 
 func _on_row_selected(index: int) -> void:
+	_Log.debug("ui", "diplomacy_row_selected index=%s" % index)
 	if index < 0 or index >= _rows.size():
 		return
 	var row: Dictionary = _rows[index]
@@ -204,7 +205,9 @@ func _log_acceptance_controls() -> void:
 			],
 		)
 	for index in range(_rows.size()):
-		var rect := _list.get_item_rect(index)
+		var item_rect := _list.get_item_rect(index)
+		var list_origin := _list.get_global_rect().position
+		var rect := Rect2(list_origin + item_rect.position, item_rect.size)
 		var row: Dictionary = _rows[index]
 		_Log.debug(
 			"acceptance",
