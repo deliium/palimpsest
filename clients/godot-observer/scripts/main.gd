@@ -11,6 +11,7 @@ const MultiscalePlan := preload("res://scripts/presentation/multiscale_plan.gd")
 const MultiscaleModels := preload("res://scripts/protocol/multiscale_models.gd")
 const HistoryTimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
 const HistoryMapPlan := preload("res://scripts/presentation/history_map_plan.gd")
+const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
 
 @onready var _world: Node2D = $WorldView
 @onready var _ui: CanvasLayer = $UILayer
@@ -40,11 +41,12 @@ var _history_plan_dirty := true
 var _history_pin: Dictionary = {}
 var _history_snapshot := ""
 var _history_owner := ""
-var _history_marker_categories: Array = ["population", "environment", "infrastructure", "movement"]
+var _history_marker_categories: Array = ["population", "environment", "infrastructure"]
 var _history_marker_cursor := ""
 var _history_marker_previous: Array = []
 var _history_markers_disabled := false
 var _history_markers_tick := -1
+var _history_frag_proof_tick := -1
 var _history_layers: Array = ["population", "infrastructure", "migration"]
 
 
@@ -1444,6 +1446,7 @@ func _on_multiscale_run_changed(_run_id: String) -> void:
 	_navigation.reset_selections()
 	_history_model.reset()
 	_history_plan_dirty = true
+	_history_frag_proof_tick = -1
 	_ui.bind_history_model(_history_model)
 	_multiscale_lanes.clear()
 	_settlement_rows = []
@@ -1605,24 +1608,63 @@ func _history_descriptors(plan: Dictionary) -> Array:
 			})
 		if tick >= 64 and _history_snapshot.length() == 64:
 			var target_start := int(tick / 32) * 32 - 32
+			var window_scope := "fragmentation_windows:%d:%s" % [
+				tick, _history_snapshot.substr(0, 8)
+			]
 			descriptors.append({
-				"lane": "fragmentation",
-				"kind": "fragmentation_transitions",
-				"path": "/v1/simulations/%s/civilization-analytics/transitions" % run_id,
+				"lane": "fragmentation_windows",
+				"kind": "fragmentation_windows",
+				"path": "/v1/simulations/%s/civilization-analytics/windows" % run_id,
 				"query": {
 					"snapshot": _history_snapshot,
 					"through_tick": tick,
-					"target_window_start": target_start,
+					"limit": 50,
 				},
 				"capability": "debug",
 				"evidence_class": "ANALYTICAL",
-				"scope_key": "fragmentation:%d:%s" % [tick, _history_snapshot.substr(0, 8)],
-				"window": {"target_window_start": target_start},
+				"scope_key": window_scope,
+				"window": {"target_window_start": target_start, "boundary": tick},
+				"page_rows": 50,
+				"max_pages": 64,
+				"cursor_param": "cursor",
 				"expected": {
+					"run_id": run_id,
 					"snapshot_digest": _history_snapshot,
 					"target_window_start": target_start,
+					"min_window_start": target_start - 32,
+					"boundary": tick,
 				},
 			})
+			var windows_state: Dictionary = (
+				_session.history_lane_snapshot().get("fragmentation_windows", {})
+			)
+			var proof := HistoryMapModels.fragmentation_window_proof(
+				windows_state.get("rows", []), target_start, tick
+			)
+			if bool(proof.get("ok", false)):
+				descriptors.append({
+					"lane": "fragmentation",
+					"kind": "fragmentation_transitions",
+					"path": "/v1/simulations/%s/civilization-analytics/transitions" % run_id,
+					"query": {
+						"snapshot": _history_snapshot,
+						"through_tick": tick,
+						"target_window_start": target_start,
+					},
+					"capability": "debug",
+					"evidence_class": "ANALYTICAL",
+					"scope_key": "fragmentation:%d:%s" % [tick, _history_snapshot.substr(0, 8)],
+					"window": {
+						"target_window_start": target_start,
+						"source_window_start": target_start - 32,
+						"proof": proof,
+					},
+					"expected": {
+						"snapshot_digest": _history_snapshot,
+						"target_window_start": target_start,
+						"source_window_start": target_start - 32,
+					},
+				})
 	return descriptors
 
 
@@ -1644,19 +1686,16 @@ func _append_marker_descriptor(
 	var to_event := mini(mini(head - 1, range_end - 1), from_event + 31)
 	ObserverLog.debug(
 		"history",
-		"marker_window tick=%d from=%d to=%d period=%s categories=%s" % [
-			tick, from_event, to_event, str(period.get("label", "")),
+		"marker_window tick=%d from=%d to=%d period_kind=%s categories=%s" % [
+			tick, from_event, to_event, str(period.get("kind", "default")),
 			",".join(_history_marker_categories),
 		],
 	)
 	if from_event > to_event:
 		return
-	var marker_query := {"from_tick": from_event, "to_tick": to_event, "limit": 50}
-	if _history_marker_cursor != "":
-		var parts := _history_marker_cursor.split(":", false)
-		if parts.size() == 2:
-			marker_query["after_tick"] = int(parts[0])
-			marker_query["after_sequence"] = int(parts[1])
+	var marker_query := HistoryMapModels.marker_query(
+		from_event, to_event, _history_marker_cursor, 50
+	)
 	descriptors.append({
 		"lane": "markers",
 		"kind": "marker_window",
@@ -1676,6 +1715,7 @@ func _append_marker_descriptor(
 			"run_id": run_id,
 			"from_tick": from_event,
 			"to_tick": to_event,
+			"limit": 50,
 		},
 	})
 
@@ -1740,7 +1780,19 @@ func _on_history_lane_changed(lane: String, state: Dictionary) -> void:
 	if lane == "markers":
 		var rows: Array = state.get("rows", [])
 		_ui.apply_history_markers(rows, state)
+	if lane == "fragmentation_windows":
+		var status := str(state.get("status", "off"))
+		if status in ["available", "partial", "empty", "unavailable"]:
+			var tick := int(_history_plan.get("tick", -1))
+			if tick >= 0 and _history_frag_proof_tick != tick:
+				_history_frag_proof_tick = tick
+				call_deferred("_request_history_plan_now")
 	_refresh_history_render()
+
+
+func _request_history_plan_now() -> void:
+	if _session.is_history_mode() and not _history_plan.is_empty():
+		_session.request_history_read_plan(_history_descriptors(_history_plan))
 
 
 func _on_history_layers_changed(layers: Array) -> void:
@@ -1763,9 +1815,10 @@ func _refresh_history_render() -> void:
 	if _history_plan.is_empty() or not _session.is_history_mode():
 		_world.clear_history_map()
 		return
+	var lanes := _history_render_lanes(_session.history_lane_snapshot())
 	var model: Dictionary = HistoryMapPlan.build_render(
 		_history_plan,
-		_session.history_lane_snapshot(),
+		lanes,
 		_history_layers,
 		_history_pin,
 	)
@@ -1782,10 +1835,37 @@ func _refresh_history_render() -> void:
 	)
 	ObserverLog.debug(
 		"acceptance",
-		"history_exact %s" % _history_summary(
-			model, _session.history_lane_snapshot()
-		),
+		"history_exact %s" % _history_summary(model, lanes),
 	)
+
+
+func _history_render_lanes(lanes: Dictionary) -> Dictionary:
+	## Fragmentation is admitted only after both closing windows prove matched
+	## and complete. Until then the lane stays visibly partial rather than off.
+	var result := lanes.duplicate(true)
+	var tick := int(_history_plan.get("tick", -1))
+	if _history_snapshot.length() != 64 or tick < 64:
+		return result
+	var target_start := int(tick / 32) * 32 - 32
+	var windows_state: Dictionary = result.get("fragmentation_windows", {})
+	var proof := HistoryMapModels.fragmentation_window_proof(
+		windows_state.get("rows", []), target_start, tick
+	)
+	if bool(proof.get("ok", false)):
+		return result
+	var current: Dictionary = result.get("fragmentation", {})
+	if str(current.get("status", "off")) in ["available", "partial", "loading"]:
+		return result
+	result["fragmentation"] = {
+		"lane": "fragmentation",
+		"status": "partial",
+		"reason_code": str(proof.get("reason_code", "partial")),
+		"rows": [],
+		"retained": 0,
+		"truncated": false,
+		"evidence_class": "ANALYTICAL",
+	}
+	return result
 
 
 func _history_summary(model: Dictionary, lanes: Dictionary) -> String:
@@ -1854,6 +1934,7 @@ func _on_history_snapshot(value: String) -> void:
 		_ui.set_history_status("Snapshot digest must be 64 lowercase hex characters")
 		return
 	_history_snapshot = trimmed
+	_history_frag_proof_tick = -1
 	if not _history_plan.is_empty() and _session.is_history_mode():
 		_session.request_history_read_plan(_history_descriptors(_history_plan))
 
@@ -1890,10 +1971,18 @@ func _on_history_mode_changed(active: bool) -> void:
 		_history_plan = {}
 		_history_plan_dirty = true
 		_history_markers_tick = -1
+		_history_frag_proof_tick = -1
 		_history_pin = {}
 		_world.clear_history_map()
 		_ui.bind_history_model(_history_model)
 		_ui.apply_history_runtime(_session.history_runtime_snapshot())
+		call_deferred("_refresh_multiscale", false)
+		return
+	# History owns the accepted frame; legacy automatic sidecar lanes stop
+	# fetching until the researcher returns to live playback.
+	_multiscale_lanes.clear()
+	_multiscale_request_key = ""
+	_history_frag_proof_tick = -1
 
 
 func _on_history_state_changed(state: Dictionary) -> void:
@@ -1904,6 +1993,7 @@ func _on_history_state_changed(state: Dictionary) -> void:
 		_history_plan = {}
 		_history_plan_dirty = true
 		_history_markers_tick = -1
+		_history_frag_proof_tick = -1
 		_history_pin = {}
 	if displayed >= 0 and str(state.get("state", "")) == "ready":
 		_history_model.note_landed_tick(displayed)
@@ -1914,6 +2004,7 @@ func _on_history_state_changed(state: Dictionary) -> void:
 		):
 			_history_plan = HistoryMapPlan.from_frame(world)
 			_history_plan_dirty = false
+			_history_frag_proof_tick = -1
 			if bool(_history_plan.get("ok", false)):
 				var scope := {
 					"tick": int(_history_plan.get("tick", -1)),
@@ -2037,6 +2128,10 @@ func _refresh_multiscale(move_camera: bool) -> bool:
 
 func _request_multiscale_evidence(immediate: bool) -> void:
 	if _navigation_offline or _navigation_waiting:
+		return
+	if _session.is_history_mode():
+		# History has its own isolated sidecar slot. Do not duplicate legacy
+		# multiscale reads while it owns the accepted frame.
 		return
 	var world: Variant = _world.displayed_world()
 	if world == null:

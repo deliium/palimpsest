@@ -348,6 +348,16 @@ Major-event markers page the existing events route with paired inclusive
 `event_window: {from_tick, to_tick}` so a genuinely empty restricted page is
 distinguishable from a legacy server that ignored the selectors. A receipt at
 `T` navigates to the finalized boundary `T+1`; markers never enter state
-rendering. Category filters apply locally to the loaded page, and paging is
-explicit with bounded continuations.
+rendering. Category filters apply locally to the loaded page. When a bounded
+window holds more receipts than one page, the client requests
+`include_scan_cursor=true`; the reply then returns a `scan_cursor` equal to the
+last visible `(tick, sequence)`, and Next resumes inside the same confirmed
+window. A legacy reply without the window echo, a nonadvancing cursor, or a
+cursor outside the window fails closed.
+
+Societal fragmentation first reads `/civilization-analytics/windows` with
+`through_tick=B` and a pinned snapshot continuation. `/transitions` is queried
+only when both closing 32-tick windows are `matched` with complete coverage;
+an unreachable window slot stays partial and never implies that no
+fragmentation occurred.
 

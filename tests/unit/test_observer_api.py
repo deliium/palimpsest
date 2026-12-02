@@ -662,6 +662,45 @@ async def test_observer_event_window_is_paired_and_echoed() -> None:
 
 
 @pytest.mark.asyncio
+async def test_observer_event_window_scan_cursor_pages_within_bounds() -> None:
+    app = _app()
+    async with _client(app) as client:
+        first = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={
+                "from_tick": 0,
+                "to_tick": 0,
+                "limit": 1,
+                "include_scan_cursor": "true",
+            },
+        )
+        assert first.status_code == 200
+        first_payload = first.json()
+        assert first_payload["event_window"] == {"from_tick": 0, "to_tick": 0}
+        assert len(first_payload["events"]) == 1
+        assert first_payload["scan_cursor"] == {
+            "after_tick": 0,
+            "after_sequence": 0,
+        }
+        second = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={
+                "from_tick": 0,
+                "to_tick": 0,
+                "limit": 1,
+                "include_scan_cursor": "true",
+                "after_tick": 0,
+                "after_sequence": 0,
+            },
+        )
+    assert second.status_code == 200
+    second_payload = second.json()
+    assert second_payload["event_window"] == {"from_tick": 0, "to_tick": 0}
+    assert len(second_payload["events"]) == 1
+    assert "scan_cursor" not in second_payload
+
+
+@pytest.mark.asyncio
 async def test_observer_events_saturation_returns_observer_overloaded() -> None:
     from api.observer_admission import ObserverAdmission
 

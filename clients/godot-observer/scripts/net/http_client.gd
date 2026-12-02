@@ -66,6 +66,7 @@ func get_json(
 	token: String,
 	expected_root: String = "object",
 	timeout_seconds: float = 20.0,
+	max_bytes: int = 0,
 ) -> void:
 	if expected_root not in ["object", "array"]:
 		expected_root = "object"
@@ -82,6 +83,7 @@ func get_json(
 		"token": token,
 		"expected_root": expected_root,
 		"timeout": clampf(timeout_seconds, 1.0, 60.0),
+		"max_bytes": maxi(max_bytes, 0),
 	})
 	_request_count += 1
 	ObserverLog.debug("http", "queued route=%s depth=%s" % [route, _queue.size()])
@@ -96,6 +98,20 @@ func clear_queue() -> void:
 		dropped,
 		0 if _active.is_empty() else 1,
 	])
+
+
+func cancel_active(reason: String = "cancelled") -> void:
+	## Abort the dedicated in-flight GET and release the single active slot.
+	var dropped := _queue.size()
+	_queue.clear()
+	if _active.is_empty():
+		ObserverLog.debug("http", "cancel_idle dropped=%s" % dropped)
+		return
+	var route := str(_active.get("route", ""))
+	_active = {}
+	if _http != null:
+		_http.cancel_request()
+	ObserverLog.debug("http", "cancel_active route=%s reason=%s" % [route, reason])
 
 
 func _pump() -> void:
@@ -116,6 +132,7 @@ func _pump() -> void:
 func _on_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	var route := str(_active.get("route", ""))
 	var expected_root := str(_active.get("expected_root", "object"))
+	var max_bytes := int(_active.get("max_bytes", 0))
 	_active = {}
 	_response_count += 1
 	_response_bytes += body.size()
@@ -125,6 +142,8 @@ func _on_completed(result: int, response_code: int, _headers: PackedStringArray,
 	var parsed: Variant = null
 	if result != HTTPRequest.RESULT_SUCCESS:
 		reason = "request_failed"
+	elif max_bytes > 0 and body.size() > max_bytes:
+		reason = "response_too_large"
 	elif response_code < 200 or response_code >= 300:
 		reason = error_reason(response_code, body)
 	else:

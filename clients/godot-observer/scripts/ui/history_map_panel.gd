@@ -328,7 +328,7 @@ func _ensure_layout() -> void:
 		var box := CheckBox.new()
 		box.name = "Marker%s" % category.capitalize()
 		box.text = category.capitalize()
-		box.button_pressed = true
+		box.button_pressed = category != "movement"
 		box.toggled.connect(func(_enabled: bool) -> void: _emit_marker_categories())
 		marker_row.add_child(box)
 		_marker_boxes[category] = box

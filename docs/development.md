@@ -52,7 +52,7 @@ uv run --frozen --python 3.12.14 pytest
 | `PALIMPSEST_TEST_DATABASE_URL=... PALIMPSEST_RETIREMENT_TICKS=10000 uv run --frozen --python 3.12.14 pytest -m "integration and scale" tests/benchmarks/test_retirement_composition.py -q` | Opt-in retirement off/on composition pair: identical scientific counters, resident vs retired owner counts, capped frozen-state estimate; writes `task5-retirement/composition/`. |
 | `PALIMPSEST_SCALE_BENCH_OUTPUT=... uv run --frozen --python 3.12.14 pytest -m "integration and scale" tests/integration/test_long_run_checkpoints.py::test_checkpoint_cadences_measure_identical_histories -q` | Checkpoint cadence sweep at 600 ticks; writes `task9-cadence/checkpoint-cadence.json`. |
 | `uv run --frozen --python 3.12.14 pytest -m compose` | Compose file checks and optional stack smoke |
-| `"${GODOT_BIN}" --headless --path clients/godot-observer --script res://tests/run_protocol.gd` | Pinned Godot 4.7.2 protocol suite (50 suites, expects `godot_protocol_tests failed=0`) |
+| `"${GODOT_BIN}" --headless --path clients/godot-observer --script res://tests/run_protocol.gd` | Pinned Godot 4.7.2 protocol suite (63 suites, expects `godot_protocol_tests failed=0`) |
 | `cd clients/research-ui && pnpm test && pnpm check && pnpm build` | Research UI tests, type/Svelte checks, production build |
 | `uv run --frozen --python 3.12.14 ruff check src tests` | Lint |
 | `uv run --frozen --python 3.12.14 mypy src tests` | Strict typing |
@@ -1141,17 +1141,17 @@ PALIMPSEST_API_PUBLISH_PORT=8080 \
   tests/compose/test_observer_civilization_browser.py
 ```
 
-Execution record for V4-57: the headless editor load, full pinned protocol
-suite (`godot_protocol_tests failed=0`, including the five history suites), and
-the architecture/V1/V2 selection (`862 passed, 1 skipped`) were executed and
-passed. The required browser file was then executed against the local attested
+Execution record for V4-57: the headless editor load and the full pinned
+protocol suite (`godot_protocol_tests failed=0`, including the seven history
+suites) were executed and passed against the follow-up change set that adds
+marker scan continuations, fragmentation window proof, and history-mode sidecar
+isolation. The architecture/V1/V2 selection remains green separately.
+
+The required browser file was previously executed against the local attested
 release-candidate image `palimpsest-api:v457-cert-attested`, built from a clean
-`git archive` of revision `85034f46` with `PALIMPSEST_SOURCE_CLEAN=true`: the
-full `tests/compose/test_observer_civilization_browser.py` lane passed
-**6 passed, 0 skipped** (`406.63 s`). That includes exact tick/generation/period
-parity, the positive retained migration row at its receipt boundary and its
-absence at the run head, movement-marker jump and category removal, capture-off
-scrubbing with explicit unavailable retained data, debug grant/revoke with a
-delayed reply, and the delayed latest-target-wins burst. Publication of the
-attested revision through the CI observer-image workflow remains an operational
-release step; the local image is the certified release candidate.
+`git archive` of revision `85034f46` with `PALIMPSEST_SOURCE_CLEAN=true`; that
+run passed **6 passed, 0 skipped** (`406.63 s`). The follow-up client and
+observer changes have not yet been rebuilt into an attested image, so the Web
+lane is **unexecuted for this follow-up** and must be rerun before claiming
+certification. Publication of the attested revision through the CI
+observer-image workflow remains an operational release step.

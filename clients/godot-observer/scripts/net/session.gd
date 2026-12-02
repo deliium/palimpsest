@@ -1517,12 +1517,13 @@ func _history_sidecar_get(
 		_token_for(capability),
 		expected_root,
 		8.0,
+		1048576,
 	)
 
 
 func _history_sidecar_clear(_reason: String) -> void:
 	if _history_http != null:
-		_history_http.clear_queue()
+		_history_http.cancel_active("history_scope")
 
 
 func _on_history_http(route: String, status: int, body: Variant, reason_code: String) -> void:

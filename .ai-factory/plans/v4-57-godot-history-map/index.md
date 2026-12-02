@@ -1,9 +1,9 @@
 <!-- aif:plan-mode:ultra -->
 # Ultra Implementation Plan: V4-57 Godot Historical Map
 
-Mode: ultra  
-Branch: main  
-Created: 2026-11-30  
+Mode: ultra
+Branch: main
+Created: 2026-11-30
 Identifier: `v4-57-godot-history-map`
 
 ## Original Request
@@ -17,30 +17,30 @@ Create a full historical-map mode using existing replay.
 
 Allow researchers to scrub:
 
-tick  
-generation  
+tick
+generation
 historical period
 
 Visualize over time:
 
 - settlement growth/decline
-    
+
 - infrastructure
-    
+
 - migration
-    
+
 - population
-    
+
 - trade routes
-    
+
 - organization emergence
-    
+
 - institutional changes
-    
+
 - technology spread
-    
+
 - societal fragmentation
-    
+
 
 Add configurable major-event markers.
 
@@ -54,7 +54,7 @@ Historical rendering must reconstruct actual observer states, not invent interpo
 
 ## Roadmap Linkage
 
-Milestone: "M8 — V4 Open-Ended Civilizations"  
+Milestone: "M8 — V4 Open-Ended Civilizations"
 Rationale: This is historical presentation over V4 evidence and ordinary replay; it follows the V4-55 observer and V4-56 multiscale work and does not close M8.
 
 ## Requirements Reconciliation

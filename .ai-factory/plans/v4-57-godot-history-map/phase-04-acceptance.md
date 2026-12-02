@@ -1,7 +1,7 @@
 # Phase 4: Replay parity, real Web acceptance, and documentation
 
-Plan: [index.md](index.md)  
-Tasks: 7–9  
+Plan: [index.md](index.md)
+Tasks: 7–9
 Depends on: Phase 3 / Tasks 5–6
 
 ## Objective

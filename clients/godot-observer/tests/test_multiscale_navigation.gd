@@ -520,7 +520,8 @@ func _composition_lifecycle(failures: Array) -> void:
 	var scope_before: Dictionary = main.get("_navigation_scope")
 	main.call("_on_multiscale_scope_changed", "run-a", 10, 2, 1)
 	_expect(failures, not bool(main.get("_multiscale_claims")), "prefix clears published claims")
-	_expect(failures, not ui.claims_enabled(), "prefix clears the claims toggle")
+	var multiscale_panel: Node = ui.get_node("MultiscalePanel")
+	_expect(failures, not multiscale_panel.claims_enabled(), "prefix clears the claims toggle")
 	_expect(failures, scope_before.get("run_id", "") != "run-a", "prefix scope was applied")
 
 	main.call("_play_fixture")

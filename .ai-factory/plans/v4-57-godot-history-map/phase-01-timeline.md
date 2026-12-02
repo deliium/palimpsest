@@ -1,7 +1,7 @@
 # Phase 1: Exact replay timeline and navigation
 
-Plan: [index.md](index.md)  
-Tasks: 1–2  
+Plan: [index.md](index.md)
+Tasks: 1–2
 Depends on: V4-56 multiscale observer in the current tree
 
 ## Objective

@@ -21,6 +21,7 @@ const LANE_IDS: Array[String] = [
 	"institutions_owner",
 	"technology",
 	"fragmentation",
+	"fragmentation_windows",
 	"markers",
 ]
 const SIDECAR_TIMEOUT_SECONDS := 8.0
@@ -328,10 +329,11 @@ func handle_sidecar(route: String, body: Variant, reason: String, status: int) -
 	var continuation: Variant = parsed.get("next_after_key", parsed.get("next_cursor", null))
 	var pages := int(_pages.get(lane, 0)) + 1
 	_pages[lane] = pages
+	var max_pages := int(descriptor.get("max_pages", HistoryMapModels.MAX_PAGES))
 	if (
 		continuation != null
 		and not bool(descriptor.get("single_page", false))
-		and pages < HistoryMapModels.MAX_PAGES
+		and pages < max_pages
 		and retained.size() < HistoryMapModels.MAX_RETAINED
 	):
 		_cursors[lane] = continuation

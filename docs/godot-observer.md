@@ -568,3 +568,9 @@ placement never fabricates a headquarters, destination, hull, route path, or
 territory. The **Pin** action stores one accepted occupancy map and shows signed
 per-location change against a later displayed boundary; **Unpin** clears it.
 
+Major-event categories start with Population, Environment and
+Infrastructure/records enabled; Movement and exchange is opt-in, and every
+category can be disabled. While history mode owns the accepted frame, the
+legacy multiscale and civilization automatic sidecar reads stay suspended;
+returning to live playback refreshes them with their existing preferences.
+

@@ -1247,3 +1247,25 @@ No command, event, replay/codec pair, result schema, observer semantic type,
 metric family, runner configuration, HTTP route, API version, or SQL migration
 is added; `/v1`, `palimpsest.v1`, v1 frames, `observer-protocol-v1`, and
 Alembic `0018` stay unchanged. See `docs/godot-observer.md`.
+
+V4-57 (Godot historical map, 2026-12-02) is client-side presentation over
+accepted observer replay plus additive selectors on existing read routes. The
+Godot observer pins the durable run head and scrubs by exact tick, admitted
+generation, or a default/named 32-boundary period; every seek is a tick-only
+historical state read and the renderer draws only acknowledged full frames.
+Nine independently selectable lanes cover population, settlement activity,
+infrastructure, migration, trade, organization first observation, institutional
+change, technology spread, and societal fragmentation. Objective facts work with
+inspection alone; retained analytical and owner-scoped lanes preserve their own
+publication, cutoff, coverage, and unplaced-evidence limits. Major-event markers
+are configurable closed categories over visible receipts and navigate from event
+`T` to boundary `T+1`. The observer event GET accepts paired inclusive window
+bounds and an opt-in scan continuation; organization lineage accepts
+`first_seen_boundary`; civilization transitions accept `target_window_start`;
+trade accepts `window_index`. Absent-filter bytes and versioned cursors are
+preserved. No command, event, replay/codec pair, result schema, observer
+semantic type, metric family, capability flag, HTTP route, API version, or SQL
+migration is added; `/v1`, `palimpsest.v1`, v1 frames, `observer-protocol-v1`,
+the pinned Godot 4.7.2 Web export, and Alembic `0018` stay unchanged. See
+`docs/observer.md`, `docs/godot-observer.md`, and
+`docs/godot-civilization-overlays.md`.

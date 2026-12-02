@@ -1,7 +1,7 @@
 # Phase 2: Replay-derived map facts and retained historical evidence
 
-Plan: [index.md](index.md)  
-Tasks: 3–4  
+Plan: [index.md](index.md)
+Tasks: 3–4
 Depends on: Phase 1 / Tasks 1–2
 
 ## Objective

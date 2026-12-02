@@ -34,6 +34,7 @@ const REASON_CODES := [
 	"malformed_response",
 	"timeout",
 	"overloaded",
+	"response_too_large",
 	"page_limit",
 	"request_failed",
 	"unsupported",
@@ -84,6 +85,25 @@ static func marker_category(event_type: String) -> String:
 	return ""
 
 
+static func marker_query(
+	from_tick: int, to_tick: int, cursor: String, limit: int = 50
+) -> Dictionary:
+	## Build the bounded marker request. The server echoes the inclusive window
+	## and, only when it opted in and more rows exist, a scan continuation.
+	var query := {
+		"from_tick": from_tick,
+		"to_tick": to_tick,
+		"limit": limit,
+		"include_scan_cursor": true,
+	}
+	if cursor != "":
+		var parts := cursor.split(":", false)
+		if parts.size() == 2:
+			query["after_tick"] = int(parts[0])
+			query["after_sequence"] = int(parts[1])
+	return query
+
+
 static func parse_marker_window(body: Variant, expected: Dictionary, enabled: Array) -> Dictionary:
 	if typeof(body) != TYPE_DICTIONARY:
 		return _failure("invalid_json")
@@ -98,6 +118,11 @@ static func parse_marker_window(body: Variant, expected: Dictionary, enabled: Ar
 		return _failure("window_mismatch")
 	var events: Variant = body.get("events", [])
 	if typeof(events) != TYPE_ARRAY or (events as Array).size() > 50:
+		return _failure("malformed_response")
+	var page_limit := int(body.get("limit", expected.get("limit", 50)))
+	if page_limit != int(expected.get("limit", page_limit)) or page_limit < 1:
+		return _failure("malformed_response")
+	if int(body.get("count", events.size())) != (events as Array).size():
 		return _failure("malformed_response")
 	var rows: Array = []
 	var last_tick := -1
@@ -138,7 +163,13 @@ static func parse_marker_window(body: Variant, expected: Dictionary, enabled: Ar
 	if typeof(scan) == TYPE_DICTIONARY:
 		if not _is_nonneg(scan.get("after_tick", null)) or not _is_nonneg(scan.get("after_sequence", null)):
 			return _failure("malformed_response")
-		next_cursor = "%d:%d" % [int(scan["after_tick"]), int(scan["after_sequence"])]
+		var after_tick := int(scan["after_tick"])
+		var after_sequence := int(scan["after_sequence"])
+		if after_tick < from_tick or after_tick > to_tick:
+			return _failure("window_mismatch")
+		if (events as Array).is_empty() or (after_tick != last_tick or after_sequence != last_sequence):
+			return _failure("cursor_mismatch")
+		next_cursor = "%d:%d" % [after_tick, after_sequence]
 	return {
 		"ok": true,
 		"reason_code": "",
@@ -396,21 +427,60 @@ static func parse_fragmentation_windows(body: Variant, expected: Dictionary) -> 
 		return _failure("invalid_json")
 	if str(body.get("snapshot_digest", "")) != str(expected.get("snapshot_digest", "")):
 		return _failure("run_mismatch")
+	if (
+		body.has("run_id")
+		and str(body.get("run_id", "")) != str(expected.get("run_id", ""))
+	):
+		return _failure("run_mismatch")
+	var ticks_committed := int(body.get("ticks_committed", -1))
+	if ticks_committed < 0 or int(expected.get("boundary", -1)) > ticks_committed:
+		return _failure("outside_coverage")
 	var items: Variant = body.get("items", [])
 	if typeof(items) != TYPE_ARRAY:
 		return _failure("malformed_response")
+	var min_start := int(expected.get("min_window_start", -1))
 	var rows: Array = []
 	for item in items:
 		if typeof(item) != TYPE_DICTIONARY:
 			return _failure("malformed_response")
 		if not _is_nonneg(item.get("tick_start", null)) or not _is_nonneg(item.get("tick_end", null)):
 			return _failure("malformed_response")
+		var tick_start := int(item.get("tick_start", 0))
+		var tick_end := int(item.get("tick_end", 0))
+		if tick_end <= tick_start:
+			return _failure("malformed_response")
+		if min_start >= 0 and tick_start < min_start:
+			continue
+		var status := str(item.get("status", ""))
+		if status not in ["matched", "complete_no_match", "insufficient_coverage"]:
+			return _failure("malformed_response")
+		var coverage: Array = []
+		var coverage_complete := status == "matched"
+		for raw in _as_array(item.get("coverage", [])):
+			if typeof(raw) != TYPE_DICTIONARY:
+				return _failure("malformed_response")
+			var lane := str(raw.get("lane", ""))
+			var lane_status := str(raw.get("status", ""))
+			if lane == "" or lane_status not in ["complete", "partial", "unavailable"]:
+				return _failure("malformed_response")
+			var expected_count := int(raw.get("expected", 0))
+			var observed_count := int(raw.get("observed", 0))
+			if lane_status != "complete" or expected_count != observed_count:
+				coverage_complete = false
+			coverage.append({
+				"lane": lane,
+				"status": lane_status,
+				"expected": expected_count,
+				"observed": observed_count,
+				"reason_code": str(raw.get("reason_code", "")),
+			})
 		rows.append({
-			"window_start": int(item.get("tick_start", 0)),
-			"window_end": int(item.get("tick_end", 0)),
+			"window_start": tick_start,
+			"window_end": tick_end,
 			"window_index": int(item.get("window_index", 0)),
-			"status": str(item.get("status", "")),
-			"complete": str(item.get("status", "")) == "matched",
+			"status": status,
+			"coverage": coverage,
+			"complete": coverage_complete,
 		})
 	return {
 		"ok": true,
@@ -422,12 +492,42 @@ static func parse_fragmentation_windows(body: Variant, expected: Dictionary) -> 
 	}
 
 
+static func fragmentation_window_proof(
+	rows: Array, target_start: int, boundary: int
+) -> Dictionary:
+	## Both closing windows must be published, matched and completely covered.
+	if target_start < 32 or target_start % 32 != 0 or boundary < target_start + 32:
+		return {"ok": false, "reason_code": "outside_coverage"}
+	var wanted := [target_start - 32, target_start]
+	var found := {}
+	for row in rows:
+		var start := int(row.get("window_start", -1))
+		if start not in wanted:
+			continue
+		if int(row.get("window_end", -1)) != start + 32:
+			continue
+		if str(row.get("status", "")) != "matched" or not bool(row.get("complete", false)):
+			return {"ok": false, "reason_code": "insufficient_coverage"}
+		found[start] = row
+	for start in wanted:
+		if not found.has(start):
+			return {"ok": false, "reason_code": "partial"}
+	return {
+		"ok": true,
+		"reason_code": "",
+		"source_window_start": target_start - 32,
+		"target_window_start": target_start,
+		"rows": found,
+	}
+
+
 static func parse_fragmentation_transitions(body: Variant, expected: Dictionary) -> Dictionary:
 	if typeof(body) != TYPE_DICTIONARY:
 		return _failure("invalid_json")
 	if str(body.get("snapshot_digest", "")) != str(expected.get("snapshot_digest", "")):
 		return _failure("run_mismatch")
 	var wanted := int(expected.get("target_window_start", -1))
+	var wanted_source := int(expected.get("source_window_start", wanted - 32))
 	var items: Variant = body.get("items", [])
 	if typeof(items) != TYPE_ARRAY:
 		return _failure("malformed_response")
@@ -436,6 +536,8 @@ static func parse_fragmentation_transitions(body: Variant, expected: Dictionary)
 		if typeof(item) != TYPE_DICTIONARY:
 			return _failure("malformed_response")
 		if int(item.get("target_window_start", -1)) != wanted:
+			return _failure("window_mismatch")
+		if int(item.get("source_window_start", -1)) != wanted_source:
 			return _failure("window_mismatch")
 		var labels: Array = item.get("labels", [])
 		if typeof(labels) != TYPE_ARRAY:
@@ -476,6 +578,10 @@ static func is_debug_lane(lane: String) -> bool:
 
 static func _failure(reason_code: String) -> Dictionary:
 	return {"ok": false, "reason_code": reason_code}
+
+
+static func _as_array(value: Variant) -> Array:
+	return value if typeof(value) == TYPE_ARRAY else []
 
 
 static func _is_digest(value: String) -> bool:

@@ -212,6 +212,13 @@ static func build_render(
 				"count": int(row.get("living", 0)),
 				"evidence": "OBJECTIVE",
 			})
+		counts["population"] = {
+			"lane": "population",
+			"status": "available",
+			"reason_code": "",
+			"retained": (plan.get("locations", []) as Array).size(),
+			"truncated": false,
+		}
 	if "migration" in enabled:
 		for flow in plan.get("journeys", []):
 			var origin := str(flow.get("origin", ""))

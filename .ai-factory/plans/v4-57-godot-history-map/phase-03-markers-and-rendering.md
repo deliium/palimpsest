@@ -1,7 +1,7 @@
 # Phase 3: Historical map rendering and configurable major markers
 
-Plan: [index.md](index.md)  
-Tasks: 5–6  
+Plan: [index.md](index.md)
+Tasks: 5–6
 Depends on: Phase 2 / Tasks 3–4
 
 ## Objective

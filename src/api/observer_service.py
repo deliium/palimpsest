@@ -496,7 +496,6 @@ class ObserverReadService:
                 or agent_id is not None
                 or event_type is not None
                 or location_id is not None
-                or include_scan_cursor
             ):
                 raise bad_request(code="observer_event_window_invalid", run_id=run_id)
             if after_tick is not None and (
@@ -525,6 +524,24 @@ class ObserverReadService:
                     from_tick=from_tick, to_tick=to_tick
                 ),
             )
+            if (
+                include_scan_cursor
+                and page.next_offset is not None
+                and page.events
+            ):
+                last = page.events[-1]
+                if (
+                    (last.tick, last.sequence) > (scan_tick, scan_sequence)
+                    and last.tick <= to_tick
+                ):
+                    page_out = page_out.model_copy(
+                        update={
+                            "scan_cursor": ObserverScanCursorOut(
+                                after_tick=last.tick,
+                                after_sequence=last.sequence,
+                            )
+                        }
+                    )
             return page_out
         cursor_tick = 0 if after_tick is None else after_tick
         cursor_sequence = -1 if after_sequence is None else after_sequence
