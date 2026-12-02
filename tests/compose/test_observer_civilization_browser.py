@@ -780,6 +780,11 @@ def test_multiscale_browser_real_history(
                 glyph = glyphs[-1]
                 page.mouse.click(float(glyph["x"]), float(glyph["y"]))
             else:
+                # The coarse world lens exposes centres rather than on-screen
+                # glyph rectangles. Focus a real control first so the keyboard
+                # shortcut does not land in a credential text field.
+                _click(page, console, "multiscale_lens_world")
+                page.wait_for_timeout(200)
                 page.keyboard.press("g")
             _wait_for(
                 console,

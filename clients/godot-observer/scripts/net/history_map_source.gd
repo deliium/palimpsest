@@ -244,7 +244,9 @@ func request_read_plan(descriptors: Array) -> void:
 	_pump_lane()
 	ObserverLog.debug(
 		"history",
-		"read_plan lanes=%s queued=%s" % [_read_plan.size(), _queue.size()],
+		"read_plan lanes=%s queued=%s names=%s" % [
+			_read_plan.size(), _queue.size(), ",".join(_read_plan)
+		],
 	)
 
 
@@ -278,6 +280,7 @@ func lane_snapshot() -> Dictionary:
 func handle_sidecar(route: String, body: Variant, reason: String, status: int) -> void:
 	if _active.is_empty() or str(_active.get("route", "")) != route:
 		ObserverLog.debug("history", "lane_ignored reason_code=stale_route")
+		_pump_lane()
 		return
 	var lane := str(_active.get("lane", ""))
 	var descriptor: Dictionary = _active.get("descriptor", {})

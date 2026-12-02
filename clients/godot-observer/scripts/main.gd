@@ -1621,6 +1621,13 @@ func _history_descriptors(plan: Dictionary) -> Array:
 			var range_end := mini(mini(block_end, head), int(period.get("end", block_end)))
 			var from_event := maxi(0, range_start - 1)
 			var to_event := mini(mini(head - 1, range_end - 1), from_event + 31)
+			ObserverLog.debug(
+				"history",
+				"marker_window tick=%d from=%d to=%d period=%s categories=%s" % [
+					tick, from_event, to_event, str(period.get("label", "")),
+					",".join(_history_marker_categories),
+				],
+			)
 			if from_event <= to_event:
 				var marker_query := {"from_tick": from_event, "to_tick": to_event, "limit": 50}
 				if _history_marker_cursor != "":
