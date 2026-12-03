@@ -52,6 +52,7 @@ from api.routes import (
     market_institutions_router,
     migration_displacement_router,
     observer_diplomacy_conflict_router,
+    observer_economy_router,
     observer_router,
     observer_stream_router,
     observer_v4_router,
@@ -174,6 +175,7 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
             "[FIX] metric_read_service_attached",
             service="PersistenceMetricReadService",
         )
+    app.state.replay_service = replay
     if getattr(app.state, "replay_api_service", None) is None:
         app.state.replay_api_service = PersistenceReplayApiService(replay=replay)
         _LOGGER.info(
@@ -204,6 +206,10 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
         app.state, "observer_diplomacy_conflict_service", None
     ) is None:
         _attach_observer_diplomacy_conflict_service(app, active_settings)
+    if active_settings is not None and getattr(
+        app.state, "observer_economy_service", None
+    ) is None:
+        _attach_observer_economy_service(app, active_settings)
     if getattr(app.state, "observer_admission", None) is None:
         active_settings = settings
         if active_settings is None:
@@ -344,6 +350,41 @@ def _attach_observer_diplomacy_conflict_service(
         has_evidence_reader=evidence_reader is not None,
         has_cursor_key=cursor_codec is not None,
     )
+
+
+def _attach_observer_economy_service(app: FastAPI, settings: Settings) -> None:
+    from api.observer_economy_cursor import ObserverEconomyCursorCodec
+    from api.observer_economy_service import ObserverEconomyReadService
+    from persistence import create_run_control_repository
+    from persistence.observer_economy_filesystem import (
+        create_observer_economy_reader,
+    )
+
+    replay = getattr(app.state, "replay_service", None)
+    database = getattr(app.state, "database", None)
+    if (
+        settings.observer_economy_root is None
+        or settings.observer_economy_cursor_key is None
+        or replay is None
+        or database is None
+    ):
+        app.state.observer_economy_service = None
+        _LOGGER.info(
+            "observer_economy_service_disabled",
+            has_root=settings.observer_economy_root is not None,
+            has_cursor_key=settings.observer_economy_cursor_key is not None,
+        )
+        return
+    app.state.observer_economy_service = ObserverEconomyReadService(
+        reader=create_observer_economy_reader(settings.observer_economy_root),
+        replay=replay,
+        run_control=create_run_control_repository(database.session_factory),
+        cursor=ObserverEconomyCursorCodec(
+            settings.observer_economy_cursor_key.get_secret_value().encode("utf-8")
+        ),
+        max_page_size=settings.api_max_page_size,
+    )
+    _LOGGER.info("observer_economy_service_attached")
 
 
 async def _api_error_exception_handler(
@@ -1364,6 +1405,7 @@ def create_app(
     app.include_router(observer_router)
     app.include_router(observer_v4_router)
     app.include_router(observer_diplomacy_conflict_router)
+    app.include_router(observer_economy_router)
     app.include_router(civilization_router)
     app.include_router(observer_stream_router)
     app.include_router(version_router)

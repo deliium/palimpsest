@@ -18,6 +18,7 @@ from starlette.responses import FileResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from api.observer_economy_schemas import OBSERVER_ECONOMY_PROTOCOL
 from infrastructure.logging import get_logger
 from infrastructure.settings import Settings
 from observer.capabilities import (
@@ -167,6 +168,7 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
         *manifest.capabilities,
         *cast(list[str], extension["capabilities"]),
         *cast(list[str], [observer_diplomacy_conflict_payload()["capability"]]),
+        OBSERVER_ECONOMY_PROTOCOL,
     ]
     payload["observer_representation_protocols"] = cast(
         list[str], extension["observer_representation_protocols"]
@@ -174,6 +176,7 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
     payload["observer_diplomacy_conflict_protocol"] = cast(
         str, observer_diplomacy_conflict_payload()["protocol"]
     )
+    payload["observer_economy_protocol"] = OBSERVER_ECONOMY_PROTOCOL
     return payload
 
 

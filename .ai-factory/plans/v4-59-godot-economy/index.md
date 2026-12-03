@@ -95,12 +95,12 @@ Authority: Original Request defines deliverables; `.ai-factory/RULES.md` and `.a
 
 - [x] Task 1: Define and store the economy evidence publication ([details](phase-01-evidence.md#task-1-define-and-store-the-economy-evidence-publication))
 - [x] Task 2: Derive named resource and product flows from committed observations ([details](phase-01-evidence.md#task-2-derive-named-resource-and-product-flows-from-committed-observations)) (depends on 1)
-- [ ] Task 3: Compose one verified completed-run publication ([details](phase-01-evidence.md#task-3-compose-one-verified-completed-run-publication)) (depends on 1, 2)
+- [x] Task 3: Compose one verified completed-run publication ([details](phase-01-evidence.md#task-3-compose-one-verified-completed-run-publication)) (depends on 1, 2)
 
 ### Phase 2: Authorized read contract
 
-- [ ] Task 4: Resolve a verified economy window and project bounded pages ([details](phase-02-reads.md#task-4-resolve-a-verified-economy-window-and-project-bounded-pages)) (depends on 3)
-- [ ] Task 5: Expose capability and wire production composition ([details](phase-02-reads.md#task-5-expose-capability-and-wire-production-composition)) (depends on 4)
+- [x] Task 4: Resolve a verified economy window and project bounded pages ([details](phase-02-reads.md#task-4-resolve-a-verified-economy-window-and-project-bounded-pages)) (depends on 3)
+- [x] Task 5: Expose capability and wire production composition ([details](phase-02-reads.md#task-5-expose-capability-and-wire-production-composition)) (depends on 4)
 
 ### Phase 3: Godot economy controls, reads, and rendering
 

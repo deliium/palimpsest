@@ -253,6 +253,10 @@ class Settings(BaseSettings):
     observer_diplomacy_conflict_cursor_key: SecretStr | None = Field(
         default=None, repr=False
     )
+    observer_economy_root: Path | None = None
+    observer_economy_cursor_key: SecretStr | None = Field(
+        default=None, repr=False
+    )
     inter_society_relations_root: Path | None = None
     inter_society_relations_cursor_key: SecretStr | None = Field(
         default=None, repr=False
@@ -490,6 +494,17 @@ class Settings(BaseSettings):
         if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
             raise ValueError(
                 "observer diplomacy conflict cursor key must be at least 32 UTF-8 bytes"
+            )
+        return value
+
+    @field_validator("observer_economy_cursor_key")
+    @classmethod
+    def validate_observer_economy_cursor_key(
+        cls, value: SecretStr | None
+    ) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError(
+                "observer economy cursor key must be at least 32 UTF-8 bytes"
             )
         return value
 
@@ -1066,6 +1081,14 @@ class Settings(BaseSettings):
             "observer_diplomacy_conflict_enabled": (
                 self.observer_diplomacy_conflict_root is not None
                 and self.observer_diplomacy_conflict_cursor_key is not None
+            ),
+            "has_observer_economy_root": self.observer_economy_root is not None,
+            "has_observer_economy_cursor_key": (
+                self.observer_economy_cursor_key is not None
+            ),
+            "observer_economy_enabled": (
+                self.observer_economy_root is not None
+                and self.observer_economy_cursor_key is not None
             ),
             "has_inter_society_relations_root": (
                 self.inter_society_relations_root is not None
