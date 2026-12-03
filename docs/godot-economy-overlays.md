@@ -108,11 +108,17 @@ without affecting objective V4 reads.
 
 Executed locally for this plan:
 
-- economy evidence, flows, publication, and API suites: 23 passed
+- focused regression selection (economy suites, diplomacy API, V1 gate,
+  V2 scientific invariants, coverage): 40 passed
 - architecture suite: 849 passed, 1 skipped
-- pinned Godot 4.7.2 `run_protocol.gd`: `failed=0`
-- Godot editor import: successful
+- `ruff check src tests`, `mypy src`, `lint-imports`: passed
+- pinned Godot 4.7.2 editor import and `run_protocol.gd`: `failed=0`
+- Web export: 10 files, 39,514,754 wasm bytes
+- source-matched API image build: successful (`PALIMPSEST_REVISION` set)
 
-Not executed in this environment: a real completed-run artifact publication
-against a live durable database, Compose/browser acceptance, and a real-browser
-Capture-off Web run. Those remain explicit qualification lanes.
+Not executed in this environment: the economy-specific deterministic compose
+seeder and real-browser browser lane (`test_v459_browser_economy_*`), including
+the 32/64/70 window walk, product filter, pinned historical seek, delayed stale
+reply, inspection-only capture-off check and debug authorization on capture-off.
+Those remain explicit unexecuted qualification lanes; browser qualification is
+withheld until they run against a source-matched image.
