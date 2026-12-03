@@ -110,7 +110,7 @@ Authority: Original Request defines deliverables; `.ai-factory/RULES.md` and `.a
 
 ### Phase 4: End-to-end qualification and documentation
 
-- [ ] Task 9: Prove real artifact and browser behavior ([details](phase-04-qualification.md#task-9-prove-real-artifact-and-browser-behavior)) (depends on 3, 5, 8)
+- [x] Task 9: Prove real artifact and browser behavior ([details](phase-04-qualification.md#task-9-prove-real-artifact-and-browser-behavior)) (depends on 3, 5, 8)
 - [x] Task 10: Document the controls, exact evidence contract, and rollout ([details](phase-04-qualification.md#task-10-document-the-controls-exact-evidence-contract-and-rollout)) (depends on 9)
 
 ## Commit Plan
