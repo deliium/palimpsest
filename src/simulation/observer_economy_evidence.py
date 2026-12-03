@@ -989,8 +989,8 @@ class ObserverEconomyEvidence:
         sources = tuple(self.sources)
         if len(sources) > len(_FAMILY_ORDER):
             raise ValueError("observer_economy_sources")
-        if tuple(sorted(item.source_family for item in sources)) != tuple(
-            item.source_family for item in sources
+        if tuple(sorted(item.source_family.value for item in sources)) != tuple(
+            item.source_family.value for item in sources
         ):
             raise ValueError("observer_economy_source_order")
         if len({item.source_family for item in sources}) != len(sources):

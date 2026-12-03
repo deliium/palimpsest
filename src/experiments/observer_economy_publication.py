@@ -417,18 +417,23 @@ def _source_anchors(
         ),
     )
     return tuple(
-        ObserverEconomySourceAnchor(
-            source_family=family,
-            policy=str(policy),
-            digest=_digest(
-                [
-                    family.value,
-                    str(policy),
-                    str(getattr(source, "coverage", "missing")),
-                ]
+        sorted(
+            (
+                ObserverEconomySourceAnchor(
+                    source_family=family,
+                    policy=str(policy),
+                    digest=_digest(
+                        [
+                            family.value,
+                            str(policy),
+                            str(getattr(source, "coverage", "missing")),
+                        ]
+                    ),
+                )
+                for family, policy, source in policies
             ),
+            key=lambda item: (item.source_family.value, item.policy),
         )
-        for family, policy, source in policies
     )
 
 
