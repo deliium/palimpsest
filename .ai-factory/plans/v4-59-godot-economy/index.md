@@ -104,8 +104,8 @@ Authority: Original Request defines deliverables; `.ai-factory/RULES.md` and `.a
 
 ### Phase 3: Godot economy controls, reads, and rendering
 
-- [ ] Task 6: Add a strict client parser and bounded read slot ([details](phase-03-godot.md#task-6-add-a-strict-client-parser-and-bounded-read-slot)) (depends on 4, 5)
-- [ ] Task 7: Render placeable evidence and preserve analytical meaning ([details](phase-03-godot.md#task-7-render-placeable-evidence-and-preserve-analytical-meaning)) (depends on 6)
+- [x] Task 6: Add a strict client parser and bounded read slot ([details](phase-03-godot.md#task-6-add-a-strict-client-parser-and-bounded-read-slot)) (depends on 4, 5)
+- [x] Task 7: Render placeable evidence and preserve analytical meaning ([details](phase-03-godot.md#task-7-render-placeable-evidence-and-preserve-analytical-meaning)) (depends on 6)
 - [ ] Task 8: Add Economy UI and synchronize it with accepted live and historical scope ([details](phase-03-godot.md#task-8-add-economy-ui-and-synchronize-it-with-accepted-live-and-historical-scope)) (depends on 6, 7)
 
 ### Phase 4: End-to-end qualification and documentation

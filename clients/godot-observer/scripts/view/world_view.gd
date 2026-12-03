@@ -12,6 +12,7 @@ const TradeOverlay := preload("res://scripts/view/trade_overlay.gd")
 const MultiscaleLayer := preload("res://scripts/view/multiscale_layer.gd")
 const HistoryMapLayer := preload("res://scripts/view/history_map_layer.gd")
 const DiplomacyConflictLayer := preload("res://scripts/view/diplomacy_conflict_layer.gd")
+const EconomyLayer := preload("res://scripts/view/economy_layer.gd")
 
 var playback_speed := 1.0
 var navigation_lens := "location"
@@ -29,6 +30,7 @@ var _civilization_plan: Dictionary = {}
 var presentation_detail := "full"
 var _history_map: Node2D = null
 var _diplomacy_conflict: Node2D = null
+var _economy: Node2D = null
 
 @onready var _locations: Node2D = $LocationLayer
 @onready var _claims: Node2D = $ClaimOverlay
@@ -101,6 +103,9 @@ func _ready() -> void:
 	_diplomacy_conflict = DiplomacyConflictLayer.new()
 	_diplomacy_conflict.name = "DiplomacyConflictLayer"
 	add_child(_diplomacy_conflict)
+	_economy = EconomyLayer.new()
+	_economy.name = "EconomyLayer"
+	add_child(_economy)
 	for kind in BORDER_OVERLAY_KINDS:
 		var node_name := "BorderOverlay_%s" % kind
 		var overlay: Node2D = get_node_or_null(node_name)
@@ -265,6 +270,16 @@ func set_diplomacy_conflict_layout(layout: Dictionary) -> void:
 func clear_diplomacy_conflict_layout() -> void:
 	if _diplomacy_conflict != null:
 		_diplomacy_conflict.clear()
+
+
+func set_economy_layout(layout: Dictionary) -> void:
+	if _economy != null:
+		_economy.apply(layout)
+
+
+func clear_economy_layout() -> void:
+	if _economy != null:
+		_economy.clear()
 
 
 func centers_snapshot() -> Dictionary:
