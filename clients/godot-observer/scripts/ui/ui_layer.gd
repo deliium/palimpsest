@@ -112,6 +112,7 @@ signal research_more_requested(family: String)
 signal research_jump_requested(row_id: String, tick: int)
 signal research_history_play_requested
 signal research_history_pause_requested
+signal research_row_selected(row_id: String)
 
 var _live_tick := 0
 var _selected_id := ""
@@ -200,6 +201,9 @@ func _ready() -> void:
 		)
 		research_panel.research_history_pause_requested.connect(
 			func() -> void: research_history_pause_requested.emit()
+		)
+		research_panel.research_row_selected.connect(func(row_id: String) -> void:
+			research_row_selected.emit(row_id)
 		)
 	var economy_panel = get_node_or_null("EconomyPanel")
 	if economy_panel != null:

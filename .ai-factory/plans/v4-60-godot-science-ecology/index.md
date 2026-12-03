@@ -113,8 +113,8 @@ The Original Request defines the deliverables. `.ai-factory/ARCHITECTURE.md` (au
 
 ### Phase 3: Godot modes and historical playback
 - [x] Task 5: Build the gated Godot reader and perspective boundary ([details](phase-03-godot-playback.md#task-5-build-the-gated-godot-reader-and-perspective-boundary)) (depends on 1, 2, 3, 4)
-- [ ] Task 6: Add the three researcher views ([details](phase-03-godot-playback.md#task-6-add-the-three-researcher-views)) (depends on 5)
-- [ ] Task 7: Integrate history controls and existing objective sources ([details](phase-03-godot-playback.md#task-7-integrate-history-controls-and-existing-objective-sources)) (depends on 5, 6)
+- [x] Task 6: Add the three researcher views ([details](phase-03-godot-playback.md#task-6-add-the-three-researcher-views)) (depends on 5)
+- [x] Task 7: Integrate history controls and existing objective sources ([details](phase-03-godot-playback.md#task-7-integrate-history-controls-and-existing-objective-sources)) (depends on 5, 6)
 
 ### Phase 4: Release verification and documentation
 - [ ] Task 8: Qualify the real Web observer ([details](phase-04-verification.md#task-8-qualify-the-real-web-observer)) (depends on 2, 3, 4, 7)
@@ -130,3 +130,31 @@ The Original Request defines the deliverables. `.ai-factory/ARCHITECTURE.md` (au
 - Study locations, science distribution/diffusion/support, restricted infection/symptoms/spread, and stock/depletion/recovery/degradation/disaster effects are visible from real native sources wherever covered.
 - Historical playback moves only over acknowledged full boundaries; views show exact tick, authorization, capture/coverage, and placement limits. No privileged evidence or requests survive an agent-perspective transition.
 - Required Python, architecture, integration, pinned Godot headless, exported browser and documentation checks pass with results recorded.
+
+## Verification Receipt
+
+Executed locally on 2026-12-03:
+
+- Python unit contract and projection module: `19 passed`
+  (`tests/unit/test_observer_research_modes.py`, bounded observer event window,
+  `/version` contract).
+- `ruff check src tests`: clean.
+- Mypy on changed Python modules: clean.
+- Pinned Godot `4.7.2-stable` editor import: clean (no script parse errors).
+- Pinned Godot `4.7.2-stable` protocol suite:
+  `godot_protocol_tests failed=0`, including
+  `test_research_modes_source.gd`, `test_research_modes_view.gd`,
+  `test_research_modes_panel.gd`, and
+  `test_research_occurrences_source.gd`.
+
+Not executed here:
+
+- Web export build. The Docker daemon lacks the buildx component and its
+  containers cannot resolve `github.com`, so the pinned export stage cannot
+  download its engine. Recorded as skipped, not passed.
+- Compose/Playwright browser lanes (`test_v460_*`). No browser fixture or
+  acceptance image was produced for this revision.
+- PostgreSQL durable integration lanes and benchmark/scale lanes.
+
+The browser and export qualification remain open; the plan does not claim full
+release certification.

@@ -8,6 +8,7 @@ signal research_more_requested(family: String)
 signal research_jump_requested(row_id: String, tick: int)
 signal research_history_play_requested
 signal research_history_pause_requested
+signal research_row_selected(row_id: String)
 
 const MODES: Array[String] = ["SCIENCE", "EPIDEMIC", "ECOLOGY"]
 const MODE_FAMILIES := {
@@ -29,6 +30,8 @@ var _play: Button
 var _pause: Button
 var _close: Button
 var _coverage: Label
+var _rows_list: ItemList
+var _row_ticks: Dictionary = {}
 var _states: Dictionary = {}
 
 
@@ -89,6 +92,20 @@ func _build() -> void:
 	_coverage.name = "ResearchModesCoverage"
 	_coverage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_coverage)
+	_rows_list = ItemList.new()
+	_rows_list.name = "ResearchRows"
+	_rows_list.custom_minimum_size = Vector2(0, 160)
+	_rows_list.item_selected.connect(func(index: int) -> void:
+		var row_id := str(_rows_list.get_item_metadata(index))
+		if row_id != "":
+			research_row_selected.emit(row_id)
+	)
+	_rows_list.item_activated.connect(func(index: int) -> void:
+		var row_id := str(_rows_list.get_item_metadata(index))
+		if _row_ticks.has(row_id):
+			research_jump_requested.emit(row_id, int(_row_ticks[row_id]))
+	)
+	root.add_child(_rows_list)
 	var history := HBoxContainer.new()
 	root.add_child(history)
 	_play = Button.new()
@@ -126,6 +143,9 @@ func current_mode() -> String:
 
 func apply_states(states: Dictionary) -> void:
 	_states = states
+	if _rows_list != null:
+		_rows_list.clear()
+	_row_ticks.clear()
 	if _mode == "":
 		return
 	var parts: Array = []
@@ -139,6 +159,16 @@ func apply_states(states: Dictionary) -> void:
 			label += " · %s" % reason
 		(_lane_labels[family] as Label).text = label
 		(_more_buttons[family] as Button).disabled = state.get("next_after_key", null) == null
+		for row in state.get("rows", []):
+			if typeof(row) != TYPE_DICTIONARY:
+				continue
+			var row_id := str(row.get("row_id", ""))
+			if row_id == "":
+				continue
+			_rows_list.add_item("%s · %s" % [str(row.get("row_kind", family)), row_id])
+			_rows_list.set_item_metadata(_rows_list.item_count - 1, row_id)
+			if row.has("receipt_tick"):
+				_row_ticks[row_id] = int(row.get("receipt_tick", -1))
 		parts.append(label)
 	_coverage.text = " · ".join(parts)
 

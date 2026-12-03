@@ -61,4 +61,10 @@ func _color(category: String) -> Color:
 		return Color(0.86, 0.34, 0.30)
 	if category == "declared_context":
 		return Color(0.72, 0.72, 0.86)
+	if category == "experiment_origin":
+		return Color(0.94, 0.84, 0.36)
+	if category == "ecology_level":
+		return Color(0.62, 0.74, 0.62)
+	if category == "ecology_level_managed":
+		return Color(0.36, 0.88, 0.58)
 	return Color(0.78, 0.80, 0.84)

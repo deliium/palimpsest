@@ -57,6 +57,10 @@ static func place(family: String, rows: Array, centers: Dictionary, selected: St
 
 
 static func _category(family: String, row: Dictionary) -> String:
+	if family == "science_experiments":
+		return "experiment_origin"
+	if family == "ecology_levels":
+		return "ecology_level_managed" if bool(row.get("managed", false)) else "ecology_level"
 	if family == "epidemic_infections":
 		var phase := str(row.get("phase", ""))
 		return "infection_%s" % phase if phase in ["latent", "active", "immune"] else ""

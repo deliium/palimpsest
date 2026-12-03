@@ -16,6 +16,8 @@ const EconomySource := preload("res://scripts/net/economy_source.gd")
 const EconomyView := preload("res://scripts/presentation/economy_view.gd")
 const ResearchModesView := preload("res://scripts/presentation/research_modes_view.gd")
 const ResearchModesSource := preload("res://scripts/net/research_modes_source.gd")
+const ResearchOccurrencesSource := preload("res://scripts/net/research_occurrences_source.gd")
+const V4ObjectiveSource := preload("res://scripts/net/v4_objective_source.gd")
 const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
 
 @onready var _world: Node2D = $WorldView
@@ -57,6 +59,10 @@ var _economy_families_enabled := {
 	"credit-debt": false, "inequality": false,
 }
 var _research_modes_source: Node
+var _research_occurrences_source: Node
+var _research_occurrences: Array = []
+var _ecology_levels_source: Node
+var _ecology_managed_rows: Array = []
 var _research_modes_enabled := false
 var _research_modes_states: Dictionary = {}
 var _research_mode := "SCIENCE"
@@ -204,6 +210,22 @@ func _ready() -> void:
 	)
 	_research_modes_source.state_changed.connect(_on_research_modes_changed)
 	_research_modes_source.busy_changed.connect(_ui.set_research_modes_busy)
+	_research_occurrences_source = ResearchOccurrencesSource.new()
+	_research_occurrences_source.name = "ResearchOccurrencesSource"
+	add_child(_research_occurrences_source)
+	_research_occurrences_source.configure(Origin.resolve(), func(capability: String) -> String:
+		return _session._token_for(capability)
+	)
+	_research_occurrences_source.set_supported(true)
+	_research_occurrences_source.occurrences_changed.connect(_on_research_occurrences_changed)
+	_ecology_levels_source = V4ObjectiveSource.new()
+	_ecology_levels_source.name = "EcologyLevelsSource"
+	add_child(_ecology_levels_source)
+	_ecology_levels_source.page_ready.connect(_on_ecology_levels_page)
+	_ecology_levels_source.load_failed.connect(func(_reason: String) -> void:
+		_ecology_managed_rows = []
+		_rebuild_research_modes_layout()
+	)
 	_research_history_timer = Timer.new()
 	_research_history_timer.one_shot = true
 	_research_history_timer.wait_time = 0.75
@@ -302,6 +324,10 @@ func _ready() -> void:
 	_ui.research_more_requested.connect(_on_research_modes_more)
 	_ui.research_history_play_requested.connect(_on_research_history_play)
 	_ui.research_history_pause_requested.connect(_on_research_history_pause)
+	_ui.research_row_selected.connect(func(row_id: String) -> void:
+		ObserverLog.debug("main", "research_row_selected row_id=%s" % row_id)
+	)
+	_ui.research_jump_requested.connect(_on_research_jump_requested)
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(func() -> void:
 		ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
@@ -736,6 +762,9 @@ func _on_labels_cleared() -> void:
 	_research_history_playing = false
 	if _research_history_timer != null:
 		_research_history_timer.stop()
+	if _research_occurrences_source != null:
+		_research_occurrences_source.clear()
+	_research_occurrences = []
 	_world.clear_research_modes_layout()
 	_ui.clear_research_modes()
 	_world.clear_subjective_overlays()
@@ -2565,12 +2594,18 @@ func _on_research_modes_toggled(enabled: bool) -> void:
 	if _research_modes_source != null:
 		_research_modes_source.set_enabled(enabled)
 		_research_modes_source.set_mode(_research_mode if enabled else "")
+	if _research_occurrences_source != null:
+		_research_occurrences_source.set_enabled(enabled)
 	if not enabled:
 		_research_history_playing = false
 		if _research_history_timer != null:
 			_research_history_timer.stop()
 		_world.clear_research_modes_layout()
 		_research_modes_states = {}
+		_research_occurrences = []
+		_ecology_managed_rows = []
+		if _ecology_levels_source != null:
+			_ecology_levels_source.invalidate()
 		return
 	_request_research_modes()
 
@@ -2584,6 +2619,10 @@ func _on_research_mode_selected(mode: String) -> void:
 	_world.clear_research_modes_layout()
 	if _research_modes_source != null:
 		_research_modes_source.set_mode(mode)
+	_research_occurrences = []
+	_ecology_managed_rows = []
+	if _ecology_levels_source != null:
+		_ecology_levels_source.invalidate()
 	_request_research_modes()
 
 
@@ -2615,12 +2654,84 @@ func _request_research_modes() -> void:
 			"window_start": window_start,
 			"limit": 25,
 		}, true)
+	if _research_occurrences_source != null:
+		_research_occurrences_source.set_context(
+			_session.run_id, _session._http_epoch, _session._credential_generation
+		)
+		_research_occurrences_source.set_credentials(
+			_session._token_for("inspection") != ""
+		)
+		_research_occurrences_source.set_scope(tick, window_start)
+		if _research_mode == "SCIENCE":
+			_research_occurrences_source.request()
+		else:
+			_research_occurrences_source.clear()
+	if _ecology_levels_source != null:
+		if _research_mode == "ECOLOGY":
+			_ecology_levels_source.configure(
+				Origin.resolve(), _session._token_for("inspection")
+			)
+			_ecology_levels_source.set_family("ecological-state")
+			_ecology_levels_source.request_scope(_session.run_id, tick, null)
+		else:
+			_ecology_levels_source.invalidate()
+			_ecology_managed_rows = []
 
 
 func _on_research_modes_changed(states: Dictionary) -> void:
 	_research_modes_states = states
 	_ui.apply_research_modes(states)
 	_rebuild_research_modes_layout()
+
+
+func _on_research_occurrences_changed(rows: Array) -> void:
+	_research_occurrences = rows
+	_rebuild_research_modes_layout()
+
+
+func _on_ecology_levels_page(page: Dictionary) -> void:
+	_ecology_managed_rows = page.get("rows", [])
+	_rebuild_research_modes_layout()
+
+
+func _ecology_level_rows(centers: Dictionary) -> Array:
+	var rows: Dictionary = {}
+	var world: Variant = _world.displayed_world()
+	if world != null and world.resources is Array:
+		for resource in world.resources:
+			var resource_id := str(resource.resource_id)
+			var location_id := str(resource.location_id)
+			if resource_id == "" or location_id == "":
+				continue
+			rows[resource_id] = {
+				"row_kind": "ecology_level",
+				"row_id": "frame:%s" % resource_id,
+				"resource_id": resource_id,
+				"location_id": location_id,
+				"quantity": float(resource.quantity),
+				"unit": str(resource.unit),
+				"managed": false,
+			}
+	for managed in _ecology_managed_rows:
+		if typeof(managed) != TYPE_DICTIONARY:
+			continue
+		var resource_id := str(managed.get("resource_id", ""))
+		var location_id := str(managed.get("location_id", ""))
+		if resource_id == "" or location_id == "" or not centers.has(location_id):
+			continue
+		var row: Dictionary = rows.get(resource_id, {
+			"row_kind": "ecology_level",
+			"row_id": "managed:%s" % resource_id,
+			"resource_id": resource_id,
+			"location_id": location_id,
+			"quantity": null,
+			"unit": "",
+		})
+		row["managed"] = true
+		row["effective_capacity_tenths"] = int(managed.get("effective_capacity_tenths", 0))
+		row["damage_tenths"] = int(managed.get("damage_tenths", 0))
+		rows[resource_id] = row
+	return rows.values()
 
 
 func _rebuild_research_modes_layout() -> void:
@@ -2635,7 +2746,32 @@ func _rebuild_research_modes_layout() -> void:
 		merged["labels"].append_array(layout.get("labels", []))
 		merged["unplaced"] = int(merged["unplaced"]) + int(layout.get("unplaced", 0))
 		merged["omitted"] = int(merged["omitted"]) + int(layout.get("omitted", 0))
+	if _research_mode == "SCIENCE" and not _research_occurrences.is_empty():
+		var occurrences: Dictionary = ResearchModesView.place(
+			"science_experiments", _research_occurrences, centers
+		)
+		merged["glyphs"].append_array(occurrences.get("glyphs", []))
+		merged["labels"].append_array(occurrences.get("labels", []))
+		merged["unplaced"] = int(merged["unplaced"]) + int(occurrences.get("unplaced", 0))
+	if _research_mode == "ECOLOGY":
+		var levels: Dictionary = ResearchModesView.place(
+			"ecology_levels", _ecology_level_rows(centers), centers
+		)
+		merged["glyphs"].append_array(levels.get("glyphs", []))
+		merged["labels"].append_array(levels.get("labels", []))
+		merged["unplaced"] = int(merged["unplaced"]) + int(levels.get("unplaced", 0))
 	_world.set_research_modes_layout(merged)
+
+
+func _on_research_jump_requested(row_id: String, tick: int) -> void:
+	if row_id == "" or tick < 0:
+		return
+	_on_research_history_pause()
+	var boundary := tick + 1
+	if bool(_session._history_mode):
+		_session.seek_history_tick(boundary, "research_jump")
+	else:
+		_session.seek_tick(boundary)
 
 
 func _on_research_history_play() -> void:
