@@ -87,6 +87,7 @@ class GenerationalStack:
     borders_root: Path | None = None
     diplomacy_root: Path | None = None
     organized_conflict_root: Path | None = None
+    economy_root: Path | None = None
     compose_files: tuple[Path, ...] = (COMPOSE_FILE,)
 
 
@@ -128,6 +129,9 @@ def _generational_stack(
     organized_conflict_root = tmp_path / "organized_conflict"
     organized_conflict_root.mkdir()
     organized_conflict_root.chmod(0o777)
+    economy_root = tmp_path / "economy"
+    economy_root.mkdir()
+    economy_root.chmod(0o777)
     control = secrets.token_urlsafe(32)
     inspection = secrets.token_urlsafe(32)
     debug = secrets.token_urlsafe(32)
@@ -143,6 +147,7 @@ def _generational_stack(
             "PALIMPSEST_CIVILIZATION_HOST_ROOT": str(civilization_root),
             "PALIMPSEST_CIVILIZATION_CURSOR_KEY": secrets.token_urlsafe(32),
             "PALIMPSEST_V458_CURSOR_KEY": secrets.token_urlsafe(32),
+            "PALIMPSEST_OBSERVER_ECONOMY_CURSOR_KEY": secrets.token_urlsafe(32),
         }
     )
     env["PALIMPSEST_API_INSPECTION_CREDENTIAL"] = inspection
@@ -181,6 +186,9 @@ def _generational_stack(
         '      PALIMPSEST_OBSERVER_DIPLOMACY_CONFLICT_ROOT: "/observer-diplomacy"',
         "      PALIMPSEST_OBSERVER_DIPLOMACY_CONFLICT_CURSOR_KEY: "
         '"${PALIMPSEST_V458_CURSOR_KEY}"',
+        '      PALIMPSEST_OBSERVER_ECONOMY_ROOT: "/economy"',
+        "      PALIMPSEST_OBSERVER_ECONOMY_CURSOR_KEY: "
+        '"${PALIMPSEST_OBSERVER_ECONOMY_CURSOR_KEY}"',
     ]
     volume_lines: list[str] = []
     if lineage_enabled:
@@ -236,6 +244,10 @@ def _generational_stack(
             "      - type: bind",
             f"        source: {organized_conflict_root}",
             "        target: /organized-conflict",
+            "        read_only: false",
+            "      - type: bind",
+            f"        source: {economy_root}",
+            "        target: /economy",
             "        read_only: false",
             "      - type: bind",
             f"        source: {diplomacy_conflict_root}",
@@ -295,6 +307,7 @@ def _generational_stack(
             borders_root=borders_root,
             diplomacy_root=diplomacy_root,
             organized_conflict_root=organized_conflict_root,
+            economy_root=economy_root,
             compose_files=tuple(compose_files),
         )
     except Exception:
@@ -449,6 +462,8 @@ def seed_lineage(stack: GenerationalStack) -> str:
         "-v",
         f"{stack.lineage_root}:/lineage",
         "-v",
+        f"{stack.economy_root}:/economy",
+        "-v",
         f"{SEED_SCRIPT}:/acceptance/seed.py:ro",
         "--entrypoint",
         "/app/.venv/bin/python",
@@ -460,6 +475,8 @@ def seed_lineage(stack: GenerationalStack) -> str:
         "/lineage",
         "--inspection-token",
         stack.inspection_token,
+        "--economy-root",
+        "/economy",
     ]
     completed = subprocess.run(
         args, cwd=str(ROOT), env=stack.env, check=False, capture_output=True, text=True

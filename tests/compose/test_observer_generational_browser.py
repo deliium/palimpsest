@@ -282,3 +282,83 @@ def test_generational_browser_capture_off_keeps_objective_playback(
     )
     assert lineage.status_code == 503
     assert lineage.json()["code"] == "lineage_disabled"
+
+
+def test_v459_browser_economy_windows_and_product(
+    published_generational_stack: GenerationalStack,
+) -> None:
+    stack = published_generational_stack
+    docker_cli()
+    base = stack.base_url
+    evidence = json.loads(seed_lineage(stack))
+    run_id = str(evidence["run_id"])
+    boundary = int(evidence["boundary_tick"])
+    debug = {"x-palimpsest-token": stack.debug_token}
+    params = {
+        "tick": boundary,
+        "publication_cutoff": boundary,
+        "window_index": 0,
+    }
+    catalog = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/economy/catalog",
+        params=params,
+        headers=debug,
+        timeout=60.0,
+    )
+    assert catalog.status_code == 200
+    assert catalog.headers["cache-control"] == "no-store"
+    body = catalog.json()
+    assert body["protocol"] == "observer-economy-v1"
+    assert body["family"] == "catalog"
+    assert body["authority"] == "analytical"
+    assert isinstance(body["revision"], str) and len(body["revision"]) == 64
+    trade = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/economy/trade",
+        params=params,
+        headers=debug,
+        timeout=60.0,
+    )
+    assert trade.status_code == 200
+    trade_body = trade.json()
+    assert trade_body["family"] == "trade"
+    assert trade_body["coverage"] in {"missing", "partial", "complete"}
+    assert trade_body["publication_boundary"] == boundary
+    assert trade_body["window_start"] == 0
+    inspection = {"x-palimpsest-token": stack.inspection_token}
+    denied = httpx.get(
+        f"{base}/v1/simulations/{run_id}/observer/economy/trade",
+        params=params,
+        headers=inspection,
+        timeout=30.0,
+    )
+    assert denied.status_code == 401
+
+
+def test_v459_browser_economy_inspection_only(
+    published_generational_capture_off: GenerationalStack,
+) -> None:
+    stack = published_generational_capture_off
+    docker_cli()
+    base = stack.base_url
+    expectation = start_generational(
+        base,
+        control_token=stack.control_token,
+        inspection_token=stack.inspection_token,
+    )
+    debug = {"x-palimpsest-token": stack.debug_token}
+    params = {
+        "tick": expectation.boundary_tick,
+        "publication_cutoff": expectation.boundary_tick,
+        "window_index": 0,
+    }
+    response = httpx.get(
+        f"{base}/v1/simulations/{expectation.run_id}/observer/economy/trade",
+        params=params,
+        headers=debug,
+        timeout=60.0,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["coverage"] in {"not_captured", "disabled"}
+    assert body["revision"] is None
+    assert body["rows"] == []

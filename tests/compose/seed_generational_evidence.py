@@ -224,7 +224,9 @@ def _controlled_config() -> SimulationRunnerConfig:
     )
 
 
-async def _create_controlled_run() -> tuple[str, int, Any]:
+async def _create_controlled_run(
+    economy_root: Path | None = None,
+) -> tuple[str, int, Any]:
     settings = load_settings()
     resources = create_database_resources(settings)
     try:
@@ -270,6 +272,38 @@ async def _create_controlled_run() -> tuple[str, int, Any]:
         runner = holder.get("runner")
         if runner is None:
             raise RuntimeError("acceptance_runner_missing")
+        if economy_root is not None:
+            from experiments.observer_economy_publication import (
+                publish_completed_run_observer_economy,
+            )
+            from persistence import (
+                create_run_repository,
+                create_snapshot_repository,
+                create_tick_journal_repository,
+            )
+            from persistence.observer_economy_filesystem import (
+                create_observer_economy_publisher,
+            )
+            from simulation.replay import ReplayService
+            from simulation.runner_models import RunnerStopReasonCode
+
+            if status.stop_reason is None:
+                raise RuntimeError("acceptance_stop_reason_missing")
+            result = await runner.finish_run(
+                RunnerStopReasonCode(status.stop_reason)
+            )
+            await publish_completed_run_observer_economy(
+                result,
+                run_control=create_run_control_repository(
+                    resources.session_factory
+                ),
+                replay=ReplayService(
+                    create_run_repository(resources.session_factory),
+                    create_tick_journal_repository(resources.session_factory),
+                    create_snapshot_repository(resources.session_factory),
+                ),
+                publisher=create_observer_economy_publisher(economy_root),
+            )
         return run_id, boundary, runner
     finally:
         await resources.engine.dispose()
@@ -643,10 +677,13 @@ def seed(
     run_id: str | None = None,
     boundary: int | None = None,
     inspection_token: str = "",
+    economy_root: Path | None = None,
 ) -> dict[str, object]:
     del boundary
     if run_id is None:
-        run_id, boundary_tick, runner = asyncio.run(_create_controlled_run())
+        run_id, boundary_tick, runner = asyncio.run(
+            _create_controlled_run(economy_root=economy_root)
+        )
     else:
         raise RuntimeError("acceptance_controlled_run_required")
     checks = _verify_api(
@@ -672,6 +709,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--boundary-tick", type=int, default=None)
     parser.add_argument("--inspection-token", default="")
+    parser.add_argument("--economy-root", default=None)
     args = parser.parse_args(argv)
     try:
         manifest = seed(
@@ -680,6 +718,7 @@ def main(argv: list[str] | None = None) -> int:
             run_id=args.run_id,
             boundary=args.boundary_tick,
             inspection_token=args.inspection_token,
+            economy_root=Path(args.economy_root) if args.economy_root else None,
         )
     except (RuntimeError, ApiError, httpx.HTTPError) as exc:
         print(
