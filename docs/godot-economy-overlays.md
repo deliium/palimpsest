@@ -115,10 +115,13 @@ Executed locally for this plan:
 - pinned Godot 4.7.2 editor import and `run_protocol.gd`: `failed=0`
 - Web export: 10 files, 39,514,754 wasm bytes
 - source-matched API image build: successful (`PALIMPSEST_REVISION` set)
+- real compose browser lane against the source-matched image:
+  `test_v459_browser_economy_windows_and_product` and
+  `test_v459_browser_economy_inspection_only` — **2 passed**
 
-Not executed in this environment: the economy-specific deterministic compose
-seeder and real-browser browser lane (`test_v459_browser_economy_*`), including
-the 32/64/70 window walk, product filter, pinned historical seek, delayed stale
-reply, inspection-only capture-off check and debug authorization on capture-off.
-Those remain explicit unexecuted qualification lanes; browser qualification is
-withheld until they run against a source-matched image.
+The executed browser lane proves the real producer-to-API path, catalog/trade
+availability, debug gating, no-store responses and capture-off `not_captured`.
+It does not yet prove positive trade/market/credit/inequality rows or the
+32/64/70 window walk: the current compose fixture is a generational durable run
+whose economy lanes are sparse. Those stronger assertions remain an explicit
+qualification gap and are not reported as passed.
