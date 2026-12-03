@@ -27,6 +27,12 @@ from simulation.journal import (
 from simulation.lifecycle import EngineDiagnosticCode
 from simulation.models import DERIVATION_VERSION, RunId
 from simulation.observer_facts import ObjectiveScene, scene_from_facts
+from simulation.observer_research_modes import (
+    MAX_RESEARCH_RECEIPTS,
+    ResearchBudgetExceeded,
+    ResearchModeProjection,
+    ResearchModeSelection,
+)
 from simulation.observer_v4_facts import (
     ObserverV4Facts,
     ObserverV4ReplayProof,
@@ -150,6 +156,7 @@ class FoldedObjectiveHistory:
     snapshot_body_locations: tuple[tuple[str, str], ...]
     v4_facts: ObserverV4Facts | None = None
     v4_proof: ObserverV4ReplayProof | None = None
+    research_projection: ResearchModeProjection | None = None
 
     def __post_init__(self) -> None:
         if type(self.scene) is not ObjectiveScene:
@@ -158,6 +165,13 @@ class FoldedObjectiveHistory:
             raise TypeError("FoldedObjectiveHistory.result must be ReplayResult")
         if self.v4_facts is not None and self.v4_proof is None:
             raise ValueError("v4 facts require a cursor proof")
+        if (
+            self.research_projection is not None
+            and type(self.research_projection) is not ResearchModeProjection
+        ):
+            raise TypeError(
+                "research_projection must be ResearchModeProjection or None"
+            )
         if (
             self.v4_proof is not None
             and type(self.v4_proof) is not ObserverV4ReplayProof
@@ -202,6 +216,7 @@ async def scene_at_tick(
     target_tick: Tick | None,
     context: ObserverReplayContext | None = None,
     v4: ObserverV4ReplaySelection | None = None,
+    research: ResearchModeSelection | None = None,
 ) -> FoldedObjectiveHistory:
     """Replay to a cursor, copy facts, and drop the restored engine."""
     if type(service) is not ReplayService:
@@ -214,6 +229,8 @@ async def scene_at_tick(
         raise TypeError("context must be ObserverReplayContext or None")
     if v4 is not None and type(v4) is not ObserverV4ReplaySelection:
         raise TypeError("v4 must be ObserverV4ReplaySelection or None")
+    if research is not None and type(research) is not ResearchModeSelection:
+        raise TypeError("research must be ResearchModeSelection or None")
     started = time.perf_counter()
     outcome = await service.replay(
         _replay_request(run_id, target_tick=target_tick, context=context)
@@ -235,6 +252,41 @@ async def scene_at_tick(
         )
         if v4.family is not None:
             v4_facts = engine.detached_observer_v4_facts(v4.family)
+    research_projection: ResearchModeProjection | None = None
+    if research is not None:
+        import hashlib
+        import json
+        from dataclasses import asdict
+
+        from simulation.observer_research_modes import (
+            ObserverResearchAvailability,
+            ObserverResearchFamily,
+        )
+
+        if research.family is not ObserverResearchFamily.EPIDEMIC_INFECTIONS:
+            raise ValueError("research_scene_family_unsupported")
+        rows = engine.detached_research_infections()
+        if rows is None:
+            projection_rows: tuple[object, ...] = ()
+            availability = ObserverResearchAvailability.DISABLED
+            reason = "feature_disabled"
+        else:
+            projection_rows = tuple(rows)
+            availability = ObserverResearchAvailability.AVAILABLE
+            reason = "none"
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                [asdict(row) for row in projection_rows],  # type: ignore[call-overload]
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        research_projection = ResearchModeProjection(
+            availability=availability,
+            reason=reason,
+            rows=projection_rows,
+            source_fingerprint=fingerprint,
+        )
     scene = scene_from_facts(engine.detached_objective_facts())
     events = tuple(engine._snapshot.event_history)
     raw_locations = tuple(
@@ -252,6 +304,7 @@ async def scene_at_tick(
         snapshot_body_locations=raw_bodies,
         v4_facts=v4_facts,
         v4_proof=proof,
+        research_projection=research_projection,
     )
     duration_ms = (time.perf_counter() - started) * 1000.0
     _LOGGER.debug(
@@ -411,6 +464,440 @@ async def scene_through_event(
     finally:
         del engine
     return history
+
+
+async def project_research_mode_at_boundary(
+    service: ReplayService,
+    run_id: RunId,
+    *,
+    family: object,
+    boundary: int,
+    window_start: int,
+    context: ObserverReplayContext | None = None,
+) -> ResearchModeProjection:
+    """Project one research family from verified history at an exact boundary.
+
+    Snapshot families use the detached engine seam; receipt families verify the
+    bounded half-open suffix against the same accepted predecessor before any
+    row is returned.
+    """
+
+    import hashlib
+    import json
+    from dataclasses import asdict
+
+    from simulation.observer_research_modes import (
+        MAX_RESEARCH_WINDOW_TICKS,
+        ObserverResearchAvailability,
+        ObserverResearchFamily,
+    )
+
+    if type(service) is not ReplayService:
+        raise TypeError("project_research_mode_at_boundary requires ReplayService")
+    if type(run_id) is not RunId:
+        raise TypeError("run_id must be RunId")
+    try:
+        typed_family = ObserverResearchFamily(family)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise ValueError("observer_research_family_invalid") from None
+    if type(boundary) is not int or boundary < 0:
+        raise ValueError("observer_research_boundary_invalid")
+    if (
+        type(window_start) is not int
+        or window_start < 0
+        or window_start > boundary
+        or boundary - window_start > MAX_RESEARCH_WINDOW_TICKS
+    ):
+        raise ValueError("observer_research_window_invalid")
+    if context is not None and type(context) is not ObserverReplayContext:
+        raise TypeError("context must be ObserverReplayContext or None")
+
+    if typed_family is ObserverResearchFamily.EPIDEMIC_INFECTIONS:
+        history = await scene_at_tick(
+            service,
+            run_id,
+            target_tick=Tick(boundary),
+            context=context,
+            research=ResearchModeSelection(family=typed_family),
+        )
+        projection = history.research_projection
+        if projection is None:
+            raise ValueError("observer_research_projection_missing")
+        return projection
+
+    from simulation.observer_v4_facts import (
+        ObserverV4FactAvailability,
+        ObserverV4FactFamily,
+        ObserverV4ReplaySelection,
+    )
+
+    epidemic = typed_family in {
+        ObserverResearchFamily.EPIDEMIC_SYMPTOMS,
+        ObserverResearchFamily.EPIDEMIC_SPREAD,
+    }
+    history = await scene_at_tick(
+        service,
+        run_id,
+        target_tick=Tick(boundary),
+        context=context,
+        v4=ObserverV4ReplaySelection(
+            family=(
+                ObserverV4FactFamily.DISEASE_RESEARCHER_STATE
+                if epidemic
+                else None
+            )
+        ),
+    )
+    proof = history.v4_proof
+    if proof is None or proof.resolved_tick != boundary:
+        raise ValueError("observer_research_boundary_unavailable")
+    if epidemic and history.v4_facts is not None and (
+        history.v4_facts.availability is ObserverV4FactAvailability.FEATURE_DISABLED
+    ):
+        return ResearchModeProjection(
+            availability=ObserverResearchAvailability.DISABLED,
+            reason="feature_disabled",
+            rows=(),
+            source_fingerprint=hashlib.sha256(
+                f"disabled:{typed_family.value}:{boundary}".encode()
+            ).hexdigest(),
+        )
+
+    events = await _verified_research_receipts(
+        service,
+        run_id,
+        start_tick=window_start,
+        boundary=boundary,
+        expected_predecessor=proof.predecessor_commit_hash,
+    )
+    rows = _project_research_receipts(typed_family, events)
+    material = json.dumps(
+        [asdict(row) for row in rows],  # type: ignore[call-overload]
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return ResearchModeProjection(
+        availability=ObserverResearchAvailability.AVAILABLE,
+        reason="none",
+        rows=rows,
+        source_fingerprint=hashlib.sha256(
+            material
+            + f"|{typed_family.value}|{window_start}|{boundary}".encode()
+        ).hexdigest(),
+    )
+
+
+async def _verified_research_receipts(
+    service: ReplayService,
+    run_id: RunId,
+    *,
+    start_tick: int,
+    boundary: int,
+    expected_predecessor: str | None,
+) -> tuple[WorldEvent, ...]:
+    """Verify a half-open receipt window and return its committed events."""
+
+    if start_tick == boundary or boundary == 0:
+        return ()
+    if start_tick == 0:
+        anchor = await service._journal.get_tick_commit(run_id, Tick(0))
+        if anchor is None:
+            raise PersistenceSerializationError(
+                "research_window_anchor_missing", "$.tick"
+            )
+        predecessor = None
+        revision = anchor.base_revision
+    else:
+        anchor = await service._journal.get_tick_commit(
+            run_id, Tick(start_tick - 1)
+        )
+        if anchor is None:
+            raise PersistenceSerializationError(
+                "research_window_anchor_missing", "$.tick"
+            )
+        predecessor = anchor.commit_hash
+        revision = anchor.resulting_revision
+    counts = {"events": 0, "commits": 0, "commit_pages": 0}
+    events: list[WorldEvent] = []
+    expected_tick = Tick(start_tick)
+    last_commit: TickCommit | None = None
+    async for commit in service._iter_commit_range(
+        run_id,
+        from_tick=Tick(start_tick),
+        through_tick=Tick(boundary - 1),
+        counts=counts,
+        page_limit=4,
+    ):
+        if commit.tick != expected_tick:
+            raise PersistenceSerializationError("commit_chain_gap", "$.tick")
+        if commit.predecessor_commit_hash != predecessor:
+            raise PersistenceSerializationError(
+                "predecessor_mismatch", "$.predecessor_commit_hash"
+            )
+        if commit.base_revision != revision:
+            raise PersistenceSerializationError("revision_mismatch", "$.revision")
+        verifier = StreamedTickCommitVerifier(commit)
+        async for page in service._iter_tick_event_pages(run_id, commit.tick):
+            for event in page:
+                counts["events"] += 1
+                if counts["events"] > MAX_RESEARCH_RECEIPTS:
+                    raise ResearchBudgetExceeded()
+                verifier.feed(event)
+                events.append(event)
+        verifier.finish()
+        predecessor = commit.commit_hash
+        revision = commit.resulting_revision
+        expected_tick = Tick(expected_tick.value + 1)
+        last_commit = commit
+    if last_commit is None:
+        raise PersistenceSerializationError("commit_chain_gap", "$.tick")
+    if expected_predecessor is not None and (
+        last_commit.commit_hash.value != expected_predecessor
+    ):
+        raise PersistenceSerializationError(
+            "research_window_predecessor_mismatch", "$.commit_hash"
+        )
+    return tuple(events)
+
+
+def _project_research_receipts(
+    family: object, events: Sequence[WorldEvent]
+) -> tuple[object, ...]:
+
+    from simulation.observer_research_modes import (
+        EcologyChangeRow,
+        EcologyDisasterRow,
+        EpidemicSpreadRow,
+        EpidemicSymptomRow,
+        ObserverResearchFamily,
+    )
+    from world.disasters import DisasterKind
+    from world.events import (
+        DisasterResolved,
+        DiseaseStateChanged,
+        EcologicalResourceChanged,
+        ResourceNodeDepleted,
+        ResourceNodeRecovered,
+        ResourcePressureRecorded,
+    )
+
+    typed = ObserverResearchFamily(family)  # type: ignore[arg-type]
+    counters: dict[int, int] = {}
+    rows: list[object] = []
+
+    def _ordinal(tick: int) -> int:
+        value = counters.get(tick, 0)
+        counters[tick] = value + 1
+        return value
+
+    if typed is ObserverResearchFamily.EPIDEMIC_SYMPTOMS:
+        for event in events:
+            details = event.details
+            if not isinstance(details, DiseaseStateChanged):
+                continue
+            before = details.before
+            after = details.after
+            before_symptomatic = (
+                before is not None
+                and before.phase == "active"
+                and before.symptomatic is True
+            )
+            after_symptomatic = (
+                after is not None
+                and after.phase == "active"
+                and after.symptomatic is True
+            )
+            transition: str | None = None
+            if after_symptomatic and not before_symptomatic:
+                transition = "onset"
+            elif before_symptomatic and after is None:
+                transition = "state_removed"
+            elif before_symptomatic and not after_symptomatic:
+                transition = "end"
+            if transition is None:
+                continue
+            rows.append(
+                EpidemicSymptomRow(
+                    row_id=(
+                        f"{details.body_id.value}:{event.tick}:{_ordinal(event.tick)}"
+                    ),
+                    body_id=details.body_id.value,
+                    transition=transition,
+                    receipt_tick=int(event.tick),
+                    location_id=None,
+                )
+            )
+        return tuple(rows)
+
+    if typed is ObserverResearchFamily.EPIDEMIC_SPREAD:
+        grouped: dict[int, dict[str, int]] = {}
+        for event in events:
+            details = event.details
+            if not isinstance(details, DiseaseStateChanged):
+                continue
+            before = details.before
+            after = details.after
+            bucket = grouped.setdefault(
+                int(event.tick),
+                {"new": 0, "activation": 0, "immunity": 0},
+            )
+            if before is None and after is not None and after.phase == "latent":
+                bucket["new"] += 1
+            elif (
+                before is not None
+                and before.phase == "latent"
+                and after is not None
+                and after.phase == "active"
+            ):
+                bucket["activation"] += 1
+            elif (
+                before is not None
+                and before.phase == "active"
+                and after is not None
+                and after.phase == "immune"
+            ):
+                bucket["immunity"] += 1
+        for tick in sorted(grouped):
+            bucket = grouped[tick]
+            rows.append(
+                EpidemicSpreadRow(
+                    row_id=f"spread:{tick:010d}",
+                    receipt_tick=tick,
+                    new_latent_count=bucket["new"],
+                    activation_count=bucket["activation"],
+                    immunity_count=bucket["immunity"],
+                )
+            )
+        return tuple(rows)
+
+    if typed is ObserverResearchFamily.ECOLOGY_CHANGES:
+        for event in events:
+            tick = int(event.tick)
+            details = event.details
+            if isinstance(details, ResourceNodeDepleted):
+                rows.append(
+                    EcologyChangeRow(
+                        row_id=(
+                            f"depleted:{details.resource_id.value}:{tick}:"
+                            f"{_ordinal(tick)}"
+                        ),
+                        receipt_tick=tick,
+                        resource_id=details.resource_id.value,
+                        location_id=None,
+                        change_kind="depleted",
+                        resulting_quantity=details.resulting_quantity,
+                    )
+                )
+            elif isinstance(details, ResourceNodeRecovered):
+                rows.append(
+                    EcologyChangeRow(
+                        row_id=(
+                            f"recovered:{details.resource_id.value}:{tick}:"
+                            f"{_ordinal(tick)}"
+                        ),
+                        receipt_tick=tick,
+                        resource_id=details.resource_id.value,
+                        location_id=None,
+                        change_kind="recovered",
+                        resulting_quantity=details.resulting_quantity,
+                    )
+                )
+            elif isinstance(details, EcologicalResourceChanged):
+                rows.append(
+                    EcologyChangeRow(
+                        row_id=(
+                            f"capacity:{details.resource_id.value}:{tick}:"
+                            f"{_ordinal(tick)}"
+                        ),
+                        receipt_tick=tick,
+                        resource_id=details.resource_id.value,
+                        location_id=None,
+                        change_kind="capacity_damage",
+                        before_damage_tenths=details.before_damage_tenths,
+                        after_damage_tenths=details.after_damage_tenths,
+                    )
+                )
+            elif isinstance(details, ResourcePressureRecorded):
+                rows.append(
+                    EcologyChangeRow(
+                        row_id=(
+                            f"pressure:{details.resource_id.value}:{tick}:"
+                            f"{_ordinal(tick)}"
+                        ),
+                        receipt_tick=tick,
+                        resource_id=details.resource_id.value,
+                        location_id=None,
+                        change_kind="pressure",
+                        start_tenths=details.start_tenths,
+                        post_action_tenths=details.post_action_tenths,
+                        regenerated_tenths=details.regenerated_tenths,
+                    )
+                )
+        return tuple(rows)
+
+    if typed is ObserverResearchFamily.ECOLOGY_DISASTERS:
+        from world.events import (
+            DisasterInfrastructureEffectRecord,
+            DisasterInfrastructureTargetView,
+            DisasterResourceTargetView,
+            DisasterStockEffectRecord,
+        )
+
+        for event in events:
+            details = event.details
+            if not isinstance(details, DisasterResolved):
+                continue
+            if details.disaster_kind is DisasterKind.EPIDEMIC_SURGE:
+                continue
+            tick = int(event.tick)
+            target = details.target
+            target_kind = "location"
+            location_id = None
+            resource_id = None
+            infrastructure_kind = None
+            if isinstance(target, DisasterResourceTargetView):
+                target_kind = "resource"
+                resource_id = target.resource_id.value
+            elif isinstance(target, DisasterInfrastructureTargetView):
+                target_kind = "infrastructure"
+                location_id = target.location_id.value
+                infrastructure_kind = target.infrastructure_kind.value
+            else:
+                raw_location = getattr(target, "location_id", None)
+                location_id = (
+                    None if raw_location is None else raw_location.value
+                )
+            effect = details.effect
+            asset_id = None
+            quantity_before = quantity_after = None
+            damage_before = damage_after = None
+            if isinstance(effect, DisasterStockEffectRecord):
+                quantity_before = effect.quantity_before_tenths
+                quantity_after = effect.quantity_after_tenths
+                damage_before = effect.damage_before_tenths
+                damage_after = effect.damage_after_tenths
+            elif isinstance(effect, DisasterInfrastructureEffectRecord):
+                asset_id = effect.asset_id.value
+            rows.append(
+                EcologyDisasterRow(
+                    row_id=f"disaster:{tick}:{_ordinal(tick)}",
+                    receipt_tick=tick,
+                    disaster_kind=details.disaster_kind.value,
+                    outcome=details.outcome.value,
+                    target_kind=target_kind,
+                    location_id=location_id,
+                    resource_id=resource_id,
+                    infrastructure_kind=infrastructure_kind,
+                    asset_id=asset_id,
+                    quantity_before_tenths=quantity_before,
+                    quantity_after_tenths=quantity_after,
+                    damage_before_tenths=damage_before,
+                    damage_after_tenths=damage_after,
+                )
+            )
+        return tuple(rows)
+
+    raise ValueError("observer_research_family_unsupported")
 
 
 class ReplayService:

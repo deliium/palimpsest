@@ -44,6 +44,9 @@ __all__ = [
     "CompletedRunAnchorError",
     "CompletedRunProof",
     "ObserverAnchorReceipt",
+    "publish_completed_run_competing_theories",
+    "publish_completed_run_science_diffusion",
+    "publish_completed_run_scientific_hypotheses",
     "publish_completed_run_scientific_models",
     "publish_completed_run_supply_chain",
     "publish_completed_run_trade_networks",
@@ -314,5 +317,207 @@ async def publish_completed_run_scientific_models(
         digest=digest,
         boundary_tick=proof.boundary_tick,
         anchor_written=anchor_root is not None,
+        reason="published",
+    )
+
+
+def _write_research_anchor(
+    anchor_root: Path | None,
+    *,
+    proof: CompletedRunProof,
+    family: object,
+    publication_id: str,
+    digest: str,
+) -> bool:
+    if anchor_root is None:
+        return False
+    from simulation.observer_evidence_anchor import (
+        write_observer_research_anchor,
+    )
+
+    write_observer_research_anchor(
+        anchor_root,
+        family,
+        ObserverEvidenceAnchor(
+            run_id=proof.run_id.value,
+            publication_id=publication_id,
+            publication_digest=digest,
+            boundary_tick=proof.boundary_tick,
+            predecessor_commit_hash=proof.final_commit_hash,
+        ),
+    )
+    return True
+
+
+async def publish_completed_run_scientific_hypotheses(
+    result: object,
+    *,
+    run_control: RunControlRepository,
+    replay: ReplayService,
+    publisher: _Publisher,
+    anchor_root: Path | None,
+) -> ObserverAnchorReceipt:
+    """Compose and publish the canonical hypothesis snapshot at one boundary."""
+
+    from experiments.scientific_hypotheses_completed_run import (
+        build_completed_run_scientific_hypotheses_analysis,
+    )
+    from experiments.scientific_hypotheses_publication import (
+        publish_scientific_hypotheses_snapshot,
+    )
+    from simulation.observer_research_modes import ObserverResearchFamily
+
+    proof = await verify_completed_run(
+        result, run_control=run_control, replay=replay
+    )
+    events = await _committed_events(replay, proof)
+    analysis = build_completed_run_scientific_hypotheses_analysis(
+        result,
+        committed_events=events,  # type: ignore[arg-type]
+        run_id=proof.run_id.value,
+    )
+    receipt = publish_scientific_hypotheses_snapshot(
+        analysis=analysis,
+        run_id=proof.run_id.value,
+        publisher=publisher,
+    )
+    if not receipt.stored:
+        raise CompletedRunAnchorError("observer_anchor_publication_missing")
+    digest = str(receipt.digest).removeprefix("sha256:")
+    if len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+        raise CompletedRunAnchorError("observer_anchor_digest_invalid")
+    anchor_written = _write_research_anchor(
+        anchor_root,
+        proof=proof,
+        family=ObserverResearchFamily.SCIENCE_HYPOTHESES,
+        publication_id=receipt.publication_id,
+        digest=digest,
+    )
+    return ObserverAnchorReceipt(
+        run_id=proof.run_id.value,
+        publication_id=receipt.publication_id,
+        digest=digest,
+        boundary_tick=proof.boundary_tick,
+        anchor_written=anchor_written,
+        reason="published",
+    )
+
+
+async def publish_completed_run_competing_theories(
+    result: object,
+    *,
+    run_control: RunControlRepository,
+    replay: ReplayService,
+    publisher: _Publisher,
+    anchor_root: Path | None,
+) -> ObserverAnchorReceipt:
+    """Compose and publish the canonical competing-theory snapshot."""
+
+    from analysis.competing_theories_analysis import (
+        harvest_competing_theories_analysis,
+    )
+    from experiments.competing_theories_completed_run import (
+        build_completed_run_competing_theories_facts,
+    )
+    from experiments.competing_theories_publication import (
+        compose_competing_theories_snapshot,
+    )
+    from simulation.competing_theories_codec import competing_theories_digest
+    from simulation.observer_research_modes import ObserverResearchFamily
+
+    proof = await verify_completed_run(
+        result, run_control=run_control, replay=replay
+    )
+    ledgers = tuple(getattr(result, "competing_theory_ledgers", ()))
+    facts = build_completed_run_competing_theories_facts(
+        proof.run_id.value, ledgers
+    )
+    if facts is None:
+        raise CompletedRunAnchorError("observer_anchor_source_missing")
+    try:
+        analysis = harvest_competing_theories_analysis(facts)
+    except ValueError as exc:
+        raise CompletedRunAnchorError("observer_anchor_source_invalid") from exc
+    publication_id = f"cth-{proof.boundary_tick:010d}"
+    snapshot = compose_competing_theories_snapshot(
+        analysis,
+        run_id=proof.run_id.value,
+        publication_id=publication_id,
+    )
+    receipt = publisher.publish(snapshot)
+    status = str(getattr(receipt, "status", "published"))
+    if status != "published":
+        raise CompletedRunAnchorError("observer_anchor_publication_missing")
+    digest = competing_theories_digest(snapshot)
+    anchor_written = _write_research_anchor(
+        anchor_root,
+        proof=proof,
+        family=ObserverResearchFamily.SCIENCE_THEORIES,
+        publication_id=publication_id,
+        digest=digest,
+    )
+    return ObserverAnchorReceipt(
+        run_id=proof.run_id.value,
+        publication_id=publication_id,
+        digest=digest,
+        boundary_tick=proof.boundary_tick,
+        anchor_written=anchor_written,
+        reason="published",
+    )
+
+
+async def publish_completed_run_science_diffusion(
+    result: object,
+    *,
+    run_control: RunControlRepository,
+    replay: ReplayService,
+    publisher: _Publisher,
+    anchor_root: Path | None,
+    config_fingerprint: str,
+    capture_status: str,
+    coverage: object,
+    versions: object,
+    assessment: object,
+) -> ObserverAnchorReceipt:
+    """Publish an explicitly captured diffusion assessment at one boundary."""
+
+    from experiments.science_diffusion_publication import (
+        compose_science_diffusion_snapshot,
+    )
+    from simulation.observer_research_modes import ObserverResearchFamily
+    from simulation.science_diffusion_codec import science_diffusion_digest
+
+    proof = await verify_completed_run(
+        result, run_control=run_control, replay=replay
+    )
+    try:
+        snapshot = compose_science_diffusion_snapshot(
+            run_id=proof.run_id.value,
+            config_fingerprint=config_fingerprint,
+            capture_status=capture_status,
+            boundary_tick=proof.boundary_tick,
+            coverage=coverage,  # type: ignore[arg-type]
+            versions=versions,  # type: ignore[arg-type]
+            assessment=assessment,  # type: ignore[arg-type]
+        )
+    except ValueError as exc:
+        raise CompletedRunAnchorError("observer_anchor_source_invalid") from exc
+    receipt = publisher.publish(snapshot)
+    if not bool(getattr(receipt, "stored", False)):
+        raise CompletedRunAnchorError("observer_anchor_publication_missing")
+    digest = science_diffusion_digest(snapshot)
+    anchor_written = _write_research_anchor(
+        anchor_root,
+        proof=proof,
+        family=ObserverResearchFamily.SCIENCE_DIFFUSION,
+        publication_id=snapshot.publication_id,
+        digest=digest,
+    )
+    return ObserverAnchorReceipt(
+        run_id=proof.run_id.value,
+        publication_id=snapshot.publication_id,
+        digest=digest,
+        boundary_tick=proof.boundary_tick,
+        anchor_written=anchor_written,
         reason="published",
     )

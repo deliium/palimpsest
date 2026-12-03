@@ -16,13 +16,17 @@ from typing import Final, cast
 
 __all__ = [
     "OBSERVER_EVIDENCE_ANCHOR_SCHEMA",
+    "OBSERVER_RESEARCH_ANCHOR_DIR",
     "ObserverEvidenceAnchor",
     "find_observer_evidence_anchor",
     "read_observer_evidence_anchor",
+    "read_observer_research_anchor",
     "write_observer_evidence_anchor",
+    "write_observer_research_anchor",
 ]
 
 OBSERVER_EVIDENCE_ANCHOR_SCHEMA: Final[str] = "observer-evidence-anchor-v1"
+OBSERVER_RESEARCH_ANCHOR_DIR: Final[str] = "observer-research-mode-anchors"
 _ANCHOR_DIR: Final[str] = OBSERVER_EVIDENCE_ANCHOR_SCHEMA
 _DIGEST_RE: Final[re.Pattern[str]] = re.compile(r"^[a-f0-9]{64}$")
 _TOKEN_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -180,3 +184,88 @@ def find_observer_evidence_anchor(
         if anchor.run_id == run_id and anchor.publication_id == publication_id:
             return anchor
     return None
+
+
+def _research_family(value: object) -> str:
+    from simulation.observer_research_modes import ObserverResearchFamily
+
+    try:
+        return ObserverResearchFamily(value).value  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise ValueError("observer_research_anchor_family") from None
+
+
+def _research_path(
+    root: Path, run_id: str, family: str, boundary_tick: int
+) -> Path:
+    if _TOKEN_RE.fullmatch(run_id) is None:
+        raise ValueError("observer_evidence_anchor_run")
+    if (
+        isinstance(boundary_tick, bool)
+        or type(boundary_tick) is not int
+        or boundary_tick < 0
+    ):
+        raise ValueError("observer_evidence_anchor_boundary")
+    return (
+        Path(root)
+        / run_id
+        / OBSERVER_RESEARCH_ANCHOR_DIR
+        / family
+        / f"{boundary_tick:010d}.json"
+    )
+
+
+def write_observer_research_anchor(
+    root: Path | str,
+    family: object,
+    anchor: ObserverEvidenceAnchor,
+) -> None:
+    """Write one boundary-indexed research anchor atomically.
+
+    The same bytes are accepted on retry; conflicting contents fail closed.
+    """
+
+    if type(anchor) is not ObserverEvidenceAnchor:
+        raise TypeError("anchor must be ObserverEvidenceAnchor")
+    name = _research_family(family)
+    path = _research_path(Path(root), anchor.run_id, name, anchor.boundary_tick)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = anchor.canonical_bytes()
+    try:
+        descriptor = os.open(
+            path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644
+        )
+    except FileExistsError:
+        if path.read_bytes() != content:
+            raise ValueError("observer_evidence_anchor_conflict") from None
+        return
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        if path.exists():
+            path.unlink()
+        raise
+
+
+def read_observer_research_anchor(
+    root: Path | str,
+    run_id: str,
+    family: object,
+    boundary_tick: int,
+) -> ObserverEvidenceAnchor | None:
+    """Read one exact boundary anchor without searching for another boundary."""
+
+    name = _research_family(family)
+    path = _research_path(Path(root), run_id, name, boundary_tick)
+    if not path.is_file() or path.is_symlink():
+        return None
+    anchor = _decode(path.read_bytes())
+    if (
+        anchor.run_id != run_id
+        or anchor.boundary_tick != boundary_tick
+    ):
+        raise ValueError("observer_evidence_anchor_corrupt")
+    return anchor

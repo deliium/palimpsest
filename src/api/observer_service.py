@@ -183,6 +183,51 @@ class ObserverReadService:
         target = None if tick is None else Tick(tick)
         return await self._history(run_id, target_tick=target, v4=selection)
 
+    async def project_research_mode(
+        self,
+        run_id: str,
+        *,
+        family: object,
+        boundary: int,
+        window_start: int,
+    ) -> object:
+        """Verified detached research projection; no engine leaves this seam."""
+
+        from api.errors import conflict, service_unavailable
+        from simulation.journal import PersistenceSerializationError
+        from simulation.observer_research_modes import ResearchBudgetExceeded
+        from simulation.replay import project_research_mode_at_boundary
+
+        context, context_error = await self._resolve_replay_context(run_id)
+        try:
+            return await project_research_mode_at_boundary(
+                self._replay,
+                _run_id(run_id),
+                family=family,
+                boundary=boundary,
+                window_start=window_start,
+                context=context,
+            )
+        except ResearchBudgetExceeded:
+            raise service_unavailable(
+                code="observer_research_budget_exceeded"
+            ) from None
+        except PersistenceSerializationError as exc:
+            _LOGGER.error(
+                "observer_research_replay_conflict reason_code=%s", exc.code
+            )
+            raise conflict(
+                code="observer_research_replay_conflict", run_id=run_id
+            ) from exc
+        except ValueError as exc:
+            if context_error is not None:
+                raise service_unavailable(
+                    code=context_error.reason_code
+                ) from exc
+            raise service_unavailable(
+                code="observer_research_source_invalid"
+            ) from exc
+
     async def _branch_fields(self, run_id: str) -> dict[str, object]:
         if self._lineage is None:
             return {
@@ -494,7 +539,10 @@ class ObserverReadService:
                 or to_tick >= head.next_tick.value
                 or catch_up
                 or agent_id is not None
-                or event_type is not None
+                or (
+                    event_type is not None
+                    and event_type != "experiment_resolved"
+                )
                 or location_id is not None
             ):
                 raise bad_request(code="observer_event_window_invalid", run_id=run_id)
@@ -512,6 +560,11 @@ class ObserverReadService:
                 after_sequence=scan_sequence,
                 to_tick=Tick(to_tick),
                 limit=limit,
+                event_type=(
+                    None
+                    if event_type is None
+                    else _domain_event_type_filter(event_type)
+                ),
                 exclude_event_types=HIDDEN_OBSERVER_EVENT_TYPES,
             )
             window_rows = [adapt_event(event) for event in page.events]

@@ -164,11 +164,16 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
         "observer_reserved_capabilities": list(manifest.reserved_capabilities),
     }
     extension = observer_v4_representation_payload()
+    from simulation.observer_research_modes import (
+        OBSERVER_RESEARCH_MODES_PROTOCOL,
+    )
+
     payload["observer_capabilities"] = [
         *manifest.capabilities,
         *cast(list[str], extension["capabilities"]),
         *cast(list[str], [observer_diplomacy_conflict_payload()["capability"]]),
         OBSERVER_ECONOMY_PROTOCOL,
+        OBSERVER_RESEARCH_MODES_PROTOCOL,
     ]
     payload["observer_representation_protocols"] = cast(
         list[str], extension["observer_representation_protocols"]
@@ -177,6 +182,9 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
         str, observer_diplomacy_conflict_payload()["protocol"]
     )
     payload["observer_economy_protocol"] = OBSERVER_ECONOMY_PROTOCOL
+    payload["observer_research_modes_protocol"] = (
+        OBSERVER_RESEARCH_MODES_PROTOCOL
+    )
     return payload
 
 

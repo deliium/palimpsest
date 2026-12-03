@@ -4076,6 +4076,48 @@ class WorldEngine:
         )
         return ObserverV4Facts(family, available, (disease_row,))
 
+    def detached_research_infections(
+        self,
+    ) -> tuple[object, ...] | None:
+        """Copy body-level disease phases for an authorized researcher read.
+
+        Returns ``None`` when the disease channel was not active.  Due ticks,
+        exposure parameters and owner identities never leave this seam.
+        """
+
+        from simulation.observer_research_modes import EpidemicInfectionRow
+
+        state = self._snapshot.world.state
+        conditions = state.disease_state
+        if conditions is None:
+            return None
+        journeys = state.journeys
+        travelling: set[str] = set()
+        if journeys is not None:
+            for journey in journeys.values():
+                travelling.update(
+                    body_id.value for body_id in journey.participant_body_ids
+                )
+        rows: list[EpidemicInfectionRow] = []
+        for body_id, condition in sorted(
+            conditions.items(), key=lambda item: item[0].value
+        ):
+            body = state.bodies.get(body_id)
+            location_id = (
+                None
+                if body is None or body_id.value in travelling
+                else body.location_id.value
+            )
+            rows.append(
+                EpidemicInfectionRow(
+                    row_id=body_id.value,
+                    body_id=body_id.value,
+                    phase=condition.phase.value,
+                    location_id=location_id,
+                )
+            )
+        return tuple(rows)
+
     @staticmethod
     def _observer_v4_route_key(origin_id: str, destination_id: str) -> str:
         import hashlib

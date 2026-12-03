@@ -654,11 +654,29 @@ async def test_observer_event_window_is_paired_and_echoed() -> None:
             f"/v1/simulations/{RUN_ID}/observer/events",
             params={"from_tick": 0, "to_tick": 0, "catch_up": "true"},
         )
+        experiment = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={
+                "from_tick": 0,
+                "to_tick": 0,
+                "event_type": "experiment_resolved",
+            },
+        )
+        other_kind = await client.get(
+            f"/v1/simulations/{RUN_ID}/observer/events",
+            params={
+                "from_tick": 0,
+                "to_tick": 0,
+                "event_type": "talk",
+            },
+        )
     assert window.status_code == 200
     assert window.json()["event_window"] == {"from_tick": 0, "to_tick": 0}
-    for response in (unpaired, too_wide, filtered):
+    for response in (unpaired, too_wide, filtered, other_kind):
         assert response.status_code == 400
         assert response.json()["code"] == "observer_event_window_invalid"
+    assert experiment.status_code == 200
+    assert experiment.json()["event_window"] == {"from_tick": 0, "to_tick": 0}
 
 
 @pytest.mark.asyncio

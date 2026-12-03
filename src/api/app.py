@@ -53,6 +53,7 @@ from api.routes import (
     migration_displacement_router,
     observer_diplomacy_conflict_router,
     observer_economy_router,
+    observer_research_modes_router,
     observer_router,
     observer_stream_router,
     observer_v4_router,
@@ -210,6 +211,10 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
         app.state, "observer_economy_service", None
     ) is None:
         _attach_observer_economy_service(app, active_settings)
+    if active_settings is not None and getattr(
+        app.state, "observer_research_modes_service", None
+    ) is None:
+        _attach_observer_research_modes_service(app, active_settings)
     if getattr(app.state, "observer_admission", None) is None:
         active_settings = settings
         if active_settings is None:
@@ -387,6 +392,70 @@ def _attach_observer_economy_service(app: FastAPI, settings: Settings) -> None:
     _LOGGER.info("observer_economy_service_attached")
 
 
+def _attach_observer_research_modes_service(
+    app: FastAPI, settings: Settings
+) -> None:
+    from api.observer_research_modes import ObserverResearchModesReadService
+    from api.observer_research_science import ObserverResearchScience
+    from simulation.observer_research_modes import ObserverResearchFamily
+
+    observer = getattr(app.state, "observer_service", None)
+    if observer is None or not hasattr(observer, "resolve_v4_history"):
+        app.state.observer_research_modes_service = None
+        _LOGGER.warning(
+            "observer_research_modes_service_attach_failed",
+            reason_code="observer_unavailable",
+        )
+        return
+    science_readers = {
+        ObserverResearchFamily.SCIENCE_HYPOTHESES: getattr(
+            app.state, "scientific_hypotheses_reader", None
+        ),
+        ObserverResearchFamily.SCIENCE_MODELS: getattr(
+            app.state, "scientific_models_reader", None
+        ),
+        ObserverResearchFamily.SCIENCE_DIFFUSION: getattr(
+            app.state, "science_diffusion_reader", None
+        ),
+        ObserverResearchFamily.SCIENCE_THEORIES: getattr(
+            app.state, "competing_theories_reader", None
+        ),
+    }
+    science = ObserverResearchScience(
+        hypotheses_reader=science_readers[
+            ObserverResearchFamily.SCIENCE_HYPOTHESES
+        ],
+        models_reader=science_readers[ObserverResearchFamily.SCIENCE_MODELS],
+        diffusion_reader=science_readers[
+            ObserverResearchFamily.SCIENCE_DIFFUSION
+        ],
+        theories_reader=science_readers[ObserverResearchFamily.SCIENCE_THEORIES],
+        anchor_roots={
+            ObserverResearchFamily.SCIENCE_HYPOTHESES: (
+                settings.scientific_hypotheses_root
+            ),
+            ObserverResearchFamily.SCIENCE_MODELS: settings.scientific_models_root,
+            ObserverResearchFamily.SCIENCE_DIFFUSION: (
+                settings.science_diffusion_root
+            ),
+            ObserverResearchFamily.SCIENCE_THEORIES: (
+                settings.competing_theories_root
+            ),
+        },
+    )
+    app.state.observer_research_modes_service = ObserverResearchModesReadService(
+        observer,
+        science=science,
+        max_page_size=settings.api_max_page_size,
+    )
+    _LOGGER.info(
+        "observer_research_modes_service_attached",
+        configured_science_readers=sum(
+            1 for reader in science_readers.values() if reader is not None
+        ),
+    )
+
+
 async def _api_error_exception_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
@@ -398,6 +467,7 @@ async def _api_error_exception_handler(
         "/civilization-analytics" in request.url.path
         or "/observer/representations/" in request.url.path
         or "/observer/diplomacy-conflict" in request.url.path
+        or "/observer/research-modes" in request.url.path
     ):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -1406,6 +1476,7 @@ def create_app(
     app.include_router(observer_v4_router)
     app.include_router(observer_diplomacy_conflict_router)
     app.include_router(observer_economy_router)
+    app.include_router(observer_research_modes_router)
     app.include_router(civilization_router)
     app.include_router(observer_stream_router)
     app.include_router(version_router)
