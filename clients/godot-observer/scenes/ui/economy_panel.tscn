@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/economy_panel.gd" id="1"]
+
+[node name="EconomyPanel" type="Control"]
+visible = false
+layout_mode = 3
+anchors_preset = 0
+offset_right = 380.0
+offset_bottom = 620.0
+script = ExtResource("1")

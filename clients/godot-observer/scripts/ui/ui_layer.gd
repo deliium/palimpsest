@@ -99,6 +99,13 @@ signal diplomacy_conflict_retry_requested
 signal diplomacy_conflict_more_requested(family: String)
 signal diplomacy_conflict_closed
 signal diplomacy_conflict_event_jump_requested(tick: int, sequence: int)
+signal economy_toggled(enabled: bool)
+signal economy_filter_changed(enabled: Dictionary)
+signal economy_window_changed(selection: Dictionary)
+signal economy_selector_changed(selector_key: String)
+signal economy_retry_requested
+signal economy_more_requested(family: String)
+signal economy_closed
 
 var _live_tick := 0
 var _selected_id := ""
@@ -168,6 +175,26 @@ func _ready() -> void:
 		diplomacy_panel.event_jump_requested.connect(
 			func(tick: int, sequence: int) -> void:
 				diplomacy_conflict_event_jump_requested.emit(tick, sequence)
+		)
+	var economy_panel = get_node_or_null("EconomyPanel")
+	if economy_panel != null:
+		economy_panel.filter_changed.connect(func(enabled: Dictionary) -> void:
+			economy_filter_changed.emit(enabled)
+		)
+		economy_panel.window_changed.connect(func(selection: Dictionary) -> void:
+			economy_window_changed.emit(selection)
+		)
+		economy_panel.selector_changed.connect(func(selector_key: String) -> void:
+			economy_selector_changed.emit(selector_key)
+		)
+		economy_panel.retry_requested.connect(func() -> void:
+			economy_retry_requested.emit()
+		)
+		economy_panel.more_requested.connect(func(family: String) -> void:
+			economy_more_requested.emit(family)
+		)
+		economy_panel.closed.connect(func() -> void:
+			economy_closed.emit()
 		)
 	var history_panel = get_node_or_null("HistoryMapPanel")
 	if history_panel != null:
@@ -946,4 +973,39 @@ func diplomacy_conflict_selected() -> Dictionary:
 	var panel = get_node_or_null("DiplomacyConflictPanel")
 	if panel != null and panel.has_method("selected"):
 		return panel.selected()
+	return {}
+
+
+func set_economy_visible(enabled: bool) -> void:
+	var panel = get_node_or_null("EconomyPanel")
+	if panel != null:
+		panel.visible = enabled
+		if enabled and panel.get_parent() != null:
+			panel.get_parent().move_child(panel, -1)
+	if not enabled:
+		clear_economy()
+
+
+func apply_economy(states: Dictionary, catalog: Dictionary = {}) -> void:
+	var panel = get_node_or_null("EconomyPanel")
+	if panel != null and panel.has_method("apply_state"):
+		panel.apply_state(states, catalog)
+
+
+func set_economy_scope_bounds(tick: int, latest_index: int) -> void:
+	var panel = get_node_or_null("EconomyPanel")
+	if panel != null and panel.has_method("set_scope_bounds"):
+		panel.set_scope_bounds(tick, latest_index)
+
+
+func clear_economy() -> void:
+	var panel = get_node_or_null("EconomyPanel")
+	if panel != null and panel.has_method("clear"):
+		panel.clear()
+
+
+func economy_selection() -> Dictionary:
+	var panel = get_node_or_null("EconomyPanel")
+	if panel != null and panel.has_method("window_selection"):
+		return panel.window_selection()
 	return {}

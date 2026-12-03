@@ -12,6 +12,8 @@ const MultiscaleModels := preload("res://scripts/protocol/multiscale_models.gd")
 const HistoryTimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
 const HistoryMapPlan := preload("res://scripts/presentation/history_map_plan.gd")
 const DiplomacyConflictView := preload("res://scripts/presentation/diplomacy_conflict_view.gd")
+const EconomySource := preload("res://scripts/net/economy_source.gd")
+const EconomyView := preload("res://scripts/presentation/economy_view.gd")
 const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
 
 @onready var _world: Node2D = $WorldView
@@ -40,6 +42,18 @@ var _diplomacy_conflict_categories := {
 }
 var _diplomacy_conflict_states: Dictionary = {}
 var _diplomacy_conflict_lineage: Dictionary = {}
+var _economy_source: Node
+var _economy_enabled := false
+var _economy_states: Dictionary = {}
+var _economy_catalog: Dictionary = {}
+var _economy_window_index := 0
+var _economy_selector := ""
+var _economy_families_enabled := {
+	"infrastructure": true, "route-quality": true, "trade": false,
+	"resource-flows": false, "supply-dependencies": false,
+	"production-chains": false, "market-locations": false,
+	"credit-debt": false, "inequality": false,
+}
 var _multiscale_plan: Dictionary = {}
 var _multiscale_research := false
 var _multiscale_claims := false
@@ -163,6 +177,15 @@ func _ready() -> void:
 	_session.credentials_changed.connect(_on_v4_credentials_changed)
 	_session.source_cleared.connect(_v4_panel.clear)
 	_v4_panel.set_credentials(Origin.resolve(), _session.inspection_token())
+	_economy_source = EconomySource.new()
+	_economy_source.name = "EconomySource"
+	add_child(_economy_source)
+	_economy_source.configure(Origin.resolve(), func(capability: String) -> String:
+		return _session._token_for(capability)
+	)
+	_economy_source.set_supported(true)
+	_economy_source.state_changed.connect(_on_economy_changed)
+	_economy_source.catalog_changed.connect(_on_economy_catalog)
 	var status_bar = _ui.get_node_or_null("StatusBar")
 	if status_bar != null and status_bar.has_signal("v4_representations_changed"):
 		status_bar.v4_representations_changed.connect(_v4_panel.set_supported)
@@ -234,6 +257,13 @@ func _ready() -> void:
 	_ui.diplomacy_conflict_more_requested.connect(_on_diplomacy_conflict_more)
 	_ui.diplomacy_conflict_closed.connect(func() -> void: _on_diplomacy_conflict_toggled(false))
 	_ui.diplomacy_conflict_event_jump_requested.connect(_on_event_seek)
+	_ui.economy_toggled.connect(_on_economy_toggled)
+	_ui.economy_filter_changed.connect(_on_economy_filter)
+	_ui.economy_window_changed.connect(_on_economy_window)
+	_ui.economy_selector_changed.connect(_on_economy_selector)
+	_ui.economy_retry_requested.connect(_on_economy_retry)
+	_ui.economy_more_requested.connect(_on_economy_more)
+	_ui.economy_closed.connect(func() -> void: _on_economy_toggled(false))
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(func() -> void:
 		ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
@@ -545,6 +575,10 @@ func _input(event: InputEvent) -> void:
 		ObserverLog.debug(
 			"acceptance", "coarse_glyph selected=%s" % selected
 		)
+		get_viewport().set_input_as_handled()
+		return
+	if key.keycode == KEY_E:
+		_on_economy_toggled(not _economy_enabled)
 		get_viewport().set_input_as_handled()
 		return
 	if not key.alt_pressed:
@@ -952,6 +986,8 @@ func _on_v4_credentials_changed(_inspection_present: bool, _debug_present: bool)
 	_history_plan_dirty = true
 	_history_markers_tick = -1
 	_v4_panel.set_credentials(Origin.resolve(), _session.inspection_token())
+	if _economy_source != null:
+		_economy_source.set_credentials(_debug_present)
 
 
 func _on_credentials_error(reason_code: String) -> void:
@@ -2344,6 +2380,110 @@ const DIPLOMACY_CATEGORY_FAMILIES := {
 	"movement_groups": ["movement_groups"],
 	"route_blockages": ["route_blockages"],
 }
+
+
+func _economy_research_families() -> Array:
+	var families: Array = []
+	for key in ["trade", "resource-flows", "supply-dependencies", "production-chains", "market-locations", "credit-debt", "inequality"]:
+		if bool(_economy_families_enabled.get(key, false)):
+			families.append(key)
+	return families
+
+
+func _economy_tick() -> int:
+	var tick := int(_navigation_scope.get("tick", -1))
+	if tick < 0:
+		var world: Variant = _world.displayed_world()
+		if world != null:
+			tick = int(world.tick)
+	return tick
+
+
+func _on_economy_toggled(enabled: bool) -> void:
+	_economy_enabled = enabled
+	ObserverLog.debug("main", "economy_toggle enabled=%s" % enabled)
+	_ui.set_economy_visible(enabled)
+	if _economy_source != null:
+		_economy_source.set_enabled(enabled)
+	if not enabled:
+		_world.clear_economy_layout()
+		_economy_states = {}
+		_economy_catalog = {}
+		return
+	var tick := _economy_tick()
+	var latest := maxi(0, tick / 32 - 1) if tick >= 0 else 0
+	_ui.set_economy_scope_bounds(tick, latest)
+	_request_economy()
+
+
+func _on_economy_filter(enabled: Dictionary) -> void:
+	for key in enabled.keys():
+		_economy_families_enabled[str(key)] = bool(enabled[key])
+	_request_economy()
+
+
+func _on_economy_window(selection: Dictionary) -> void:
+	_economy_window_index = int(selection.get("window_index", 0))
+	_request_economy()
+
+
+func _on_economy_selector(selector_key: String) -> void:
+	_economy_selector = selector_key
+	_request_economy()
+
+
+func _on_economy_retry() -> void:
+	_request_economy()
+
+
+func _on_economy_more(family: String) -> void:
+	if _economy_source != null and family != "":
+		_economy_source.load_more(family)
+
+
+func _request_economy() -> void:
+	if not _economy_enabled or _economy_source == null:
+		return
+	var tick := _economy_tick()
+	if tick < 0:
+		return
+	var families := _economy_research_families()
+	if families.is_empty():
+		return
+	var latest := maxi(0, tick / 32 - 1)
+	var window_index := clampi(_economy_window_index, 0, latest)
+	_economy_source.set_context(_session.run_id, 0, 0)
+	_economy_source.set_credentials(_session._token_for("debug") != "")
+	_economy_source.request_scope({
+		"tick": tick,
+		"publication_cutoff": tick,
+		"window_index": window_index,
+		"selector": _economy_selector if _economy_selector != "" else null,
+	}, families, true)
+
+
+func _on_economy_changed(states: Dictionary) -> void:
+	_economy_states = states
+	_ui.apply_economy(states, _economy_catalog)
+	_rebuild_economy_layout()
+
+
+func _on_economy_catalog(catalog: Dictionary) -> void:
+	_economy_catalog = catalog
+	_ui.apply_economy(_economy_states, catalog)
+
+
+func _rebuild_economy_layout() -> void:
+	var centers: Dictionary = _world.centers_snapshot()
+	var merged := {"glyphs": [], "links": [], "labels": [], "unplaced": 0}
+	for family in _economy_states.keys():
+		var state: Dictionary = _economy_states[family]
+		var layout: Dictionary = EconomyView.place(family, state.get("rows", []), centers)
+		merged["glyphs"].append_array(layout.get("glyphs", []))
+		merged["links"].append_array(layout.get("links", []))
+		merged["labels"].append_array(layout.get("labels", []))
+		merged["unplaced"] = int(merged["unplaced"]) + int(layout.get("unplaced", 0))
+	_world.set_economy_layout(merged)
 
 
 func _diplomacy_conflict_families() -> Array:

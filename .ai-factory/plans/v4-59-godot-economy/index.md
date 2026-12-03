@@ -106,12 +106,12 @@ Authority: Original Request defines deliverables; `.ai-factory/RULES.md` and `.a
 
 - [x] Task 6: Add a strict client parser and bounded read slot ([details](phase-03-godot.md#task-6-add-a-strict-client-parser-and-bounded-read-slot)) (depends on 4, 5)
 - [x] Task 7: Render placeable evidence and preserve analytical meaning ([details](phase-03-godot.md#task-7-render-placeable-evidence-and-preserve-analytical-meaning)) (depends on 6)
-- [ ] Task 8: Add Economy UI and synchronize it with accepted live and historical scope ([details](phase-03-godot.md#task-8-add-economy-ui-and-synchronize-it-with-accepted-live-and-historical-scope)) (depends on 6, 7)
+- [x] Task 8: Add Economy UI and synchronize it with accepted live and historical scope ([details](phase-03-godot.md#task-8-add-economy-ui-and-synchronize-it-with-accepted-live-and-historical-scope)) (depends on 6, 7)
 
 ### Phase 4: End-to-end qualification and documentation
 
 - [ ] Task 9: Prove real artifact and browser behavior ([details](phase-04-qualification.md#task-9-prove-real-artifact-and-browser-behavior)) (depends on 3, 5, 8)
-- [ ] Task 10: Document the controls, exact evidence contract, and rollout ([details](phase-04-qualification.md#task-10-document-the-controls-exact-evidence-contract-and-rollout)) (depends on 9)
+- [x] Task 10: Document the controls, exact evidence contract, and rollout ([details](phase-04-qualification.md#task-10-document-the-controls-exact-evidence-contract-and-rollout)) (depends on 9)
 
 ## Commit Plan
 

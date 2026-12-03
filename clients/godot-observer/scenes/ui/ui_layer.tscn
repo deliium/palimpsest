@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/ui_layer.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://scenes/ui/status_bar.tscn" id="2_status"]
@@ -19,6 +19,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/multiscale_panel.tscn" id="17_multiscale"]
 [ext_resource type="Script" path="res://scripts/ui/history_map_panel.gd" id="18_history"]
 [ext_resource type="PackedScene" path="res://scenes/ui/diplomacy_conflict_panel.tscn" id="19_diplomacy_conflict"]
+[ext_resource type="PackedScene" path="res://scenes/ui/economy_panel.tscn" id="20_economy"]
 
 [node name="UILayer" type="CanvasLayer"]
 script = ExtResource("1_ui")
@@ -199,6 +200,8 @@ offset_bottom = 520.0
 clip_contents = true
 
 [node name="DiplomacyConflictPanel" parent="." instance=ExtResource("19_diplomacy_conflict")]
+
+[node name="EconomyPanel" parent="." instance=ExtResource("20_economy")]
 offset_left = 580.0
 offset_top = 16.0
 offset_right = 960.0
