@@ -146,12 +146,14 @@ Executed locally on 2026-12-03:
   `test_research_modes_source.gd`, `test_research_modes_view.gd`,
   `test_research_modes_panel.gd`, and
   `test_research_occurrences_source.gd`.
+- Web export: host-run `scripts/export-observer-web.sh` completed with the
+  pinned editor and export templates (`observer_export_finished
+  file_count=10 wasm_bytes=39514754`). Docker's export stage could not be used
+  because this daemon lacks buildx and its containers cannot resolve
+  `github.com`.
 
 Not executed here:
 
-- Web export build. The Docker daemon lacks the buildx component and its
-  containers cannot resolve `github.com`, so the pinned export stage cannot
-  download its engine. Recorded as skipped, not passed.
 - Compose/Playwright browser lanes (`test_v460_*`). No browser fixture or
   acceptance image was produced for this revision.
 - PostgreSQL durable integration lanes and benchmark/scale lanes.
