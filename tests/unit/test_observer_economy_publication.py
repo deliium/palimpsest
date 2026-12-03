@@ -108,7 +108,9 @@ def _install(monkeypatch, boundary: int = 32) -> tuple[_Publisher, list[object]]
 
 
 @pytest.mark.asyncio
-async def test_publication_verifies_prefix_and_publishes_one_document(monkeypatch) -> None:
+async def test_publication_verifies_prefix_and_publishes_one_document(
+    monkeypatch,
+) -> None:
     publisher, calls, replay = _install(monkeypatch)
     result = SimpleNamespace(runner_config=None)
     receipt = await publication.publish_completed_run_observer_economy(
@@ -129,7 +131,9 @@ async def test_publication_verifies_prefix_and_publishes_one_document(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_publication_does_not_publish_when_terminal_proof_fails(monkeypatch) -> None:
+async def test_publication_does_not_publish_when_terminal_proof_fails(
+    monkeypatch,
+) -> None:
     publisher, _, replay = _install(monkeypatch)
 
     async def fake_verify(result, *, run_control, replay):

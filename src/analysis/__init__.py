@@ -1,10 +1,5 @@
 """Read-only analysis ports over immutable world events, exports, and memory."""
 
-from analysis.observer_economy_flows import (
-    ObserverEconomyFlows,
-    build_observer_economy_flows,
-)
-
 from analysis.accounting_ledgers_analysis import (
     AccountingLedgersAnalysis,
     accounting_ledgers_analysis_digest,
@@ -1218,6 +1213,10 @@ from analysis.objective_metrics import (
     compute_survival,
     compute_survival_cohort_contrast,
     living_agent_ticks,
+)
+from analysis.observer_economy_flows import (
+    ObserverEconomyFlows,
+    build_observer_economy_flows,
 )
 from analysis.offices import (
     OfficeAlignment,
@@ -2740,6 +2739,7 @@ __all__ = [
     "build_lineage_edges",
     "build_macro_society_analysis",
     "build_matrix_metric_summary",
+    "build_observer_economy_flows",
     "build_organization_analysis",
     "build_organization_windows",
     "build_path_dependence_comparison",
@@ -3247,5 +3247,4 @@ __all__ = [
     "validate_phenomenon_mappings",
     "window_bounds",
     "window_index_for_tick",
-    "build_observer_economy_flows",
 ]

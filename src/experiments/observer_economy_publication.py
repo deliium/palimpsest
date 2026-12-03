@@ -13,8 +13,9 @@ import hashlib
 import json
 import logging
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final, cast
 
 from analysis.observer_economy_flows import build_observer_economy_flows
 from experiments.credit_relationships_completed_run import (
@@ -37,7 +38,6 @@ from experiments.trade_networks_completed_run import (
 )
 from simulation.observer_economy_evidence import (
     OBSERVER_ECONOMY_MAX_BOUNDARY_TICK,
-    OBSERVER_ECONOMY_MAX_WINDOWS,
     OBSERVER_ECONOMY_WINDOW_TICKS,
     ObserverEconomyCoverage,
     ObserverEconomyCreditRow,
@@ -113,7 +113,7 @@ def _digest(value: object) -> str:
     return hashlib.sha256(material).hexdigest()
 
 
-def _recipe_specs_map(recipe_specs: object) -> dict[str, object]:
+def _recipe_specs_map(recipe_specs: Sequence[object]) -> dict[str, object]:
     return {
         getattr(spec, "recipe_id", ""): spec
         for spec in recipe_specs
@@ -171,7 +171,7 @@ def _supply_rows_by_window(
     supply: object, recipe_specs: object
 ) -> dict[int, list[object]]:
     grouped: dict[int, list[object]] = defaultdict(list)
-    specs = _recipe_specs_map(recipe_specs)
+    specs = _recipe_specs_map(cast(Sequence[object], recipe_specs))
     for row in getattr(supply, "edges", ()) or ():
         window = int(row.window_index)
         grouped[window].append(
@@ -244,9 +244,10 @@ def _supply_rows_by_window(
         window = int(chain.window_index)
         chain_edges: list[ObserverEconomyProductionChainEdge] = []
         for token in tuple(getattr(chain, "edge_tokens", ()) or ())[:8]:
-            edge = edges_by_window.get((window, str(token)))
-            if edge is None:
+            edge_value = edges_by_window.get((window, str(token)))
+            if edge_value is None:
                 continue
+            edge = cast(Any, edge_value)
             chain_edges.append(
                 ObserverEconomyProductionChainEdge(
                     edge_token=str(edge.edge_token),
@@ -395,8 +396,12 @@ def _source_anchors(
     inequality: object,
     flows: object,
 ) -> tuple[ObserverEconomySourceAnchor, ...]:
-    policies = (
-        (ObserverEconomyFamily.TRADE, getattr(trade, "policy_version", "trade-networks.v1"), trade),
+    policies: tuple[tuple[ObserverEconomyFamily, str, object], ...] = (
+        (
+            ObserverEconomyFamily.TRADE,
+            getattr(trade, "policy_version", "trade-networks.v1"),
+            trade,
+        ),
         (ObserverEconomyFamily.RESOURCE_FLOWS, "observer-economy-flows.v1", flows),
         (ObserverEconomyFamily.SUPPLY_DEPENDENCIES, "supply-chains.v1", supply),
         (ObserverEconomyFamily.PRODUCTION_CHAINS, "supply-chains.v1", supply),
@@ -515,13 +520,41 @@ async def publish_completed_run_observer_economy(
         start = index * OBSERVER_ECONOMY_WINDOW_TICKS
         end = min(start + OBSERVER_ECONOMY_WINDOW_TICKS, boundary)
         lanes = (
-            _lane(ObserverEconomyFamily.TRADE, trade_rows.get(index, []), getattr(trade, "coverage", "missing")),
-            _lane(ObserverEconomyFamily.RESOURCE_FLOWS, flow_rows.get(index, []), flows.coverage),
-            _lane(ObserverEconomyFamily.SUPPLY_DEPENDENCIES, supply_rows.get(index, []), getattr(supply, "coverage", "missing")),
-            _lane(ObserverEconomyFamily.PRODUCTION_CHAINS, supply_rows.get(index, []), getattr(supply, "coverage", "missing")),
-            _lane(ObserverEconomyFamily.MARKET_LOCATIONS, market_rows.get(index, []), getattr(market, "coverage", "missing")),
-            _lane(ObserverEconomyFamily.CREDIT_DEBT, credit_rows.get(index, []), getattr(credit, "coverage", "missing")),
-            _lane(ObserverEconomyFamily.INEQUALITY, inequality_rows.get(index, []), getattr(inequality, "coverage", "missing")),
+            _lane(
+                ObserverEconomyFamily.TRADE,
+                trade_rows.get(index, []),
+                getattr(trade, "coverage", "missing"),
+            ),
+            _lane(
+                ObserverEconomyFamily.RESOURCE_FLOWS,
+                flow_rows.get(index, []),
+                flows.coverage,
+            ),
+            _lane(
+                ObserverEconomyFamily.SUPPLY_DEPENDENCIES,
+                supply_rows.get(index, []),
+                getattr(supply, "coverage", "missing"),
+            ),
+            _lane(
+                ObserverEconomyFamily.PRODUCTION_CHAINS,
+                supply_rows.get(index, []),
+                getattr(supply, "coverage", "missing"),
+            ),
+            _lane(
+                ObserverEconomyFamily.MARKET_LOCATIONS,
+                market_rows.get(index, []),
+                getattr(market, "coverage", "missing"),
+            ),
+            _lane(
+                ObserverEconomyFamily.CREDIT_DEBT,
+                credit_rows.get(index, []),
+                getattr(credit, "coverage", "missing"),
+            ),
+            _lane(
+                ObserverEconomyFamily.INEQUALITY,
+                inequality_rows.get(index, []),
+                getattr(inequality, "coverage", "missing"),
+            ),
         )
         windows.append(
             ObserverEconomyWindow(
@@ -543,7 +576,9 @@ async def publish_completed_run_observer_economy(
         windows=tuple(windows),
     )
     revision = publisher.publish(evidence)  # type: ignore[attr-defined]
-    row_count = sum(len(lane.rows) for window in evidence.windows for lane in window.lanes)
+    row_count = sum(
+        len(lane.rows) for window in evidence.windows for lane in window.lanes
+    )
     partial = sum(
         1
         for window in evidence.windows

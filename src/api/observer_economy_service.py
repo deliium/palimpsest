@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
-import time
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final, cast
 
 from api.errors import bad_request, conflict, service_unavailable
 from api.observer_economy_cursor import (
@@ -37,7 +36,11 @@ _MAX_PAGE_ROWS: Final[int] = 25
 _MAX_PAGE_BYTES: Final[int] = 256 * 1024
 
 _FAMILY_AUTHORITY: Final[dict[ObserverEconomyFamily, str]] = {
-    family: ("subjective" if family is ObserverEconomyFamily.CREDIT_DEBT else "analytical")
+    family: (
+        "subjective"
+        if family is ObserverEconomyFamily.CREDIT_DEBT
+        else "analytical"
+    )
     for family in ObserverEconomyFamily
 }
 
@@ -71,9 +74,7 @@ def _offline(
     coverage: str,
     reason: str,
 ) -> ObserverEconomyEnvelopeOut:
-    family = (
-        query.family if query.family == "catalog" else query.family
-    )
+    family = query.family
     authority = (
         "analytical"
         if query.family == "catalog"
@@ -89,8 +90,8 @@ def _offline(
         publication_cutoff=query.publication_cutoff,
         window_index=None,
         selector=query.selector,
-        rows=(),
-        selectors=(),
+        rows=[],
+        selectors=[],
         next_cursor=None,
     )
 
@@ -114,7 +115,6 @@ class ObserverEconomyReadService:
     async def read(
         self, run_id: str, query: ObserverEconomyQuery
     ) -> ObserverEconomyEnvelopeOut:
-        started = time.perf_counter()
         if query.limit < 1 or query.limit > self._max_page_size:
             raise bad_request(code="invalid_observer_economy_query", run_id=run_id)
         family = (
@@ -327,7 +327,7 @@ class ObserverEconomyReadService:
         evidence: ObserverEconomyEvidence,
         revision: str,
         window: object,
-        rows: list[object],
+        rows: Sequence[object],
     ) -> tuple[tuple[object, ...], str | None]:
         start = 0
         if query.cursor is not None:
@@ -348,7 +348,7 @@ class ObserverEconomyReadService:
                 raise conflict(code="observer_economy_cursor_scope", run_id=run_id)
             after_key = payload.get("after_key")
             if after_key is not None:
-                keys = [row.row_id for row in rows]
+                keys = [getattr(row, "row_id", "") for row in rows]
                 if after_key not in keys:
                     raise bad_request(
                         code="observer_economy_cursor_scope", run_id=run_id
@@ -366,7 +366,7 @@ class ObserverEconomyReadService:
                 selector=query.selector,
                 limit=query.limit,
                 revision=revision,
-                after_key=selected[-1].row_id,
+                after_key=cast(Any, selected[-1]).row_id,
             )
         return tuple(selected), next_cursor
 
@@ -380,8 +380,8 @@ class ObserverEconomyReadService:
         coverage: str,
         reason: str,
         window: object | None,
-        rows: tuple[object, ...],
-        selectors: tuple[ObserverEconomyCatalogEntryOut, ...],
+        rows: Sequence[object],
+        selectors: Sequence[ObserverEconomyCatalogEntryOut],
         next_cursor: str | None,
     ) -> ObserverEconomyEnvelopeOut:
         authority = (
@@ -411,7 +411,7 @@ class ObserverEconomyReadService:
             publication_boundary=evidence.boundary_tick,
             revision=revision,
             rows=[
-                row.payload() for row in rows
+                cast(Any, row).payload() for row in rows
             ],
             selectors=list(selectors),
             next_cursor=next_cursor,

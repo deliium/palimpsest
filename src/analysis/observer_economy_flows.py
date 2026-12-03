@@ -17,7 +17,6 @@ from typing import Final
 from analysis.supply_chain_events import SupplyRecipeSpec
 from analysis.trade_networks_contract import NONE_TOKEN
 from analysis.trade_networks_events import (
-    TradeTransferRow,
     trade_transfer_rows_from_events,
 )
 from analysis.trade_networks_policy import (
@@ -159,7 +158,10 @@ def _creation_from_event(
         action = "craft"
     else:
         return None
-    item_token = details.created_item_id.value
+    created_item = details.created_item_id
+    if created_item is None:
+        return None
+    item_token = created_item.value
     recipe_id = details.recipe_id.value
     if recipe_id in ambiguous:
         return item_token, _Creation(
@@ -276,14 +278,14 @@ def build_observer_economy_flows(
     for row in harvest.transfers:
         if row.entity_kind != "item":
             continue
-        creation = creations.get(row.entity_token)
-        if creation is None or not creation.selectors:
+        transfer_creation = creations.get(row.entity_token)
+        if transfer_creation is None or not transfer_creation.selectors:
             unknown_lineage += 1
             continue
         transfer_order = order.get(row.event_token)
-        if transfer_order is None or creation.tick > transfer_order[0] or (
-            creation.tick == transfer_order[0]
-            and creation.sequence >= transfer_order[1]
+        if transfer_order is None or transfer_creation.tick > transfer_order[0] or (
+            transfer_creation.tick == transfer_order[0]
+            and transfer_creation.sequence >= transfer_order[1]
         ):
             unknown_lineage += 1
             continue
@@ -293,22 +295,22 @@ def build_observer_economy_flows(
         if previous == NONE_TOKEN or current == NONE_TOKEN:
             unplaced += 1
             activity_counts[
-                (window, None, "unplaced_transfer", creation.selectors)
+                (window, None, "unplaced_transfer", transfer_creation.selectors)
             ] += 1
         elif previous == current:
             activity_counts[
-                (window, current, "local_transfer", creation.selectors)
+                (window, current, "local_transfer", transfer_creation.selectors)
             ] += 1
         else:
             movement_counts[
-                (window, previous, current, creation.selectors)
+                (window, previous, current, transfer_creation.selectors)
             ] += 1
 
     movements: list[ObserverEconomyResourceMovementRow] = []
-    for (window, origin, destination, selectors), count in sorted(
+    for (window, origin, destination, selector_keys), count in sorted(
         movement_counts.items()
     ):
-        source_key = f"{origin}|{destination}|{','.join(selectors)}"
+        source_key = f"{origin}|{destination}|{','.join(selector_keys)}"
         movements.append(
             ObserverEconomyResourceMovementRow(
                 row_id=mint_economy_row_id(
@@ -316,7 +318,7 @@ def build_observer_economy_flows(
                 ),
                 window_index=window,
                 coverage=ObserverEconomyCoverage.COMPLETE,
-                selector_keys=selectors,
+                selector_keys=selector_keys,
                 origin_location_id=origin,
                 destination_location_id=destination,
                 observed_item_count=count,
@@ -324,7 +326,7 @@ def build_observer_economy_flows(
         )
 
     activities: list[ObserverEconomyResourceActivityRow] = []
-    for (window, location, activity, selectors), count in sorted(
+    for (window, location, activity, selector_keys), count in sorted(
         activity_counts.items(),
         key=lambda item: (
             item[0][0],
@@ -333,7 +335,7 @@ def build_observer_economy_flows(
             item[0][3],
         ),
     ):
-        source_key = f"{location or ''}|{activity}|{','.join(selectors)}"
+        source_key = f"{location or ''}|{activity}|{','.join(selector_keys)}"
         activities.append(
             ObserverEconomyResourceActivityRow(
                 row_id=mint_economy_row_id(
@@ -341,7 +343,7 @@ def build_observer_economy_flows(
                 ),
                 window_index=window,
                 coverage=ObserverEconomyCoverage.COMPLETE,
-                selector_keys=selectors,
+                selector_keys=selector_keys,
                 location_id=location,
                 activity=activity,
                 observed_item_count=count,
@@ -358,7 +360,7 @@ def build_observer_economy_flows(
     used_keys = {
         key
         for row in (*movements, *activities)
-        for key in row.selector_keys
+        for key in getattr(row, "selector_keys", ())
     }
     selectors = tuple(
         sorted(

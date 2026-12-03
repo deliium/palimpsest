@@ -29,7 +29,10 @@ _SELECTOR_RE: Final[re.Pattern[str]] = re.compile(
 )
 _REVISION_RE: Final[re.Pattern[str]] = re.compile(r"^[a-f0-9]{64}$")
 _ALLOWED_QUERY: Final[frozenset[str]] = frozenset(
-    {"tick", "publication_cutoff", "window_index", "selector", "cursor", "revision", "limit"}
+    {
+        "tick", "publication_cutoff", "window_index", "selector",
+        "cursor", "revision", "limit",
+    }
 )
 _FAMILIES: Final[frozenset[str]] = frozenset(
     {family.value for family in ObserverEconomyFamily} | {"catalog"}
@@ -86,6 +89,7 @@ def _query(values: dict[str, str], family: str) -> ObserverEconomyQuery:
         raise bad_request(code="invalid_observer_economy_query")
     if cursor is not None and revision is None:
         raise bad_request(code="invalid_observer_economy_query")
+    assert tick is not None and cutoff is not None and window_index is not None
     return ObserverEconomyQuery(
         family=family,
         tick=int(tick),
@@ -113,7 +117,9 @@ async def get_observer_economy(
     started = time.perf_counter()
     if _RUN_RE.fullmatch(run_id) is None or family not in _FAMILIES:
         raise bad_request(code="invalid_observer_economy_query")
-    require_http_capability(request, settings, capability=ApiCapability.SUBJECTIVE_DEBUG)
+    require_http_capability(
+        request, settings, capability=ApiCapability.SUBJECTIVE_DEBUG
+    )
     values = _query_items(request)
     query = _query(values, family)
     if query.publication_cutoff < query.tick:

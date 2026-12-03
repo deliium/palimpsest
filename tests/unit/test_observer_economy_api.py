@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -200,7 +199,9 @@ async def test_proof_and_revision_fail_closed() -> None:
 async def test_selector_filter_and_missing_lane_are_distinct() -> None:
     service = _service()
     product = product_selector_key("food", "bread")
-    filtered = await service.read(RUN, _query(family="resource-flows", selector=product))
+    filtered = await service.read(
+        RUN, _query(family="resource-flows", selector=product)
+    )
     assert len(filtered.rows) == 1
     assert filtered.rows[0]["selector_keys"] == [product]
     absent = await service.read(

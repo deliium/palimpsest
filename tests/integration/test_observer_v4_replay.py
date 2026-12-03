@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import pytest
+from tests.unit.test_observer_replay import (
+    RUN_ID,
+    observer_replay_service,
+)
 
 from simulation.clock import Tick
 from simulation.models import RunId
 from simulation.observer_v4_facts import ObserverV4ReplaySelection
 from simulation.replay import scene_at_tick, scene_through_event
-from tests.unit.test_observer_replay import (
-    RUN_ID,
-    observer_replay_service,
-)
 
 pytestmark = pytest.mark.integration
 

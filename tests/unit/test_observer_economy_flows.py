@@ -182,7 +182,10 @@ def test_reverse_directions_and_same_site_turnover_stay_separate() -> None:
         recipe_specs=_specs(),
     )
     assert len(flows.movements) == 2
-    assert {(row.origin_location_id, row.destination_location_id) for row in flows.movements} == {
+    assert {
+        (row.origin_location_id, row.destination_location_id)
+        for row in flows.movements
+    } == {
         ("loc-a", "loc-b"),
         ("loc-b", "loc-a"),
     }

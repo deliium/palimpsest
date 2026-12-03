@@ -17,7 +17,7 @@ import hashlib
 import json
 import math
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, Final, Protocol, runtime_checkable
 
@@ -27,8 +27,8 @@ __all__ = [
     "OBSERVER_ECONOMY_EVIDENCE_SCHEMA",
     "OBSERVER_ECONOMY_MAX_BYTES",
     "OBSERVER_ECONOMY_MAX_DISPLAY_BYTES",
-    "OBSERVER_ECONOMY_MAX_ROW_BYTES",
     "OBSERVER_ECONOMY_MAX_ROWS_PER_LANE",
+    "OBSERVER_ECONOMY_MAX_ROW_BYTES",
     "OBSERVER_ECONOMY_MAX_SELECTORS",
     "OBSERVER_ECONOMY_MAX_WINDOWS",
     "OBSERVER_ECONOMY_WINDOW_TICKS",
@@ -347,7 +347,6 @@ class ObserverEconomyTradeRow(_Row):
     def payload(self) -> dict[str, object]:
         return {
             "row_type": self.discriminator,
-            "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
             "coverage": self.coverage.value,
@@ -396,7 +395,6 @@ class ObserverEconomyResourceMovementRow(_Row):
     def payload(self) -> dict[str, object]:
         return {
             "row_type": self.discriminator,
-            "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
             "coverage": self.coverage.value,
@@ -443,7 +441,6 @@ class ObserverEconomyResourceActivityRow(_Row):
 
     def payload(self) -> dict[str, object]:
         return {
-            "row_type": self.discriminator,
             "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
@@ -507,7 +504,6 @@ class ObserverEconomySupplyDependencyRow(_Row):
     def payload(self) -> dict[str, object]:
         return {
             "row_type": self.discriminator,
-            "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
             "coverage": self.coverage.value,
@@ -563,7 +559,6 @@ class ObserverEconomyProductionSiteRow(_Row):
 
     def payload(self) -> dict[str, object]:
         return {
-            "row_type": self.discriminator,
             "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
@@ -650,7 +645,6 @@ class ObserverEconomyProductionChainRow(_Row):
     def payload(self) -> dict[str, object]:
         return {
             "row_type": self.discriminator,
-            "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
             "coverage": self.coverage.value,
@@ -694,7 +688,6 @@ class ObserverEconomyMarketRow(_Row):
 
     def payload(self) -> dict[str, object]:
         return {
-            "row_type": self.discriminator,
             "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
@@ -746,7 +739,6 @@ class ObserverEconomyCreditRow(_Row):
 
     def payload(self) -> dict[str, object]:
         return {
-            "row_type": self.discriminator,
             "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
@@ -818,7 +810,6 @@ class ObserverEconomyInequalityRow(_Row):
 
     def payload(self) -> dict[str, object]:
         return {
-            "row_type": self.discriminator,
             "row_type": self.discriminator,
             "row_id": self.row_id,
             "window_index": self.window_index,
@@ -1017,7 +1008,9 @@ class ObserverEconomyEvidence:
         object.__setattr__(self, "sources", sources)
         object.__setattr__(self, "windows", windows)
 
-    def source(self, family: ObserverEconomyFamily) -> ObserverEconomySourceAnchor | None:
+    def source(
+        self, family: ObserverEconomyFamily
+    ) -> ObserverEconomySourceAnchor | None:
         for item in self.sources:
             if item.source_family is family:
                 return item

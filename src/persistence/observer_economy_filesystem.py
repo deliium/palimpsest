@@ -13,7 +13,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Final, cast
+from typing import Any, Final, cast
 
 from simulation.observer_economy_evidence import (
     OBSERVER_ECONOMY_EVIDENCE_SCHEMA,
@@ -43,8 +43,8 @@ from simulation.observer_economy_evidence import (
 __all__ = [
     "FilesystemObserverEconomyEvidenceReader",
     "FilesystemObserverEconomyEvidenceWriter",
-    "create_observer_economy_reader",
     "create_observer_economy_publisher",
+    "create_observer_economy_reader",
 ]
 
 _RUN_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -314,7 +314,7 @@ def _decode_chain_edge(raw: object) -> ObserverEconomyProductionChainEdge:
     )
 
 
-def _decode_row(item: object):
+def _decode_row(item: object) -> Any:
     if type(item) is not dict:
         raise ValueError("observer_economy_evidence_corrupt")
     discriminator = item.get("row_type")
