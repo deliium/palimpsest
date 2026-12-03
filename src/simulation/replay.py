@@ -1347,6 +1347,65 @@ class ReplayService:
             raise TypeError("run_id must be RunId")
         return await resolve_durable_head(self._runs, self._journal, run_id)
 
+    async def read_verified_event_prefix(
+        self,
+        run_id: RunId,
+        *,
+        head: DurableHead,
+        max_events: int,
+    ) -> tuple[WorldEvent, ...]:
+        """Read one bounded verified prefix anchored at a tick-zero bootstrap.
+
+        The caller supplies the already-resolved durable head. Only a
+        contiguous run with a verifiable tick-zero bootstrap is accepted; a
+        fork or archive without that prefix fails closed with
+        ``prefix_unavailable``.
+        """
+
+        if type(run_id) is not RunId:
+            raise TypeError("run_id must be RunId")
+        if type(head) is not DurableHead or head.run_id != run_id:
+            raise ValueError("prefix_head_invalid")
+        if isinstance(max_events, bool) or type(max_events) is not int:
+            raise ValueError("prefix_budget_invalid")
+        if max_events < 0 or max_events > 100_000:
+            raise ValueError("prefix_budget_invalid")
+        if head.next_tick.value < 1:
+            raise ValueError("prefix_unavailable")
+        bootstrap = await self._journal.get_tick_commit(run_id, Tick(0))
+        if (
+            bootstrap is None
+            or bootstrap.predecessor_commit_hash is not None
+            or bootstrap.run_id != run_id
+        ):
+            raise ValueError("prefix_unavailable")
+        counts = {"events": 0, "commits": 0, "commit_pages": 0}
+        last_commits: list[TickCommit] = []
+        events: list[WorldEvent] = []
+        async for batch in self._iter_verified_batches(
+            run_id,
+            from_tick=Tick(0),
+            through_tick=Tick(head.next_tick.value - 1),
+            expected_predecessor=None,
+            expected_revision=bootstrap.base_revision,
+            counts=counts,
+            last_commits=last_commits,
+        ):
+            if counts["events"] > max_events:
+                raise ValueError("prefix_budget_exceeded")
+            events.extend(batch.events)
+        if last_commits and head.last_commit_hash != last_commits[-1].commit_hash:
+            raise ValueError("prefix_head_mismatch")
+        if len(events) > max_events:
+            raise ValueError("prefix_budget_exceeded")
+        _LOGGER.debug(
+            "replay_verified_event_prefix run_id=%s events=%s commits=%s",
+            run_id.value,
+            len(events),
+            counts["commits"],
+        )
+        return tuple(events)
+
     async def run_manifest(self, run_id: RunId) -> RunManifest | None:
         """Read detached run metadata without replaying objective history."""
         if type(run_id) is not RunId:

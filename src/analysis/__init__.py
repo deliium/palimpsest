@@ -1,5 +1,10 @@
 """Read-only analysis ports over immutable world events, exports, and memory."""
 
+from analysis.observer_economy_flows import (
+    ObserverEconomyFlows,
+    build_observer_economy_flows,
+)
+
 from analysis.accounting_ledgers_analysis import (
     AccountingLedgersAnalysis,
     accounting_ledgers_analysis_digest,
@@ -2412,6 +2417,7 @@ __all__ = [
     "NumericalPolicyError",
     "ObjectiveEventSource",
     "ObjectiveLinkStatus",
+    "ObserverEconomyFlows",
     "OfficeAlignment",
     "OfficeAnalysisError",
     "OfficeContinuityOutcome",
@@ -3241,4 +3247,5 @@ __all__ = [
     "validate_phenomenon_mappings",
     "window_bounds",
     "window_index_for_tick",
+    "build_observer_economy_flows",
 ]
