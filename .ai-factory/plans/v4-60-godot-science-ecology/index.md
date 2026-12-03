@@ -118,7 +118,7 @@ The Original Request defines the deliverables. `.ai-factory/ARCHITECTURE.md` (au
 
 ### Phase 4: Release verification and documentation
 - [ ] Task 8: Qualify the real Web observer ([details](phase-04-verification.md#task-8-qualify-the-real-web-observer)) (depends on 2, 3, 4, 7)
-- [ ] Task 9: Document modes and close the verification gates ([details](phase-04-verification.md#task-9-document-modes-and-close-the-verification-gates)) (depends on 8)
+- [x] Task 9: Document modes and close the verification gates ([details](phase-04-verification.md#task-9-document-modes-and-close-the-verification-gates)) (depends on 8)
 
 ## Commit Plan
 
