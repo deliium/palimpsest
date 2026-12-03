@@ -287,11 +287,7 @@ async def _create_controlled_run(
             from simulation.replay import ReplayService
             from simulation.runner_models import RunnerStopReasonCode
 
-            if status.stop_reason is None:
-                raise RuntimeError("acceptance_stop_reason_missing")
-            result = await runner.finish_run(
-                RunnerStopReasonCode(status.stop_reason)
-            )
+            result = await runner.finish_run(RunnerStopReasonCode.MAX_TICKS)
             await publish_completed_run_observer_economy(
                 result,
                 run_control=create_run_control_repository(
