@@ -1,4 +1,4 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/ui_layer.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://scenes/ui/status_bar.tscn" id="2_status"]
@@ -20,6 +20,7 @@
 [ext_resource type="Script" path="res://scripts/ui/history_map_panel.gd" id="18_history"]
 [ext_resource type="PackedScene" path="res://scenes/ui/diplomacy_conflict_panel.tscn" id="19_diplomacy_conflict"]
 [ext_resource type="PackedScene" path="res://scenes/ui/economy_panel.tscn" id="20_economy"]
+[ext_resource type="PackedScene" path="res://scenes/ui/research_modes_panel.tscn" id="21_research_modes"]
 
 [node name="UILayer" type="CanvasLayer"]
 script = ExtResource("1_ui")
@@ -206,6 +207,13 @@ offset_left = 580.0
 offset_top = 16.0
 offset_right = 960.0
 offset_bottom = 700.0
+clip_contents = true
+
+[node name="ResearchModesPanel" parent="." instance=ExtResource("21_research_modes")]
+offset_left = 20.0
+offset_top = 520.0
+offset_right = 440.0
+offset_bottom = 900.0
 clip_contents = true
 
 [node name="HistoryMapPanel" type="PanelContainer" parent="."]

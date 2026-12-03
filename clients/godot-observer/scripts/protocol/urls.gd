@@ -119,6 +119,8 @@ static func _build(origin: String, path: String, query: Dictionary, method: Stri
 		"cursor",
 		"revision",
 		"after_key",
+		"boundary",
+		"window_start",
 	]
 	for key in query.keys():
 		var name := str(key)

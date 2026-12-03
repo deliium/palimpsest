@@ -398,3 +398,57 @@ commit hash, per-source publication/digest anchors, closed link kinds, and exact
 payload, coordinate, or hidden event. Native treaty version links remain
 available without an occurrence; legacy border agreement lineage is not
 fabricated.
+
+
+## Research-mode sidecar (V4-60)
+
+One authenticated GET serves the three researcher modes:
+
+```text
+GET /v1/simulations/{run_id}/observer/research-modes?family=…&boundary=…&window_start=…&limit=…&revision=…&after_key=…
+```
+
+`family` is required. Snapshot families accept only `boundary` and continuation
+keys: `science_hypotheses`, `science_models`, `science_diffusion`,
+`science_theories`, and `epidemic_infections`. History families additionally
+accept `window_start` and read the half-open receipt window
+`[window_start, boundary)`: `epidemic_symptoms`, `epidemic_spread`,
+`ecology_changes`, and `ecology_disasters`. The default window is
+`max(0, boundary - 32)` and a request may not exceed 32 ticks. There is no
+implicit latest boundary; an unproved boundary is `boundary_unavailable`.
+
+Authorization is selected by family before any source read. Ecology families
+use `OBJECTIVE_INSPECTION`. Retained science and epidemic families require an
+enabled `SUBJECTIVE_DEBUG`; inspection alone cannot distinguish missing from
+populated restricted evidence. The ordinary experiment-occurrence lane is the
+bounded `/observer/events` read with
+`event_type=experiment_resolved` and paired tick bounds; it uses inspection.
+
+Retained science families read one native publication and require an exact
+`observer-evidence-anchor-v1` proof for the requested boundary. Models reuse the
+existing `spub-{boundary:010d}` anchor. Hypothesis, diffusion and theory anchors
+are written under
+`<native-root>/<run>/observer-research-mode-anchors/<family>/<boundary>.json`
+by the explicit completed-run publishers in
+`experiments.observer_v4_anchor_publication`. A missing anchor or evicted native
+artifact is `boundary_unavailable`; invalid identity, digest or predecessor is a
+409 integrity conflict. A present anchor never falls back to another boundary.
+
+Rows are closed allowlists and never contain propositions, speech text,
+forecast values, source event IDs or coordinates. `epidemic_infections` exposes
+body phase plus an exact accepted location when the body is placed; transit is
+unplaced. `epidemic_symptoms` reports net onset/end/removal transitions and
+`epidemic_spread` reports per-tick new-latent, activation and immunity counts.
+There are no source-to-target transmission edges. Ecology changes keep
+depletion, recovery, capacity damage and pressure distinct; `ecology_disasters`
+excludes `epidemic_surge` entirely. Hidden disease/surge receipts are filtered
+before stable row IDs and revisions are computed.
+
+Pages are bounded to 25 rows and 256 KiB. `revision` is bound to run, family,
+boundary/window, limit and the authorized projection; `after_key` must name a
+row in the same scope. An over-budget verified window returns
+`observer_research_budget_exceeded` with no rows. All responses and restricted
+errors use `Cache-Control: no-store`.
+
+The signed artefacts are opt-in and programmatic. There is no implicit capture,
+backfill, runner field, event, replay codec, migration or new capability flag.

@@ -620,3 +620,39 @@ credential, or selection clears its lane and never repaints. Earlier servers,
 offline sessions, missing credentials, and historical-map mode issue no
 requests. The panel never owns the camera or changes routes, adjacency,
 collisions, or playback.
+
+
+## Researcher modes (V4-60)
+
+Press **R** or use the research workspace to open a default-closed panel with
+**SCIENCE**, **EPIDEMIC** and **ECOLOGY**. The panel is available only when
+`/version` advertises `observer-research-modes-v1`; an older server receives no
+research traffic.
+
+- **SCIENCE** shows hypothesis and model distribution, experiment origins, and
+  off-map diffusion and theory support. A hypothesis condition that exactly
+  matches an accepted location is a hollow **declared context** marker. An
+  experiment occurrence is a separate solid marker. Neither is proof of a
+  causal test.
+- **EPIDEMIC** shows latent/active/immune body phases, symptom transitions and a
+  per-tick progression series from the restricted objective channel. There are
+  no transmission arrows. The mode is unavailable in agent perspective and is
+  cleared synchronously, including queued and late reads.
+- **ECOLOGY** starts from the accepted frame's resource quantities and units.
+  Managed capacity and damage appear only on an exact resource/location match.
+  Depletion, recovery, degradation and recorded disaster effects keep separate
+  labels; the ecology lane never returns disease-surge information.
+
+Every lane shows its evidence class, accepted boundary, source window and
+availability. Unavailable, uncaptured, outside-coverage, partial, loaded and
+verified-empty states remain distinct. Rows without an explicit location stay
+selectable under **Unplaced**; selection never seeks, moves the camera or
+changes the accepted world.
+
+The workspace requests one bounded page per family at the displayed accepted
+boundary and at most three **More** continuations. **Play history** and
+**Pause history** step only over acknowledged full boundaries using the
+existing pinned history head; a failed seek keeps the prior verified tick and
+pauses. Changing perspective, credentials, run, mode or protocol clears the
+workspace and cancels privileged transport without touching ordinary observer
+reads.

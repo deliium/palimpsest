@@ -23,6 +23,7 @@ static func local_lines() -> Dictionary:
 		"observer_capabilities": [],
 		"observer_reserved_capabilities": [],
 		"observer_representation_protocols": [],
+		"observer_research_modes_protocol": "",
 		"observer_layout_version": Protocol.LAYOUT_SCHEMA_VERSION,
 	}
 
@@ -70,6 +71,9 @@ static func lines_from_body(body: Variant) -> Dictionary:
 	var layout := str(body.get("observer_layout_version", "")).strip_edges()
 	if layout.is_empty():
 		layout = Protocol.LAYOUT_SCHEMA_VERSION
+	var research_modes := str(
+		body.get("observer_research_modes_protocol", "")
+	).strip_edges()
 	return {
 		"ok": true,
 		"application_version": application,
@@ -80,5 +84,6 @@ static func lines_from_body(body: Variant) -> Dictionary:
 		"observer_capabilities": capabilities,
 		"observer_reserved_capabilities": reserved,
 		"observer_representation_protocols": representations,
+		"observer_research_modes_protocol": research_modes,
 		"observer_layout_version": layout,
 	}

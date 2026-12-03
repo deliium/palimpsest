@@ -112,7 +112,7 @@ The Original Request defines the deliverables. `.ai-factory/ARCHITECTURE.md` (au
 - [x] Task 4: Read stock change and disaster effects ([details](phase-02-replay-projections.md#task-4-read-stock-change-and-disaster-effects)) (depends on 1, 3)
 
 ### Phase 3: Godot modes and historical playback
-- [ ] Task 5: Build the gated Godot reader and perspective boundary ([details](phase-03-godot-playback.md#task-5-build-the-gated-godot-reader-and-perspective-boundary)) (depends on 1, 2, 3, 4)
+- [x] Task 5: Build the gated Godot reader and perspective boundary ([details](phase-03-godot-playback.md#task-5-build-the-gated-godot-reader-and-perspective-boundary)) (depends on 1, 2, 3, 4)
 - [ ] Task 6: Add the three researcher views ([details](phase-03-godot-playback.md#task-6-add-the-three-researcher-views)) (depends on 5)
 - [ ] Task 7: Integrate history controls and existing objective sources ([details](phase-03-godot-playback.md#task-7-integrate-history-controls-and-existing-objective-sources)) (depends on 5, 6)
 

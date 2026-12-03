@@ -1176,3 +1176,16 @@ pinned Web export also completed (`observer_export_finished`, 10 files,
 V4-58 image: `test_v458_retained_diplomacy_conflict_evidence`,
 `test_v458_browser_diplomacy_conflict_selection`, and
 `test_v458_browser_diplomacy_conflict_capture_off`.
+
+
+V4-60 research-mode checks:
+
+```bash
+uv run --frozen --python 3.12.14 pytest tests/unit/test_observer_research_modes.py tests/unit/test_observer_api.py tests/unit/test_presentation_static.py -q
+"${GODOT_BIN}" --headless --path clients/godot-observer --script res://tests/run_protocol.gd
+docker build --target observer-export --output type=local,dest=/tmp/opencode/v4-60-observer-web .
+PALIMPSEST_V3_ACCEPTANCE_REQUIRED=1 uv run --frozen --python 3.12.14 pytest -m compose tests/compose/test_observer_civilization_browser.py -k v460 -q
+```
+
+The Godot and browser lanes require a pinned `4.7.2-stable` binary, Docker and
+Playwright. Record a missing prerequisite as skipped rather than passed.

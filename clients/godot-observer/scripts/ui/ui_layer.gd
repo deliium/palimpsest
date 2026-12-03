@@ -106,6 +106,12 @@ signal economy_selector_changed(selector_key: String)
 signal economy_retry_requested
 signal economy_more_requested(family: String)
 signal economy_closed
+signal research_mode_selected(mode: String)
+signal research_modes_closed
+signal research_more_requested(family: String)
+signal research_jump_requested(row_id: String, tick: int)
+signal research_history_play_requested
+signal research_history_pause_requested
 
 var _live_tick := 0
 var _selected_id := ""
@@ -175,6 +181,25 @@ func _ready() -> void:
 		diplomacy_panel.event_jump_requested.connect(
 			func(tick: int, sequence: int) -> void:
 				diplomacy_conflict_event_jump_requested.emit(tick, sequence)
+		)
+	var research_panel = get_node_or_null("ResearchModesPanel")
+	if research_panel != null:
+		research_panel.research_mode_selected.connect(func(mode: String) -> void:
+			research_mode_selected.emit(mode)
+		)
+		research_panel.closed.connect(func() -> void: research_modes_closed.emit())
+		research_panel.research_more_requested.connect(func(family: String) -> void:
+			research_more_requested.emit(family)
+		)
+		research_panel.research_jump_requested.connect(
+			func(row_id: String, tick: int) -> void:
+				research_jump_requested.emit(row_id, tick)
+		)
+		research_panel.research_history_play_requested.connect(
+			func() -> void: research_history_play_requested.emit()
+		)
+		research_panel.research_history_pause_requested.connect(
+			func() -> void: research_history_pause_requested.emit()
 		)
 	var economy_panel = get_node_or_null("EconomyPanel")
 	if economy_panel != null:
@@ -1009,3 +1034,43 @@ func economy_selection() -> Dictionary:
 	if panel != null and panel.has_method("window_selection"):
 		return panel.window_selection()
 	return {}
+
+
+func set_research_modes_visible(enabled: bool) -> void:
+	var panel = get_node_or_null("ResearchModesPanel")
+	if panel != null:
+		panel.visible = enabled
+		if enabled and panel.get_parent() != null:
+			panel.get_parent().move_child(panel, -1)
+	if not enabled:
+		clear_research_modes()
+
+
+func apply_research_modes(states: Dictionary) -> void:
+	var panel = get_node_or_null("ResearchModesPanel")
+	if panel != null and panel.has_method("apply_states"):
+		panel.apply_states(states)
+
+
+func set_research_modes_scope(tick: int, window_start: int) -> void:
+	var panel = get_node_or_null("ResearchModesPanel")
+	if panel != null and panel.has_method("set_scope"):
+		panel.set_scope(tick, window_start)
+
+
+func set_research_modes_busy(busy: bool) -> void:
+	var panel = get_node_or_null("ResearchModesPanel")
+	if panel != null and panel.has_method("set_busy"):
+		panel.set_busy(busy)
+
+
+func set_research_history_active(active: bool) -> void:
+	var panel = get_node_or_null("ResearchModesPanel")
+	if panel != null and panel.has_method("set_history_active"):
+		panel.set_history_active(active)
+
+
+func clear_research_modes() -> void:
+	var panel = get_node_or_null("ResearchModesPanel")
+	if panel != null and panel.has_method("apply_states"):
+		panel.apply_states({})

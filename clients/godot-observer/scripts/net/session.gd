@@ -14,6 +14,7 @@ const LineageSourceScript := preload("res://scripts/net/lineage_source.gd")
 const CivilizationSourceScript := preload("res://scripts/net/civilization_source.gd")
 const MultiscaleSourceScript := preload("res://scripts/net/multiscale_source.gd")
 const DiplomacyConflictSourceScript := preload("res://scripts/net/diplomacy_conflict_source.gd")
+const ResearchModesSourceScript := preload("res://scripts/net/research_modes_source.gd")
 const HistoryMapSourceScript := preload("res://scripts/net/history_map_source.gd")
 const HistoryTimelineModel := preload("res://scripts/ui/history_timeline_model.gd")
 const ResearchFocusScript := preload("res://scripts/net/research_focus.gd")
@@ -66,6 +67,8 @@ signal history_state_changed(state: Dictionary)
 signal history_lane_changed(lane: String, state: Dictionary)
 signal diplomacy_conflict_changed(states: Dictionary)
 signal diplomacy_conflict_lineage_changed(lineage: Dictionary)
+signal research_modes_changed(states: Dictionary)
+signal research_modes_busy_changed(busy: bool)
 
 const NAV_STACK_LIMIT := 16
 const BRANCH_PAGE_LIMIT := 50
@@ -115,6 +118,7 @@ var private_lineage
 var civilization
 var multiscale
 var diplomacy_conflict
+var research_modes
 var history
 var _http: Node
 var _history_http: Node
@@ -228,6 +232,19 @@ func _ready() -> void:
 	)
 	diplomacy_conflict.lineage_changed.connect(func(lineage: Dictionary) -> void:
 		diplomacy_conflict_lineage_changed.emit(lineage)
+	)
+	research_modes = ResearchModesSourceScript.new()
+	research_modes.name = "ResearchModesSource"
+	add_child(research_modes)
+	research_modes.configure(origin, Callable(self, "_token_for"))
+	research_modes.set_transport(
+		Callable(self, "_request_research_modes_via_session")
+	)
+	research_modes.state_changed.connect(func(states: Dictionary) -> void:
+		research_modes_changed.emit(states)
+	)
+	research_modes.busy_changed.connect(func(busy: bool) -> void:
+		research_modes_busy_changed.emit(busy)
 	)
 	history = HistoryMapSourceScript.new()
 	history.set_request_sink(Callable(self, "_request_path"))
@@ -1270,6 +1287,12 @@ func _generational_frame(frame: Variant, refresh_civilization: bool = true) -> v
 			diplomacy_conflict.set_credentials(
 				not _inspection_token.is_empty(), not _debug_token.is_empty()
 			)
+		if research_modes != null:
+			research_modes.configure(origin, Callable(self, "_token_for"))
+			research_modes.set_context(run_id, _http_epoch, _credential_generation)
+			research_modes.set_credentials(
+				not _debug_token.is_empty(), not _inspection_token.is_empty()
+			)
 		civilization.on_frame(frame, _http_epoch, _credential_generation)
 
 
@@ -1516,6 +1539,72 @@ func load_more_diplomacy_conflict(family: String) -> void:
 		diplomacy_conflict.load_more(family)
 
 
+func request_research_modes(intent: Dictionary, immediate: bool = false) -> void:
+	if research_modes == null:
+		return
+	research_modes.set_context(run_id, _http_epoch, _credential_generation)
+	research_modes.request_scope(intent, immediate)
+
+
+func _request_research_modes_via_session(
+	_lane: String, path: String, query: Dictionary, serial: int
+) -> void:
+	var family := str(query.get("family", ""))
+	var capability := (
+		"inspection"
+		if family in ["ecology_changes", "ecology_disasters"]
+		else "debug"
+	)
+	_request_path(
+		"research_modes",
+		path,
+		{
+			"source": "research_modes",
+			"capability": capability,
+			"expected_root": "object",
+			"sidecar_serial": serial,
+		},
+		query,
+	)
+
+
+func set_research_modes_enabled(enabled: bool) -> void:
+	if research_modes != null:
+		research_modes.set_enabled(enabled)
+
+
+func set_research_modes_supported(supported: bool) -> void:
+	if research_modes != null:
+		research_modes.set_supported(supported)
+
+
+func set_research_modes_mode(mode: String) -> void:
+	if research_modes != null:
+		research_modes.set_mode(mode)
+
+
+func set_research_modes_perspective(active: bool, generation: int) -> void:
+	if research_modes != null:
+		research_modes.set_perspective(active, generation)
+
+
+func set_research_modes_credentials() -> void:
+	if research_modes != null:
+		research_modes.set_credentials(
+			not _debug_token.is_empty(), not _inspection_token.is_empty()
+		)
+
+
+func load_more_research_modes(family: String) -> void:
+	if research_modes != null:
+		research_modes.request_more(family)
+
+
+func clear_research_modes(reason: String = "") -> void:
+	if research_modes != null:
+		research_modes.clear(reason)
+
+
 func request_history_head() -> void:
 	if history == null:
 		return
@@ -1721,6 +1810,16 @@ func refresh_history_range() -> void:
 
 func seek_history_tick(tick_value: Variant, intent_id: String = "") -> void:
 	_accept_history_target(tick_value, true, intent_id)
+
+
+func cancel_research_history_intent(intent_id: String) -> void:
+	if intent_id.is_empty():
+		return
+	if str(_history_intent.get("id", "")) == intent_id:
+		_retire_history_intent("research_cancelled", false)
+		return
+	if str(_history_pending.get("intent_id", "")) == intent_id:
+		_history_pending = {}
 
 
 func queue_history_tick(tick_value: Variant, immediate: bool = false) -> void:
@@ -2627,6 +2726,10 @@ func _request_path(
 			diplomacy_conflict.deliver(
 				"diplomacy_conflict", 0, "", int(meta.get("sidecar_serial", -1))
 			)
+		elif str(meta.get("source", "")) == "research_modes" and research_modes != null:
+			research_modes.deliver(
+				"research_modes", 0, "", int(meta.get("sidecar_serial", -1))
+			)
 		elif kind == "metric_catalog" or kind == "metric_document":
 			_emit_overlay_unavailable(str(meta.get("overlay_kind", kind)), reason)
 		elif kind == "causal_debugger" or kind == "causal_debugger_lineage":
@@ -2766,6 +2869,15 @@ func _on_http(route: String, status: int, body: Variant, reason_code: String) ->
 		else:
 			diplomacy_conflict.deliver(
 				"diplomacy_conflict", status, JSON.stringify(body), sidecar_serial
+			)
+		return
+	if str(meta.get("source", "")) == "research_modes":
+		var research_serial := int(meta.get("sidecar_serial", -1))
+		if reason_code != "":
+			research_modes.deliver("research_modes", 0, "", research_serial)
+		else:
+			research_modes.deliver(
+				"research_modes", status, JSON.stringify(body), research_serial
 			)
 		return
 	if str(meta.get("source", "")) == "generational":

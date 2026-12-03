@@ -1,0 +1,155 @@
+extends Control
+
+## Default-closed researcher workspace for SCIENCE, EPIDEMIC and ECOLOGY.
+
+signal closed
+signal research_mode_selected(mode: String)
+signal research_more_requested(family: String)
+signal research_jump_requested(row_id: String, tick: int)
+signal research_history_play_requested
+signal research_history_pause_requested
+
+const MODES: Array[String] = ["SCIENCE", "EPIDEMIC", "ECOLOGY"]
+const MODE_FAMILIES := {
+	"SCIENCE": [
+		"science_hypotheses", "science_models", "science_diffusion",
+		"science_theories",
+	],
+	"EPIDEMIC": ["epidemic_infections", "epidemic_symptoms", "epidemic_spread"],
+	"ECOLOGY": ["ecology_changes", "ecology_disasters"],
+}
+
+var _mode := ""
+var _tick := 0
+var _window_start := 0
+var _mode_buttons := {}
+var _lane_labels := {}
+var _more_buttons := {}
+var _play: Button
+var _pause: Button
+var _close: Button
+var _coverage: Label
+var _states: Dictionary = {}
+
+
+func _ready() -> void:
+	visible = false
+	_build()
+
+
+func _build() -> void:
+	var root := VBoxContainer.new()
+	root.name = "ResearchModesRoot"
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(root)
+	var header := HBoxContainer.new()
+	root.add_child(header)
+	var title := Label.new()
+	title.text = "Research modes"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	_close = Button.new()
+	_close.name = "ResearchModesClose"
+	_close.text = "Close"
+	_close.pressed.connect(func() -> void:
+		visible = false
+		closed.emit()
+	)
+	header.add_child(_close)
+	var modes := HBoxContainer.new()
+	root.add_child(modes)
+	for mode in MODES:
+		var button := Button.new()
+		button.name = "ResearchMode_%s" % mode
+		button.text = mode
+		button.toggle_mode = true
+		button.pressed.connect(func() -> void: _select_mode(mode))
+		_mode_buttons[mode] = button
+		modes.add_child(button)
+	for mode in MODES:
+		for family in MODE_FAMILIES[mode]:
+			var row := HBoxContainer.new()
+			root.add_child(row)
+			var label := Label.new()
+			label.name = "ResearchLane_%s" % family
+			label.text = family.replace("_", " ").capitalize()
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(label)
+			var more := Button.new()
+			more.name = "ResearchMore_%s" % family
+			more.text = "More"
+			more.disabled = true
+			more.pressed.connect(func() -> void:
+				research_more_requested.emit(family)
+			)
+			_more_buttons[family] = more
+			row.add_child(more)
+			_lane_labels[family] = label
+	_coverage = Label.new()
+	_coverage.name = "ResearchModesCoverage"
+	_coverage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(_coverage)
+	var history := HBoxContainer.new()
+	root.add_child(history)
+	_play = Button.new()
+	_play.name = "ResearchHistoryPlay"
+	_play.text = "Play history"
+	_play.pressed.connect(func() -> void: research_history_play_requested.emit())
+	history.add_child(_play)
+	_pause = Button.new()
+	_pause.name = "ResearchHistoryPause"
+	_pause.text = "Pause history"
+	_pause.pressed.connect(func() -> void: research_history_pause_requested.emit())
+	history.add_child(_pause)
+
+
+func _select_mode(mode: String) -> void:
+	_mode = mode
+	for key in _mode_buttons.keys():
+		(_mode_buttons[key] as Button).button_pressed = key == mode
+	for family in _lane_labels.keys():
+		var visible_family: bool = family in MODE_FAMILIES[mode]
+		(_lane_labels[family] as Label).visible = visible_family
+		(_more_buttons[family] as Button).visible = visible_family
+	research_mode_selected.emit(mode)
+
+
+func set_scope(tick: int, window_start: int) -> void:
+	_tick = tick
+	_window_start = window_start
+	_coverage.text = "Boundary %d · window from %d" % [tick, window_start]
+
+
+func current_mode() -> String:
+	return _mode
+
+
+func apply_states(states: Dictionary) -> void:
+	_states = states
+	if _mode == "":
+		return
+	var parts: Array = []
+	for family in MODE_FAMILIES[_mode]:
+		var state: Dictionary = states.get(family, {})
+		var availability := str(state.get("availability", "not_loaded"))
+		var count := (state.get("rows", []) as Array).size()
+		var reason := str(state.get("reason", ""))
+		var label := "%s: %s (%d)" % [family, availability, count]
+		if reason != "" and reason != "<null>":
+			label += " · %s" % reason
+		(_lane_labels[family] as Label).text = label
+		(_more_buttons[family] as Button).disabled = state.get("next_after_key", null) == null
+		parts.append(label)
+	_coverage.text = " · ".join(parts)
+
+
+func set_busy(busy: bool) -> void:
+	if _play != null:
+		_play.disabled = busy
+
+
+func set_history_active(active: bool) -> void:
+	if _play != null:
+		_play.disabled = active
+	if _pause != null:
+		_pause.disabled = not active

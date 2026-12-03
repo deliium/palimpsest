@@ -13,6 +13,7 @@ const MultiscaleLayer := preload("res://scripts/view/multiscale_layer.gd")
 const HistoryMapLayer := preload("res://scripts/view/history_map_layer.gd")
 const DiplomacyConflictLayer := preload("res://scripts/view/diplomacy_conflict_layer.gd")
 const EconomyLayer := preload("res://scripts/view/economy_layer.gd")
+const ResearchModesLayer := preload("res://scripts/view/research_modes_layer.gd")
 
 var playback_speed := 1.0
 var navigation_lens := "location"
@@ -31,6 +32,7 @@ var presentation_detail := "full"
 var _history_map: Node2D = null
 var _diplomacy_conflict: Node2D = null
 var _economy: Node2D = null
+var _research_modes: Node2D = null
 
 @onready var _locations: Node2D = $LocationLayer
 @onready var _claims: Node2D = $ClaimOverlay
@@ -106,6 +108,9 @@ func _ready() -> void:
 	_economy = EconomyLayer.new()
 	_economy.name = "EconomyLayer"
 	add_child(_economy)
+	_research_modes = ResearchModesLayer.new()
+	_research_modes.name = "ResearchModesLayer"
+	add_child(_research_modes)
 	for kind in BORDER_OVERLAY_KINDS:
 		var node_name := "BorderOverlay_%s" % kind
 		var overlay: Node2D = get_node_or_null(node_name)
@@ -280,6 +285,16 @@ func set_economy_layout(layout: Dictionary) -> void:
 func clear_economy_layout() -> void:
 	if _economy != null:
 		_economy.clear()
+
+
+func set_research_modes_layout(layout: Dictionary) -> void:
+	if _research_modes != null:
+		_research_modes.apply(layout)
+
+
+func clear_research_modes_layout() -> void:
+	if _research_modes != null:
+		_research_modes.clear()
 
 
 func centers_snapshot() -> Dictionary:

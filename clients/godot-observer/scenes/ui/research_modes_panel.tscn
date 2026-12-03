@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/research_modes_panel.gd" id="1"]
+
+[node name="ResearchModesPanel" type="Control"]
+visible = false
+layout_mode = 3
+anchors_preset = 0
+offset_right = 420.0
+offset_bottom = 720.0
+script = ExtResource("1")

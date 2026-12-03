@@ -14,6 +14,8 @@ const HistoryMapPlan := preload("res://scripts/presentation/history_map_plan.gd"
 const DiplomacyConflictView := preload("res://scripts/presentation/diplomacy_conflict_view.gd")
 const EconomySource := preload("res://scripts/net/economy_source.gd")
 const EconomyView := preload("res://scripts/presentation/economy_view.gd")
+const ResearchModesView := preload("res://scripts/presentation/research_modes_view.gd")
+const ResearchModesSource := preload("res://scripts/net/research_modes_source.gd")
 const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
 
 @onready var _world: Node2D = $WorldView
@@ -54,6 +56,14 @@ var _economy_families_enabled := {
 	"production-chains": false, "market-locations": false,
 	"credit-debt": false, "inequality": false,
 }
+var _research_modes_source: Node
+var _research_modes_enabled := false
+var _research_modes_states: Dictionary = {}
+var _research_mode := "SCIENCE"
+var _research_modes_supported := false
+var _research_history_timer: Timer
+var _research_history_playing := false
+var _research_history_wait_started := 0
 var _multiscale_plan: Dictionary = {}
 var _multiscale_research := false
 var _multiscale_claims := false
@@ -186,6 +196,20 @@ func _ready() -> void:
 	_economy_source.set_supported(true)
 	_economy_source.state_changed.connect(_on_economy_changed)
 	_economy_source.catalog_changed.connect(_on_economy_catalog)
+	_research_modes_source = ResearchModesSource.new()
+	_research_modes_source.name = "ResearchModesSource"
+	add_child(_research_modes_source)
+	_research_modes_source.configure(Origin.resolve(), func(capability: String) -> String:
+		return _session._token_for(capability)
+	)
+	_research_modes_source.state_changed.connect(_on_research_modes_changed)
+	_research_modes_source.busy_changed.connect(_ui.set_research_modes_busy)
+	_research_history_timer = Timer.new()
+	_research_history_timer.one_shot = true
+	_research_history_timer.wait_time = 0.75
+	_research_history_timer.name = "ResearchHistoryTimer"
+	add_child(_research_history_timer)
+	_research_history_timer.timeout.connect(_on_research_history_step)
 	var status_bar = _ui.get_node_or_null("StatusBar")
 	if status_bar != null and status_bar.has_signal("v4_representations_changed"):
 		status_bar.v4_representations_changed.connect(_v4_panel.set_supported)
@@ -196,6 +220,15 @@ func _ready() -> void:
 		if status_bar.has_signal("diplomacy_conflict_changed"):
 			status_bar.diplomacy_conflict_changed.connect(func(supported: bool) -> void:
 				_session.set_diplomacy_conflict_supported(supported)
+			)
+		if status_bar.has_signal("research_modes_changed"):
+			status_bar.research_modes_changed.connect(func(supported: bool) -> void:
+				_research_modes_supported = supported
+				_session.set_research_modes_supported(supported)
+				if _research_modes_source != null:
+					_research_modes_source.set_supported(supported)
+				if not supported and _research_modes_enabled:
+					_on_research_modes_toggled(false)
 			)
 	_session.generational_updated.connect(_on_generational_updated)
 	_session.lineage_source_updated.connect(_on_lineage_updated)
@@ -264,6 +297,11 @@ func _ready() -> void:
 	_ui.economy_retry_requested.connect(_on_economy_retry)
 	_ui.economy_more_requested.connect(_on_economy_more)
 	_ui.economy_closed.connect(func() -> void: _on_economy_toggled(false))
+	_ui.research_mode_selected.connect(_on_research_mode_selected)
+	_ui.research_modes_closed.connect(func() -> void: _on_research_modes_toggled(false))
+	_ui.research_more_requested.connect(_on_research_modes_more)
+	_ui.research_history_play_requested.connect(_on_research_history_play)
+	_ui.research_history_pause_requested.connect(_on_research_history_pause)
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(func() -> void:
 		ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
@@ -581,6 +619,10 @@ func _input(event: InputEvent) -> void:
 		_on_economy_toggled(not _economy_enabled)
 		get_viewport().set_input_as_handled()
 		return
+	if key.keycode == KEY_R:
+		_on_research_modes_toggled(not _research_modes_enabled)
+		get_viewport().set_input_as_handled()
+		return
 	if not key.alt_pressed:
 		return
 	if key.keycode == KEY_D:
@@ -675,6 +717,10 @@ func _perspective_agent_id() -> String:
 
 
 func _on_perspective(agent_id: String) -> void:
+	if _research_modes_enabled or _research_modes_source != null:
+		_on_research_modes_toggled(false)
+		if _session != null:
+			_session.clear_research_modes("perspective")
 	ObserverLog.info("main", "perspective_entered agent_id=%s" % agent_id)
 	_session.request_label_overlay(agent_id)
 	if _ui.is_overlay_enabled("relationships"):
@@ -687,6 +733,11 @@ func _on_perspective(agent_id: String) -> void:
 
 func _on_labels_cleared() -> void:
 	ObserverLog.info("main", "perspective_cleared")
+	_research_history_playing = false
+	if _research_history_timer != null:
+		_research_history_timer.stop()
+	_world.clear_research_modes_layout()
+	_ui.clear_research_modes()
 	_world.clear_subjective_overlays()
 	_ui.clear_narrative_variants()
 
@@ -2484,6 +2535,149 @@ func _rebuild_economy_layout() -> void:
 		merged["labels"].append_array(layout.get("labels", []))
 		merged["unplaced"] = int(merged["unplaced"]) + int(layout.get("unplaced", 0))
 	_world.set_economy_layout(merged)
+
+
+func _research_modes_families() -> Array:
+	match _research_mode:
+		"EPIDEMIC":
+			return ["epidemic_infections", "epidemic_symptoms", "epidemic_spread"]
+		"ECOLOGY":
+			return ["ecology_changes", "ecology_disasters"]
+		_:
+			return [
+				"science_hypotheses", "science_models",
+				"science_diffusion", "science_theories",
+			]
+
+
+func _research_modes_tick() -> int:
+	var tick := int(_navigation_scope.get("tick", -1))
+	if tick < 0:
+		var world: Variant = _world.displayed_world()
+		if world != null:
+			tick = int(world.tick)
+	return tick
+
+
+func _on_research_modes_toggled(enabled: bool) -> void:
+	_research_modes_enabled = enabled
+	_ui.set_research_modes_visible(enabled)
+	if _research_modes_source != null:
+		_research_modes_source.set_enabled(enabled)
+		_research_modes_source.set_mode(_research_mode if enabled else "")
+	if not enabled:
+		_research_history_playing = false
+		if _research_history_timer != null:
+			_research_history_timer.stop()
+		_world.clear_research_modes_layout()
+		_research_modes_states = {}
+		return
+	_request_research_modes()
+
+
+func _on_research_mode_selected(mode: String) -> void:
+	if mode not in ["SCIENCE", "EPIDEMIC", "ECOLOGY"]:
+		return
+	_on_research_history_pause()
+	_research_mode = mode
+	_research_modes_states = {}
+	_world.clear_research_modes_layout()
+	if _research_modes_source != null:
+		_research_modes_source.set_mode(mode)
+	_request_research_modes()
+
+
+func _on_research_modes_more(family: String) -> void:
+	if _session != null and family != "":
+		_session.load_more_research_modes(family)
+
+
+func _request_research_modes() -> void:
+	if not _research_modes_enabled or _research_modes_source == null:
+		return
+	var tick := _research_modes_tick()
+	if tick < 0:
+		return
+	_research_modes_source.set_context(
+		_session.run_id, _session._http_epoch, _session._credential_generation
+	)
+	_research_modes_source.set_credentials(
+		_session._token_for("debug") != "",
+		_session._token_for("inspection") != "",
+	)
+	_research_modes_source.set_mode(_research_mode)
+	var window_start := maxi(0, tick - 32)
+	_ui.set_research_modes_scope(tick, window_start)
+	for family in _research_modes_families():
+		_research_modes_source.request_scope({
+			"family": family,
+			"boundary": tick,
+			"window_start": window_start,
+			"limit": 25,
+		}, true)
+
+
+func _on_research_modes_changed(states: Dictionary) -> void:
+	_research_modes_states = states
+	_ui.apply_research_modes(states)
+	_rebuild_research_modes_layout()
+
+
+func _rebuild_research_modes_layout() -> void:
+	var centers: Dictionary = _world.centers_snapshot()
+	var merged := {"glyphs": [], "labels": [], "unplaced": 0, "omitted": 0}
+	for family in _research_modes_states.keys():
+		var state: Dictionary = _research_modes_states[family]
+		var layout: Dictionary = ResearchModesView.place(
+			family, state.get("rows", []), centers
+		)
+		merged["glyphs"].append_array(layout.get("glyphs", []))
+		merged["labels"].append_array(layout.get("labels", []))
+		merged["unplaced"] = int(merged["unplaced"]) + int(layout.get("unplaced", 0))
+		merged["omitted"] = int(merged["omitted"]) + int(layout.get("omitted", 0))
+	_world.set_research_modes_layout(merged)
+
+
+func _on_research_history_play() -> void:
+	if _session == null:
+		return
+	if not bool(_session._history_mode):
+		_session.enter_history()
+	_research_history_playing = true
+	_research_history_wait_started = Time.get_ticks_msec()
+	_ui.set_research_history_active(true)
+	if _research_history_timer != null:
+		_research_history_timer.start()
+
+
+func _on_research_history_pause() -> void:
+	_research_history_playing = false
+	if _research_history_timer != null:
+		_research_history_timer.stop()
+	_ui.set_research_history_active(false)
+
+
+func _on_research_history_step() -> void:
+	if not _research_history_playing or _session == null:
+		return
+	var state: Dictionary = _session.history_runtime_snapshot()
+	var displayed := int(state.get("displayed_tick", -1))
+	var head := int(state.get("head", -1))
+	var ready := str(state.get("state", "")) == "ready"
+	if displayed >= head and head >= 0:
+		_on_research_history_pause()
+		return
+	if not ready or displayed < 0 or head < 0 or int(state.get("pending", 0)) > 0:
+		if Time.get_ticks_msec() - _research_history_wait_started > 5000:
+			_on_research_history_pause()
+			return
+		if _research_history_timer != null:
+			_research_history_timer.start()
+		return
+	_research_history_wait_started = Time.get_ticks_msec()
+	_session.seek_history_tick(displayed + 1, "research_modes")
+	if _research_history_timer != null:
+		_research_history_timer.start()
 
 
 func _diplomacy_conflict_families() -> Array:
