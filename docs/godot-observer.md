@@ -661,3 +661,32 @@ Requests are latest-wins **per family**: a slow science lane cannot cancel an
 ecology or epidemic sibling. **Play history** stays usable while a page is in
 flight, and opening the workspace dismisses a stale research-focus overlay so
 the perspective controls remain reachable.
+
+## Organization and institution explorer (V4-61)
+
+Use the **Institutions** toggle in the status bar. The panel opens only when
+`/version` advertises `observer-institutions-v1`; an older server receives no
+institution traffic. Without a debug credential the panel shows a local
+restricted state and issues no request.
+
+The left column lists retained evidence boundaries and organizations. Selecting
+a boundary pins **Evidence at boundary B** independently of the accepted world
+frame. Selecting an organization opens tabs for **Membership**, **Roles**,
+**Resources**, **Procedures**, **Decisions**, **Lineage**, **Disputes & rules**,
+**Agreements**, and **Timeline**. Disputed membership stays distinct from normal
+reports; resource claims stay distinct from verified custody; decisions and
+implementations remain attributed beliefs.
+
+Lineage is a directed split/merge junction list with a keyboard-selectable text
+equivalent, plus role tracks that show occupants, vacancies, contests and gaps at
+their recorded ticks. No handover is inferred between observations. Timeline
+labels separate committed acts from claims, proposals, responses, apparently
+accepted reports and analytical transitions.
+
+Selecting a legal row requests its exact occurrence target. **Jump to event**
+appears only for a verified visible target: ordinary mode uses
+`seek_event(tick, sequence)` and history mode seeks the full boundary `tick + 1`.
+Selecting, browsing tabs, changing lineage and changing the evidence boundary
+never seek, start or stop playback. The evidence pin survives ordinary playback
+and explicit jumps. Perspective entry, credential change, run change, protocol
+loss and panel close clear the workspace synchronously and ignore late replies.

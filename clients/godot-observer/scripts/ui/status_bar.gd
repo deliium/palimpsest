@@ -4,6 +4,7 @@ signal connect_requested(run_id: String)
 signal v4_representations_changed(supported: bool)
 signal diplomacy_conflict_changed(supported: bool)
 signal research_modes_changed(supported: bool)
+signal institutions_changed(supported: bool)
 
 const ObserverLog := preload("res://scripts/log.gd")
 const Origin := preload("res://scripts/net/origin.gd")
@@ -195,6 +196,11 @@ func _emit_v4_support(lines: Dictionary) -> void:
 		== "observer-research-modes-v1"
 	)
 	research_modes_changed.emit(research_modes)
+	var institutions := (
+		str(lines.get("observer_institutions_protocol", ""))
+		== "observer-institutions-v1"
+	)
+	institutions_changed.emit(institutions)
 
 
 func _count(lines: Dictionary, key: String) -> int:

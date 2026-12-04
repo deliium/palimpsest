@@ -113,6 +113,12 @@ signal research_jump_requested(row_id: String, tick: int)
 signal research_history_play_requested
 signal research_history_pause_requested
 signal research_row_selected(row_id: String)
+signal institutions_toggled(enabled: bool)
+signal institutions_boundary_selected(boundary: int)
+signal institutions_organization_selected(organization_id: String)
+signal institutions_tab_selected(tab: String)
+signal institutions_jump_requested(tick: int, sequence: int)
+signal institutions_closed
 
 var _live_tick := 0
 var _selected_id := ""
@@ -205,6 +211,48 @@ func _ready() -> void:
 		research_panel.research_row_selected.connect(func(row_id: String) -> void:
 			research_row_selected.emit(row_id)
 		)
+	var institutions_panel = get_node_or_null("InstitutionsPanel")
+	if institutions_panel == null:
+		var script: Script = load("res://scripts/ui/institutions_panel.gd")
+		if script != null:
+			institutions_panel = script.new()
+			institutions_panel.name = "InstitutionsPanel"
+			add_child(institutions_panel)
+	if institutions_panel != null:
+		institutions_panel.closed.connect(func() -> void:
+			institutions_closed.emit()
+		)
+		institutions_panel.boundary_selected.connect(func(boundary: int) -> void:
+			institutions_boundary_selected.emit(boundary)
+		)
+		institutions_panel.organization_selected.connect(
+			func(organization_id: String) -> void:
+				institutions_organization_selected.emit(organization_id)
+		)
+		institutions_panel.tab_selected.connect(func(tab: String) -> void:
+			institutions_tab_selected.emit(tab)
+		)
+		institutions_panel.jump_requested.connect(
+			func(tick: int, sequence: int) -> void:
+				institutions_jump_requested.emit(tick, sequence)
+		)
+		var status_row = $StatusBar.get_node_or_null("Column/Row")
+		if status_row != null and status_row.get_node_or_null("InstitutionsToggle") == null:
+			var toggle := Button.new()
+			toggle.name = "InstitutionsToggle"
+			toggle.text = "Institutions"
+			toggle.toggle_mode = true
+			toggle.pressed.connect(func() -> void:
+				institutions_toggled.emit(toggle.button_pressed)
+				if toggle.button_pressed:
+					institutions_panel.open_panel()
+				else:
+					institutions_panel.close_panel()
+			)
+			institutions_panel.closed.connect(func() -> void:
+				toggle.button_pressed = false
+			)
+			status_row.add_child(toggle)
 	var economy_panel = get_node_or_null("EconomyPanel")
 	if economy_panel != null:
 		economy_panel.filter_changed.connect(func(enabled: Dictionary) -> void:
@@ -1080,3 +1128,51 @@ func clear_research_modes() -> void:
 	var panel = get_node_or_null("ResearchModesPanel")
 	if panel != null and panel.has_method("apply_states"):
 		panel.apply_states({})
+
+
+func configure_institutions(origin: String, token_resolver: Callable) -> void:
+	var panel = get_node_or_null("InstitutionsPanel")
+	if panel != null and panel.has_method("configure"):
+		panel.configure(origin, token_resolver)
+
+
+func set_institutions_supported(supported: bool) -> void:
+	var panel = get_node_or_null("InstitutionsPanel")
+	if panel != null and panel.has_method("set_supported"):
+		panel.set_supported(supported)
+
+
+func set_institutions_credentials(debug_present: bool) -> void:
+	var panel = get_node_or_null("InstitutionsPanel")
+	if panel != null and panel.has_method("set_credentials"):
+		panel.set_credentials(debug_present)
+
+
+func set_institutions_context(run_id: String, epoch: int, generation: int) -> void:
+	var panel = get_node_or_null("InstitutionsPanel")
+	if panel != null and panel.has_method("set_context"):
+		panel.set_context(run_id, epoch, generation)
+
+
+func set_institutions_perspective(active: bool, generation: int) -> void:
+	var panel = get_node_or_null("InstitutionsPanel")
+	if panel != null and panel.has_method("set_perspective"):
+		panel.set_perspective(active, generation)
+
+
+func set_institutions_world_boundary(boundary: int, partial: bool) -> void:
+	var panel = get_node_or_null("InstitutionsPanel")
+	if panel != null and panel.has_method("set_world_boundary"):
+		panel.set_world_boundary(boundary, partial)
+
+
+func set_institutions_visible(enabled: bool) -> void:
+	var panel = get_node_or_null("InstitutionsPanel")
+	if panel != null:
+		if enabled:
+			panel.open_panel()
+		else:
+			panel.close_panel()
+	var toggle := get_node_or_null("StatusBar/Column/Row/InstitutionsToggle")
+	if toggle is Button:
+		toggle.button_pressed = enabled

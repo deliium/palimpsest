@@ -67,6 +67,7 @@ var _research_modes_enabled := false
 var _research_modes_states: Dictionary = {}
 var _research_mode := "SCIENCE"
 var _research_modes_supported := false
+var _institutions_supported := false
 var _research_history_timer: Timer
 var _research_history_playing := false
 var _research_history_wait_started := 0
@@ -212,6 +213,14 @@ func _ready() -> void:
 		)
 	_research_modes_source.state_changed.connect(_on_research_modes_changed)
 	_research_modes_source.busy_changed.connect(_ui.set_research_modes_busy)
+	_ui.configure_institutions(Origin.resolve(), func(capability: String) -> String:
+		return _session._token_for(capability)
+	)
+	_ui.set_institutions_context(
+		_session.run_id, _session._http_epoch, _session._credential_generation
+	)
+	_ui.set_institutions_credentials(_session._token_for("debug") != "")
+	_ui.set_institutions_world_boundary(0, false)
 	_research_occurrences_source = ResearchOccurrencesSource.new()
 	_research_occurrences_source.name = "ResearchOccurrencesSource"
 	add_child(_research_occurrences_source)
@@ -253,6 +262,13 @@ func _ready() -> void:
 					_research_modes_source.set_supported(supported)
 				if not supported and _research_modes_enabled:
 					_on_research_modes_toggled(false)
+			)
+		if status_bar.has_signal("institutions_changed"):
+			status_bar.institutions_changed.connect(func(supported: bool) -> void:
+				_institutions_supported = supported
+				_ui.set_institutions_supported(supported)
+				if not supported:
+					_ui.set_institutions_visible(false)
 			)
 	_session.generational_updated.connect(_on_generational_updated)
 	_session.lineage_source_updated.connect(_on_lineage_updated)
@@ -330,6 +346,7 @@ func _ready() -> void:
 		ObserverLog.debug("main", "research_row_selected row_id=%s" % row_id)
 	)
 	_ui.research_jump_requested.connect(_on_research_jump_requested)
+	_ui.institutions_jump_requested.connect(_on_institutions_jump_requested)
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(func() -> void:
 		ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
@@ -749,6 +766,7 @@ func _on_perspective(agent_id: String) -> void:
 		_on_research_modes_toggled(false)
 		if _session != null:
 			_session.clear_research_modes("perspective")
+	_ui.set_institutions_visible(false)
 	ObserverLog.info("main", "perspective_entered agent_id=%s" % agent_id)
 	_session.request_label_overlay(agent_id)
 	if _ui.is_overlay_enabled("relationships"):
@@ -769,6 +787,7 @@ func _on_labels_cleared() -> void:
 	_research_occurrences = []
 	_world.clear_research_modes_layout()
 	_ui.clear_research_modes()
+	_ui.set_institutions_visible(false)
 	_world.clear_subjective_overlays()
 	_ui.clear_narrative_variants()
 
@@ -1589,6 +1608,14 @@ func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: V
 		return
 	if _world.displayed_world() == null:
 		return
+	if _session != null:
+		_ui.set_institutions_context(
+			run_id, _session._http_epoch, _session._credential_generation
+		)
+		_ui.set_institutions_credentials(_session._token_for("debug") != "")
+	_ui.set_institutions_world_boundary(
+		tick, through_sequence != null
+	)
 	_refresh_multiscale(false)
 	if _diplomacy_conflict_enabled:
 		_request_diplomacy_conflict()
@@ -2784,6 +2811,15 @@ func _rebuild_research_modes_layout() -> void:
 			int(merged["unplaced"]), int(merged["omitted"]),
 		],
 	)
+
+
+func _on_institutions_jump_requested(tick: int, sequence: int) -> void:
+	if tick < 0 or sequence < 0:
+		return
+	if bool(_session._history_mode):
+		_session.seek_history_tick(tick + 1, "institutions")
+	else:
+		_session.seek_event(tick, sequence, null)
 
 
 func _on_research_jump_requested(row_id: String, tick: int) -> void:

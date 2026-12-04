@@ -24,6 +24,7 @@ static func local_lines() -> Dictionary:
 		"observer_reserved_capabilities": [],
 		"observer_representation_protocols": [],
 		"observer_research_modes_protocol": "",
+		"observer_institutions_protocol": "",
 		"observer_layout_version": Protocol.LAYOUT_SCHEMA_VERSION,
 	}
 
@@ -74,6 +75,9 @@ static func lines_from_body(body: Variant) -> Dictionary:
 	var research_modes := str(
 		body.get("observer_research_modes_protocol", "")
 	).strip_edges()
+	var institutions := str(
+		body.get("observer_institutions_protocol", "")
+	).strip_edges()
 	return {
 		"ok": true,
 		"application_version": application,
@@ -85,5 +89,6 @@ static func lines_from_body(body: Variant) -> Dictionary:
 		"observer_reserved_capabilities": reserved,
 		"observer_representation_protocols": representations,
 		"observer_research_modes_protocol": research_modes,
+		"observer_institutions_protocol": institutions,
 		"observer_layout_version": layout,
 	}

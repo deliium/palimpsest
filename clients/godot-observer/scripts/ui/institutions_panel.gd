@@ -1,0 +1,460 @@
+extends Control
+
+## Default-closed organization/institution explorer.
+
+signal closed
+signal boundary_selected(boundary: int)
+signal organization_selected(organization_id: String)
+signal tab_selected(tab: String)
+signal jump_requested(tick: int, sequence: int)
+
+const SourceScript := preload("res://scripts/net/institutions_source.gd")
+const View := preload("res://scripts/presentation/institutions_view.gd")
+const ObserverLog := preload("res://scripts/log.gd")
+
+const TABS: Array[String] = [
+	"Membership",
+	"Roles",
+	"Resources",
+	"Procedures",
+	"Decisions",
+	"Lineage",
+	"Disputes & rules",
+	"Agreements",
+	"Timeline",
+]
+const LANE_BY_TAB := {
+	"Membership": "membership",
+	"Roles": "roles",
+	"Resources": "resources",
+	"Procedures": "procedures",
+	"Decisions": "decisions",
+	"Lineage": "lineage",
+	"Disputes & rules": "disputes_rules",
+	"Agreements": "agreements",
+	"Timeline": "timeline",
+}
+
+var _source: Node
+var _directory: ItemList
+var _organizations: ItemList
+var _tabs: TabContainer
+var _lists: Dictionary = {}
+var _coverage: Label
+var _pin: Label
+var _jump: Button
+var _timeline_lane: OptionButton
+var _states: Dictionary = {}
+var _run_id := ""
+var _world_boundary := 0
+var _accepted_partial := false
+var _pin_boundary := -1
+var _revision := ""
+var _selected_org := ""
+var _selected_target: Dictionary = {}
+
+
+func _ready() -> void:
+	visible = false
+	_source = SourceScript.new()
+	_source.name = "InstitutionsSource"
+	add_child(_source)
+	_source.state_changed.connect(_on_states)
+	_source.busy_changed.connect(_on_busy)
+	_build()
+
+
+func configure(origin: String, token_resolver: Callable) -> void:
+	_source.configure(origin, token_resolver)
+
+
+func set_context(run_id: String, epoch: int, credential_generation: int) -> void:
+	_run_id = run_id
+	_source.set_context(run_id, epoch, credential_generation)
+	_clear_selection()
+
+
+func set_supported(supported: bool) -> void:
+	_source.set_supported(supported)
+	if not supported and visible:
+		close_panel()
+
+
+func set_credentials(debug_present: bool) -> void:
+	_source.set_credentials(debug_present)
+
+
+func set_perspective(active: bool, generation: int) -> void:
+	_source.set_perspective(active, generation)
+	if active:
+		_clear_selection()
+		if visible:
+			close_panel()
+
+
+func set_world_boundary(boundary: int, partial: bool) -> void:
+	_world_boundary = boundary
+	_accepted_partial = partial
+	_update_pin()
+
+
+func open_panel() -> void:
+	visible = true
+	_source.set_enabled(true)
+	if _run_id.is_empty():
+		return
+	_request_boundaries()
+
+
+func close_panel() -> void:
+	visible = false
+	_source.set_enabled(false)
+	_clear_selection()
+	closed.emit()
+
+
+func apply_states(states: Dictionary) -> void:
+	_on_states(states)
+
+
+func _build() -> void:
+	var root := VBoxContainer.new()
+	root.name = "InstitutionsRoot"
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(root)
+	var header := HBoxContainer.new()
+	root.add_child(header)
+	var title := Label.new()
+	title.text = "Institutions"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close := Button.new()
+	close.name = "InstitutionsClose"
+	close.text = "Close"
+	close.pressed.connect(close_panel)
+	header.add_child(close)
+	_pin = Label.new()
+	_pin.name = "InstitutionsPin"
+	_pin.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(_pin)
+	_coverage = Label.new()
+	_coverage.name = "InstitutionsCoverage"
+	_coverage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(_coverage)
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(body)
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(220, 0)
+	body.add_child(left)
+	var boundary_label := Label.new()
+	boundary_label.text = "Retained boundaries"
+	left.add_child(boundary_label)
+	_directory = ItemList.new()
+	_directory.name = "InstitutionBoundaries"
+	_directory.item_selected.connect(_on_boundary_selected)
+	left.add_child(_directory)
+	var org_label := Label.new()
+	org_label.text = "Organizations"
+	left.add_child(org_label)
+	_organizations = ItemList.new()
+	_organizations.name = "OrganizationList"
+	_organizations.item_selected.connect(_on_organization_selected)
+	left.add_child(_organizations)
+	_tabs = TabContainer.new()
+	_tabs.name = "InstitutionTabs"
+	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tabs.tab_changed.connect(_on_tab_changed)
+	body.add_child(_tabs)
+	for tab in TABS:
+		var page := VBoxContainer.new()
+		page.name = tab.replace(" ", "")
+		_tabs.add_child(page)
+		if tab == "Timeline":
+			_timeline_lane = OptionButton.new()
+			_timeline_lane.name = "InstitutionTimelineLane"
+			_timeline_lane.add_item("all")
+			for lane in LANE_BY_TAB.values():
+				if lane != "timeline":
+					_timeline_lane.add_item(str(lane))
+			_timeline_lane.item_selected.connect(
+				func(_index: int) -> void:
+					_request_lane(
+						"timeline",
+						(
+							_timeline_lane.get_item_text(_timeline_lane.selected).replace(" ", "_")
+							if _timeline_lane.selected > 0
+							else ""
+						)
+					)
+			)
+			page.add_child(_timeline_lane)
+		var list := ItemList.new()
+		list.name = "InstitutionRows_%s" % tab.replace(" ", "")
+		list.item_selected.connect(
+			func(index: int) -> void:
+				var metadata: Variant = list.get_item_metadata(index)
+				if typeof(metadata) == TYPE_DICTIONARY:
+					_on_row_selected(metadata)
+		)
+		page.add_child(list)
+		_lists[tab] = list
+		if tab == "Timeline":
+			_jump = Button.new()
+			_jump.name = "InstitutionJump"
+			_jump.text = "Jump to event"
+			_jump.disabled = true
+			_jump.pressed.connect(_on_jump)
+			page.add_child(_jump)
+
+
+func _request_boundaries() -> void:
+	(
+		_source
+		. request_page(
+			{
+				"family": "boundaries",
+				"boundary": 0,
+				"organization_id": null,
+				"lane": null,
+				"revision": null,
+				"limit": 25,
+			}
+		)
+	)
+
+
+func _on_boundary_selected(index: int) -> void:
+	var boundary := int(_directory.get_item_metadata(index))
+	_pin_boundary = boundary
+	_selected_org = ""
+	_revision = ""
+	_organizations.clear()
+	_clear_tabs()
+	boundary_selected.emit(boundary)
+	(
+		_source
+		. request_page(
+			{
+				"family": "organizations",
+				"boundary": boundary,
+				"organization_id": null,
+				"lane": null,
+				"revision": null,
+				"limit": 25,
+			}
+		)
+	)
+
+
+func _on_organization_selected(index: int) -> void:
+	_selected_org = str(_organizations.get_item_metadata(index))
+	_selected_target = {}
+	_jump.disabled = true
+	organization_selected.emit(_selected_org)
+	var state: Dictionary = _states.get("organizations|", {})
+	_revision = str(state.get("revision", ""))
+	_clear_tabs()
+	for tab in TABS:
+		_request_lane(LANE_BY_TAB[tab], "")
+
+
+func _request_lane(lane: String, sub_lane: String) -> void:
+	if _selected_org == "" or _pin_boundary < 0:
+		return
+	(
+		_source
+		. request_page(
+			{
+				"family": lane,
+				"boundary": _pin_boundary,
+				"organization_id": _selected_org,
+				"lane": sub_lane if lane == "timeline" and sub_lane != "" else null,
+				"revision": _revision,
+				"limit": 25,
+			}
+		)
+	)
+
+
+func _on_tab_changed(index: int) -> void:
+	var tab := _tabs.get_tab_title(index)
+	tab_selected.emit(tab)
+
+
+func _on_row_selected(row: Dictionary) -> void:
+	if _pin_boundary < 0 or _selected_org == "":
+		return
+	if str(row.get("kind", "")) != "dispute_rule":
+		return
+	_selected_target = {}
+	_jump.disabled = true
+	(
+		_source
+		. request_occurrence(
+			{
+				"boundary": _pin_boundary,
+				"revision": str(_states.get("organizations|", {}).get("revision", _revision)),
+				"organization_id": _selected_org,
+				"row_id": str(row.get("id", "")),
+			}
+		)
+	)
+
+
+func _on_jump() -> void:
+	if _selected_target.is_empty():
+		return
+	(
+		jump_requested
+		. emit(
+			int(_selected_target.get("tick", 0)),
+			int(_selected_target.get("sequence", 0)),
+		)
+	)
+
+
+func _on_states(states: Dictionary) -> void:
+	_states = states
+	if states.has("boundaries|"):
+		_apply_boundaries(states["boundaries|"])
+	if states.has("organizations|"):
+		_apply_organizations(states["organizations|"])
+	for key in states.keys():
+		if str(key).begins_with("occurrence:"):
+			_apply_occurrence(str(key), states[key])
+	for tab in TABS:
+		var lane := str(LANE_BY_TAB[tab])
+		var key := "%s|" % lane
+		if states.has(key) and tab != "Timeline":
+			_apply_rows(tab, states[key])
+	var timeline_key := "timeline|"
+	if states.has(timeline_key):
+		_apply_rows("Timeline", states[timeline_key])
+	_refresh_coverage()
+
+
+func _apply_boundaries(state: Dictionary) -> void:
+	var selected := _pin_boundary
+	_directory.clear()
+	for row in state.get("rows", []):
+		var data: Dictionary = row.get("data", {})
+		var boundary := int(data.get("boundary", 0))
+		_directory.add_item("Boundary %d" % boundary)
+		_directory.set_item_metadata(_directory.item_count - 1, boundary)
+		var partial := int(boundary) > _world_boundary or _accepted_partial
+		if boundary <= _world_boundary and not partial and selected < 0:
+			_directory.select(_directory.item_count - 1)
+			call_deferred("_on_boundary_selected", _directory.item_count - 1)
+
+
+func _apply_organizations(state: Dictionary) -> void:
+	_organizations.clear()
+	for row in state.get("rows", []):
+		var id := str(row.get("id", ""))
+		_organizations.add_item(id)
+		_organizations.set_item_metadata(_organizations.item_count - 1, id)
+	_revision = str(state.get("revision", ""))
+	if _organizations.item_count > 0 and _selected_org == "":
+		_organizations.select(0)
+		call_deferred("_on_organization_selected", 0)
+
+
+func _apply_rows(tab: String, state: Dictionary) -> void:
+	var list: ItemList = _lists[tab]
+	list.clear()
+	for row in state.get("rows", []):
+		var label := str(row.get("kind", ""))
+		if row.get("family", null) != null:
+			label = "%s/%s" % [str(row["family"]), label]
+		list.add_item(label)
+		list.set_item_metadata(list.item_count - 1, row)
+	var lineage := View.build_lineage(state.get("rows", []))
+	if tab == "Lineage" and not lineage.get("junctions", []).is_empty():
+		list.add_item(View.text_equivalent(lineage))
+	var tracks := View.build_role_tracks(state.get("rows", []))
+	if tab == "Roles" and int(tracks.get("count", 0)) > 0:
+		list.add_item("role tracks: %d" % int(tracks["count"]))
+
+
+func _apply_occurrence(key: String, state: Dictionary) -> void:
+	if str(state.get("availability", "")) != "available":
+		_jump.disabled = true
+		return
+	_selected_target = state.get("target", {})
+	_jump.disabled = _selected_target.is_empty()
+	(
+		ObserverLog
+		. debug(
+			"ui",
+			(
+				"institutions_occurrence row=%s available=%s"
+				% [
+					key,
+					str(not _selected_target.is_empty()),
+				]
+			),
+		)
+	)
+
+
+func _clear_tabs() -> void:
+	for list in _lists.values():
+		list.clear()
+	_selected_target = {}
+	if _jump != null:
+		_jump.disabled = true
+
+
+func _clear_selection() -> void:
+	_pin_boundary = -1
+	_selected_org = ""
+	_revision = ""
+	_directory.clear()
+	_organizations.clear()
+	_clear_tabs()
+	_states = {}
+	_update_pin()
+
+
+func _refresh_coverage() -> void:
+	var parts: Array = []
+	for tab in TABS:
+		var key := "%s|" % str(LANE_BY_TAB[tab])
+		if not _states.has(key):
+			continue
+		var state: Dictionary = _states[key]
+		(
+			parts
+			. append(
+				(
+					"%s=%s/%d"
+					% [
+						str(LANE_BY_TAB[tab]),
+						str(state.get("availability", "unavailable")),
+						(state.get("rows", []) as Array).size(),
+					]
+				)
+			)
+		)
+	_coverage.text = ", ".join(parts)
+	_update_pin()
+
+
+func _update_pin() -> void:
+	if _pin.is_null():
+		return
+	if _pin_boundary >= 0:
+		_pin.text = (
+			"Evidence at boundary %d · World at boundary %d"
+			% [
+				_pin_boundary,
+				_world_boundary,
+			]
+		)
+	else:
+		_pin.text = "Select a retained boundary"
+
+
+func _on_busy(busy: bool) -> void:
+	ObserverLog.debug("ui", "institutions_busy busy=%s" % busy)
