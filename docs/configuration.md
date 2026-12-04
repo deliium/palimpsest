@@ -799,3 +799,19 @@ Exactly one setting or a short cursor key fails settings validation. Six
 GET-only `/v1/simulations/{run_id}/science-diffusion` routes require
 `SUBJECTIVE_DEBUG`; unconfigured reads return
 `503 science_diffusion_disabled`.
+
+## Institution explorer reader (V4-61)
+
+Optional V4-61 institution-explorer evidence is read from an explicit
+finished-boundary publication. Runtime execution never writes it implicitly.
+
+| Variable | Purpose |
+| --- | --- |
+| `PALIMPSEST_OBSERVER_INSTITUTIONS_ROOT` | Reader-only root for `observer-institutions-publication-v1` bodies and their validated index. Absent leaves the two institution routes unavailable. |
+| `PALIMPSEST_OBSERVER_INSTITUTIONS_CURSOR_KEY` | Signing key of at least 32 UTF-8 bytes for `observer-institutions-page-v1` continuations. Required with the root. |
+
+Both routes require `SUBJECTIVE_DEBUG`; objective inspection alone cannot read
+them. `/version` advertises `observer-institutions-v1` only while the service is
+attached and debug is enabled. Setting the root and key does not create
+evidence; publish with
+`research_runner.observer_institutions_composition.publish_observer_institutions`.

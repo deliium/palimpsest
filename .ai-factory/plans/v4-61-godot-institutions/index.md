@@ -127,3 +127,25 @@ Authority: The original request sets feature scope; `AGENTS.md`, the project rul
 - The timeline distinguishes committed delivery or acts from claims, proposals, responses and analytical transitions. A resolution is displayed as attributed status and has no moral or adjudicative meaning.
 - Event jumps require an exact ordinarily visible occurrence, active authorization and explicit action; inspecting an organization and browsing its lineage never seeks or starts/stops playback.
 - Verified positive native-publication → API → Godot Web interaction, feature-off/restricted paths, static/architecture and pinned Godot lanes are reported separately with blockers for any unexecuted lane. Documentation reflects exact contracts and M8 remains open.
+
+## Verification Receipt
+
+Executed locally on 2026-12-04 after `feat(observer)` and `feat(godot)` commits:
+
+- New Python unit lanes: `tests/unit/test_observer_institutions_projection.py`,
+  `test_observer_institutions_composition.py`, `test_observer_institutions_store.py`,
+  `test_observer_institutions_api.py` — 36 passed.
+- Combined targeted + architecture lane: 885 passed, 1 skipped.
+- `ruff check src tests`: clean. `mypy src`: clean. `lint-imports`: 25 kept, 0 broken.
+- V1 regression, V2 scientific invariants, observer API and presentation static
+  suites passed.
+
+Unexecuted lanes:
+
+- Pinned Godot `4.7.2-stable` editor import and `res://tests/run_protocol.gd`.
+- Web export and Compose/Playwright `v461` acceptance.
+- Real durable runner → journal → institution sidecar integration case.
+
+The full `tests/unit` run currently reports 16 pre-existing failures unrelated to
+this bundle (runner v68 pin guards, stale baseline doc assertions, and unrelated
+runner/event tests).
