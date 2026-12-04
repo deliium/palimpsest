@@ -23,6 +23,7 @@ const ObserverLog := preload("res://scripts/log.gd")
 func _ready() -> void:
 	_apply.pressed.connect(_on_apply)
 	_clear.pressed.connect(_on_clear)
+	call_deferred("log_acceptance_controls")
 	if _location_id != null:
 		_location_id.text_submitted.connect(func(value: String) -> void:
 			location_focus_requested.emit(value.strip_edges())
@@ -70,6 +71,7 @@ func set_follow_location(enabled: bool) -> void:
 
 func _on_apply() -> void:
 	var selected := agent_id()
+	ObserverLog.debug("ui", "perspective_apply_requested agent_id=%s" % selected)
 	if selected.is_empty():
 		return
 	ObserverLog.debug("ui", "perspective_requested agent_id=%s" % selected)
@@ -79,3 +81,23 @@ func _on_apply() -> void:
 func _on_clear() -> void:
 	ObserverLog.debug("ui", "perspective_cleared")
 	labels_cleared.emit()
+
+
+func log_acceptance_controls() -> void:
+	var controls: Array = [
+		["perspective_agent_id", _agent_id],
+		["perspective_apply", _apply],
+		["perspective_clear", _clear],
+	]
+	for entry in controls:
+		var control: Variant = entry[1]
+		if control == null or not (control is Control) or not control.visible:
+			continue
+		var rect: Rect2 = control.get_global_rect()
+		ObserverLog.debug(
+			"ui",
+			"control id=%s x=%s y=%s w=%s h=%s" % [
+				entry[0], rect.position.x, rect.position.y,
+				rect.size.x, rect.size.y,
+			],
+		)

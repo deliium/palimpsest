@@ -202,12 +202,14 @@ func _ready() -> void:
 	_economy_source.set_supported(true)
 	_economy_source.state_changed.connect(_on_economy_changed)
 	_economy_source.catalog_changed.connect(_on_economy_catalog)
-	_research_modes_source = ResearchModesSource.new()
-	_research_modes_source.name = "ResearchModesSource"
-	add_child(_research_modes_source)
-	_research_modes_source.configure(Origin.resolve(), func(capability: String) -> String:
-		return _session._token_for(capability)
-	)
+	_research_modes_source = _session.research_modes
+	if _research_modes_source == null:
+		_research_modes_source = ResearchModesSource.new()
+		_research_modes_source.name = "ResearchModesSource"
+		add_child(_research_modes_source)
+		_research_modes_source.configure(Origin.resolve(), func(capability: String) -> String:
+			return _session._token_for(capability)
+		)
 	_research_modes_source.state_changed.connect(_on_research_modes_changed)
 	_research_modes_source.busy_changed.connect(_ui.set_research_modes_busy)
 	_research_occurrences_source = ResearchOccurrencesSource.new()
@@ -2606,7 +2608,11 @@ func _on_research_modes_toggled(enabled: bool) -> void:
 		_ecology_managed_rows = []
 		if _ecology_levels_source != null:
 			_ecology_levels_source.invalidate()
+		ObserverLog.debug("main", "research_modes_workspace_cleared reason=toggle")
 		return
+	if _session != null:
+		_session.research_focus.clear("research_modes")
+		_ui.set_research_focus({})
 	_request_research_modes()
 
 
@@ -2648,12 +2654,17 @@ func _request_research_modes() -> void:
 	var window_start := maxi(0, tick - 32)
 	_ui.set_research_modes_scope(tick, window_start)
 	for family in _research_modes_families():
-		_research_modes_source.request_scope({
+		var query := {
 			"family": family,
 			"boundary": tick,
-			"window_start": window_start,
 			"limit": 25,
-		}, true)
+		}
+		if family in [
+			"epidemic_symptoms", "epidemic_spread",
+			"ecology_changes", "ecology_disasters",
+		]:
+			query["window_start"] = window_start
+		_research_modes_source.request_scope(query, true)
 	if _research_occurrences_source != null:
 		_research_occurrences_source.set_context(
 			_session.run_id, _session._http_epoch, _session._credential_generation
@@ -2761,6 +2772,18 @@ func _rebuild_research_modes_layout() -> void:
 		merged["labels"].append_array(levels.get("labels", []))
 		merged["unplaced"] = int(merged["unplaced"]) + int(levels.get("unplaced", 0))
 	_world.set_research_modes_layout(merged)
+	ObserverLog.debug(
+		"main",
+		(
+			"research_modes_rendered mode=%s boundary=%s glyphs=%d labels=%d "
+			+ "unplaced=%d omitted=%d"
+		) % [
+			_research_mode, _research_modes_tick(),
+			(merged["glyphs"] as Array).size(),
+			(merged["labels"] as Array).size(),
+			int(merged["unplaced"]), int(merged["omitted"]),
+		],
+	)
 
 
 func _on_research_jump_requested(row_id: String, tick: int) -> void:
@@ -2782,6 +2805,14 @@ func _on_research_history_play() -> void:
 	_research_history_playing = true
 	_research_history_wait_started = Time.get_ticks_msec()
 	_ui.set_research_history_active(true)
+	ObserverLog.debug(
+		"main",
+		"research_history_play history=%s displayed=%s head=%s" % [
+			bool(_session._history_mode),
+			int(_session.history_runtime_snapshot().get("displayed_tick", -1)),
+			int(_session.history_runtime_snapshot().get("head", -1)),
+		],
+	)
 	if _research_history_timer != null:
 		_research_history_timer.start()
 
@@ -2791,6 +2822,7 @@ func _on_research_history_pause() -> void:
 	if _research_history_timer != null:
 		_research_history_timer.stop()
 	_ui.set_research_history_active(false)
+	ObserverLog.debug("main", "research_history_pause")
 
 
 func _on_research_history_step() -> void:
@@ -2800,6 +2832,12 @@ func _on_research_history_step() -> void:
 	var displayed := int(state.get("displayed_tick", -1))
 	var head := int(state.get("head", -1))
 	var ready := str(state.get("state", "")) == "ready"
+	ObserverLog.debug(
+		"main",
+		"research_history_step displayed=%s head=%s ready=%s pending=%s" % [
+			displayed, head, ready, int(state.get("pending", 0)),
+		],
+	)
 	if displayed >= head and head >= 0:
 		_on_research_history_pause()
 		return

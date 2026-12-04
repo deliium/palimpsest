@@ -1046,6 +1046,8 @@ func set_research_modes_visible(enabled: bool) -> void:
 		panel.visible = enabled
 		if enabled and panel.get_parent() != null:
 			panel.get_parent().move_child(panel, -1)
+		if enabled and panel.has_method("log_acceptance_controls"):
+			panel.call_deferred("log_acceptance_controls")
 	if not enabled:
 		clear_research_modes()
 

@@ -1189,3 +1189,15 @@ PALIMPSEST_V3_ACCEPTANCE_REQUIRED=1 uv run --frozen --python 3.12.14 pytest -m c
 
 The Godot and browser lanes require a pinned `4.7.2-stable` binary, Docker and
 Playwright. Record a missing prerequisite as skipped rather than passed.
+
+The four v460 Compose lanes run against a published image built from this
+revision (`PALIMPSEST_API_IMAGE=palimpsest-api:v460-task8`): the two API/browser
+open lanes plus `test_v460_browser_research_modes_history` (all four retained
+science families, a reference-layout ecology/disaster run, reverse/forward
+history) and `test_v460_browser_research_modes_agent_isolation` (32-tick
+reference-layout disease run, held privileged response, perspective clearing
+and owner switching). The four retained science roots are mounted read-only;
+the harness seeds and anchors each native publication on the host. Qualifying
+this lane also covers durable run creation for active V4 write pairs,
+disaster-pair environment decoding, per-family latest-wins research requests,
+and the research-panel focus/playback layout.

@@ -202,6 +202,23 @@ ACCEPTED_PERSISTENCE_CODEC_VERSIONS: Final[frozenset[str]] = frozenset(
 _SHA256_HEX_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
 _HASH_PREFIX_LEN: Final[int] = 8
 
+# Active non-legacy write pairs.  These are selected by
+# ``checkpoint_schema_for_production`` when an optional V3/V4 channel is active;
+# the run-create contract must accept the same exact pairs or a durable channel
+# run cannot be bootstrapped.
+_ACTIVE_WRITE_PAIRS: Final[frozenset[tuple[int, str]]] = frozenset(
+    {
+        (EVENT_SCHEMA_REPLAY_V22, "v20"),
+        (EVENT_SCHEMA_REPLAY_V23, "v21"),
+        (24, "v22"),
+        (25, "v23"),
+        (26, "v24"),
+        (27, "v25"),
+        (28, "v26"),
+        (29, "v27"),
+    }
+)
+
 __all__ = [
     "ACCEPTED_EVENT_SCHEMA_VERSIONS",
     "ACCEPTED_PERSISTENCE_CODEC_VERSIONS",
@@ -1858,6 +1875,10 @@ class RunCreateRequest:
             self.event_schema_version == EVENT_SCHEMA_REPLAY_V10
             and self.persistence_codec_version == "v7"
         )
+        active_write_pair = (
+            self.event_schema_version,
+            self.persistence_codec_version,
+        ) in _ACTIVE_WRITE_PAIRS
         object.__setattr__(
             self,
             "event_schema_version",
@@ -1874,6 +1895,8 @@ class RunCreateRequest:
                 if dynamics_checkpoint
                 else EVENT_SCHEMA_REPLAY_V6
                 if production_checkpoint
+                else self.event_schema_version
+                if active_write_pair
                 else _require_write_schema_version(
                     "RunCreateRequest.event_schema_version", self.event_schema_version
                 )
@@ -1906,6 +1929,8 @@ class RunCreateRequest:
                 if dynamics_checkpoint
                 else "v3"
                 if production_checkpoint
+                else self.persistence_codec_version
+                if active_write_pair
                 else _require_write_persistence_codec_version(
                     "RunCreateRequest.persistence_codec_version",
                     self.persistence_codec_version,

@@ -284,19 +284,19 @@ def _generational_stack(
             "      - type: bind",
             f"        source: {hypotheses_root}",
             "        target: /hypotheses",
-            "        read_only: false",
+            "        read_only: true",
             "      - type: bind",
             f"        source: {models_root}",
             "        target: /models",
-            "        read_only: false",
+            "        read_only: true",
             "      - type: bind",
             f"        source: {diffusion_root}",
             "        target: /diffusion",
-            "        read_only: false",
+            "        read_only: true",
             "      - type: bind",
             f"        source: {theories_root}",
             "        target: /theories",
-            "        read_only: false",
+            "        read_only: true",
             "      - type: bind",
             f"        source: {diplomacy_conflict_root}",
             "        target: /observer-diplomacy",
@@ -412,6 +412,14 @@ def _generational_stack(
 def published_generational_stack(
     tmp_path: Path,
 ) -> Iterator[GenerationalStack]:
+    yield from _generational_stack(tmp_path, lineage_enabled=True)
+
+
+@pytest.fixture
+def published_research_modes_stack(
+    tmp_path: Path,
+) -> Iterator[GenerationalStack]:
+    """Published image with all four retained science roots mounted."""
     yield from _generational_stack(tmp_path, lineage_enabled=True)
 
 

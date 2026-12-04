@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
 import subprocess
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -17,16 +19,27 @@ import pytest
 from experiments.observer_diplomacy_conflict_publication import (
     publish_observer_diplomacy_conflict_evidence,
 )
+from experiments.reference_scenario import build_reference_scenario
 from infrastructure.settings import redact_secrets
 from persistence.borders_filesystem import create_borders_publisher
+from persistence.competing_theories_filesystem import (
+    FilesystemCompetingTheoriesStore,
+)
 from persistence.observer_diplomacy_conflict_filesystem import (
     create_observer_diplomacy_conflict_writer,
 )
 from persistence.organized_conflict_filesystem import (
     create_organized_conflict_publisher,
 )
+from persistence.science_diffusion_filesystem import (
+    FilesystemScienceDiffusionStore,
+)
 from persistence.scientific_hypotheses_filesystem import (
     scientific_hypotheses_store_publisher,
+)
+from persistence.scientific_models_filesystem import (
+    ScientificModelsStoreOptions,
+    scientific_models_store_publisher,
 )
 from simulation.borders_codec import finalize_borders_snapshot
 from simulation.borders_models import (
@@ -37,6 +50,18 @@ from simulation.borders_models import (
     BordersSnapshot,
     BordersSummaryRow,
 )
+from simulation.competing_theories_codec import competing_theories_digest
+from simulation.competing_theories_models import (
+    CompetingTheoriesSnapshot,
+    TheorySnapshotRow,
+)
+from simulation.disasters_config import DisastersSpec
+from simulation.disease_config import DISEASE_POLICY_ID, DiseaseMechanicsSpec
+from simulation.ecological_resources_config import (
+    ECOLOGICAL_RESOURCES_POLICY_ID,
+    EcologicalResourceNodeSpec,
+    EcologicalResourcesSpec,
+)
 from simulation.observer_diplomacy_conflict_evidence import (
     ObserverDiplomacyConflictEvidence,
     ObserverDiplomacyConflictLink,
@@ -45,6 +70,7 @@ from simulation.observer_diplomacy_conflict_evidence import (
 )
 from simulation.observer_evidence_anchor import (
     ObserverEvidenceAnchor,
+    write_observer_evidence_anchor,
     write_observer_research_anchor,
 )
 from simulation.observer_research_modes import ObserverResearchFamily
@@ -58,6 +84,21 @@ from simulation.organized_conflict_models import (
     OrganizedConflictSnapshot,
     OrganizedConflictSummaryRow,
 )
+from simulation.runner_models import (
+    RUNNER_SCHEMA_VERSION_V58,
+    RUNNER_SCHEMA_VERSION_V63,
+    RunnerStopPolicy,
+    example_collective_projects_spec,
+)
+from simulation.science_diffusion_codec import (
+    science_diffusion_digest,
+    science_diffusion_publication_id,
+)
+from simulation.science_diffusion_models import (
+    ScienceDiffusionSnapshot,
+    TransmissionRow,
+    VersionRow,
+)
 from simulation.scientific_hypotheses_codec import (
     finalize_scientific_hypotheses_snapshot,
 )
@@ -68,6 +109,11 @@ from simulation.scientific_hypotheses_models import (
     ScientificHypothesisRecord,
     ScientificHypothesisSummaryRecord,
 )
+from simulation.scientific_models_codec import scientific_models_snapshot_digest
+from simulation.scientific_models_models import (
+    ScientificModelRow,
+    ScientificModelsSnapshot,
+)
 from tests.compose.conftest import (
     GenerationalStack,
     docker_cli,
@@ -76,6 +122,15 @@ from tests.compose.conftest import (
     stack_api_logs,
 )
 from tests.compose.start_generational import start_generational
+from tests.fakes.resilience_disaster_fixture import (
+    DISASTERS_POLICY_ID,
+    drought_loss_rule,
+    drought_schedule_entry,
+)
+from world.environment import example_environmental_dynamics
+from world.identifiers import EntityId
+from world.production import example_production_catalog
+from world.supply_chain import supply_chain_production_catalog
 
 pytestmark = pytest.mark.compose
 
@@ -83,6 +138,15 @@ _LOGGER = logging.getLogger("palimpsest.compose.civilization_browser")
 _CONTROL_RE = re.compile(
     r"control id=(?P<id>\S+) x=(?P<x>[-\d.]+) y=(?P<y>[-\d.]+) "
     r"w=(?P<w>[-\d.]+) h=(?P<h>[-\d.]+)"
+)
+_RESEARCH_STATE_RE = re.compile(
+    r"research_modes_state mode=(?P<mode>\S+) boundary=(?P<boundary>\d+) "
+    r"rows=(?P<rows>\d+) lanes=(?P<lanes>\S*)"
+)
+_RESEARCH_RENDER_RE = re.compile(
+    r"research_modes_rendered mode=(?P<mode>\S+) boundary=(?P<boundary>[-\d]+) "
+    r"glyphs=(?P<glyphs>\d+) labels=(?P<labels>\d+) "
+    r"unplaced=(?P<unplaced>\d+) omitted=(?P<omitted>\d+)"
 )
 
 
@@ -106,6 +170,64 @@ def _click(page: Any, console: list[str], control_id: str) -> None:
     if rect is None:
         pytest.fail(f"control missing id={control_id}")
     page.mouse.click(min(rect[0] + rect[2] / 2.0, 1270.0), rect[1] + rect[3] / 2.0)
+
+
+def _wait_research_state(
+    page: Any,
+    console: list[str],
+    *,
+    mode: str,
+    predicate: Callable[[dict[str, str]], bool] = lambda _values: True,
+    timeout: float = 30.0,
+) -> dict[str, str]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for line in reversed(console):
+            match = _RESEARCH_STATE_RE.search(line)
+            if match is None or match.group("mode") != mode:
+                continue
+            values = match.groupdict()
+            if predicate(values):
+                return values
+        page.wait_for_timeout(100)
+    pytest.fail(
+        redact_secrets(
+            "\n".join(
+                line
+                for line in console
+                if "research" in line or "perspective" in line
+            )
+        )
+    )
+
+
+def _wait_research_render(
+    page: Any,
+    console: list[str],
+    *,
+    mode: str,
+    min_glyphs: int = 0,
+    timeout: float = 30.0,
+) -> dict[str, str]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for line in reversed(console):
+            match = _RESEARCH_RENDER_RE.search(line)
+            if match is None or match.group("mode") != mode:
+                continue
+            values = match.groupdict()
+            if int(values["glyphs"]) >= min_glyphs:
+                return values
+        page.wait_for_timeout(100)
+    pytest.fail(
+        redact_secrets(
+            "\n".join(
+                line
+                for line in console
+                if "research" in line or "perspective" in line
+            )
+        )
+    )
 
 
 def _authenticate(
@@ -158,6 +280,22 @@ def _wait_for(
             return
         page.wait_for_timeout(100)
     pytest.fail(redact_secrets("\n".join(console[-100:])))
+
+
+def _wait_for_since(
+    console: list[str],
+    page: Any,
+    predicate: Callable[[str], bool],
+    start: int,
+    *,
+    timeout: float = 30.0,
+) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate("\n".join(console[start:])):
+            return
+        page.wait_for_timeout(100)
+    pytest.fail(redact_secrets("\n".join(console[-200:])))
 
 
 def _rendered_values(console: list[str]) -> dict[str, str]:
@@ -2337,6 +2475,7 @@ def test_v458_browser_diplomacy_conflict_selection(
             _authenticate(page, console, stack)
             _wait_for(console, page, lambda text: "map_built" in text)
             _wait_for(console, page, lambda text: "version_loaded" in text)
+            page.keyboard.press("Escape")
             assert not any(
                 "/observer/diplomacy-conflict" in str(item["path"]) for item in requests
             ), "the closed panel must not request evidence"
@@ -2518,7 +2657,11 @@ def _commit_hash_before(
 
 
 def _seed_hypothesis(
-    stack: GenerationalStack, *, run_id: str, boundary: int
+    stack: GenerationalStack,
+    *,
+    run_id: str,
+    boundary: int,
+    declared_location_id: str | None = None,
 ) -> None:
     predecessor = _commit_hash_before(stack, run_id, boundary)
     print("v460_seed", run_id, boundary, predecessor)
@@ -2547,8 +2690,12 @@ def _seed_hypothesis(
         status="supported",
         predicted_outcome="success",
         confidence_milli=500,
-        condition_count=0,
-        condition_pairs=(),
+        condition_count=1 if declared_location_id else 0,
+        condition_pairs=(
+            (("location", declared_location_id),)
+            if declared_location_id
+            else ()
+        ),
         support_count=1,
         contradiction_count=0,
         revision_count=0,
@@ -2582,6 +2729,280 @@ def _seed_hypothesis(
     )
     for path in stack.hypotheses_root.rglob("*"):
         path.chmod(0o755 if path.is_dir() else 0o644)
+
+
+def _seed_science_publications(
+    stack: GenerationalStack,
+    *,
+    run_id: str,
+    boundary: int,
+    declared_location_id: str,
+) -> None:
+    """Publish all four retained science families at one proved boundary."""
+
+    predecessor = _commit_hash_before(stack, run_id, boundary)
+    _seed_hypothesis(
+        stack,
+        run_id=run_id,
+        boundary=boundary,
+        declared_location_id=declared_location_id,
+    )
+    assert stack.models_root is not None
+    assert stack.diffusion_root is not None
+    assert stack.theories_root is not None
+
+    model = ScientificModelRow(
+        owner_token="o" * 32,
+        model_token="m" * 32,
+        hypothesis_token="h" * 32,
+        target_kind="resource_quantity",
+        unit_token="liters",
+        horizon_ticks=2,
+        predictor_variant="baseline",
+        lifecycle="active",
+        revision_tokens=(),
+    )
+    models = ScientificModelsSnapshot(
+        schema_version="scientific-models-snapshot-v1",
+        policy_version="scientific-models-publication.v1",
+        run_token=run_id,
+        publication_id=f"spub-{boundary:010d}",
+        finalized_through_tick=boundary,
+        coverage_status="complete",
+        models=(model,),
+    )
+    receipt = scientific_models_store_publisher(
+        stack.models_root,
+        options=ScientificModelsStoreOptions(enabled=True),
+    ).publish(models)
+    assert receipt.stored, receipt
+    write_observer_evidence_anchor(
+        stack.models_root,
+        ObserverEvidenceAnchor(
+            run_id=run_id,
+            publication_id=models.publication_id,
+            publication_digest=scientific_models_snapshot_digest(models),
+            boundary_tick=boundary,
+            predecessor_commit_hash=predecessor,
+        ),
+    )
+
+    diffusion_draft = ScienceDiffusionSnapshot(
+        run_id=run_id,
+        publication_id="sdf-" + "0" * 64,
+        policy_version="science-diffusion-policy.v1",
+        input_revision="2" * 64,
+        boundary_tick=boundary,
+        versions=(
+            VersionRow(
+                row_key="v1",
+                kind="hypothesis",
+                revision_index=0,
+                first_observed_boundary=0,
+            ),
+            VersionRow(
+                row_key="v2",
+                kind="hypothesis",
+                revision_index=1,
+                first_observed_boundary=0,
+            ),
+        ),
+        transmissions=(
+            TransmissionRow(
+                row_key="t1",
+                occurrence_key="occ1",
+                tick=0,
+                confirmation_boundary=1,
+                stage="teach",
+                from_version_key="v1",
+                to_version_key="v2",
+                source_owner_key="owner-a",
+                recipient_owner_key="owner-b",
+                carrier_kind="speech",
+                carrier_key="talk-1",
+                content_revision=0,
+                context_flags=(),
+                exclusions=(),
+            ),
+        ),
+    )
+    diffusion = replace(
+        diffusion_draft,
+        publication_id=science_diffusion_publication_id(diffusion_draft),
+    )
+    diffusion_receipt = FilesystemScienceDiffusionStore(
+        stack.diffusion_root
+    ).publish(diffusion)
+    assert diffusion_receipt.stored, diffusion_receipt
+    write_observer_research_anchor(
+        stack.diffusion_root,
+        ObserverResearchFamily.SCIENCE_DIFFUSION,
+        ObserverEvidenceAnchor(
+            run_id=run_id,
+            publication_id=diffusion.publication_id,
+            publication_digest=science_diffusion_digest(diffusion),
+            boundary_tick=boundary,
+            predecessor_commit_hash=predecessor,
+        ),
+    )
+
+    theory = CompetingTheoriesSnapshot(
+        run_id=run_id,
+        publication_id="cth-" + "3" * 32,
+        support=(
+            TheorySnapshotRow(
+                section="support",
+                window_start=0,
+                window_end=1,
+                theory_id="theory-a",
+                row_key="support-1",
+                fields=(
+                    ("support_type", "declared"),
+                    ("stance", "support"),
+                    ("supporter_token", "owner-a"),
+                ),
+            ),
+        ),
+    )
+    theory_receipt = FilesystemCompetingTheoriesStore(
+        stack.theories_root
+    ).publish(theory)
+    assert theory_receipt.status == "published", theory_receipt
+    write_observer_research_anchor(
+        stack.theories_root,
+        ObserverResearchFamily.SCIENCE_THEORIES,
+        ObserverEvidenceAnchor(
+            run_id=run_id,
+            publication_id=theory.publication_id,
+            publication_digest=competing_theories_digest(theory),
+            boundary_tick=boundary,
+            predecessor_commit_hash=predecessor,
+        ),
+    )
+    for root in (stack.diffusion_root, stack.theories_root, stack.models_root):
+        for path in root.rglob("*"):
+            path.chmod(0o755 if path.is_dir() else 0o644)
+
+
+def _start_config_run(
+    stack: GenerationalStack,
+    *,
+    config: object,
+    run_id: str,
+) -> None:
+    from simulation.runner_serialization import (
+        encode_runner_config,
+        runner_config_fingerprint,
+    )
+
+    payload = encode_runner_config(config)  # type: ignore[arg-type]
+    body = {
+        "run_id": run_id,
+        "config_schema_version": config.schema_version,  # type: ignore[attr-defined]
+        "config_fingerprint": runner_config_fingerprint(config),  # type: ignore[arg-type]
+        "config_payload_b64": base64.b64encode(payload).decode("ascii"),
+    }
+    control = {"x-palimpsest-token": stack.control_token}
+    with httpx.Client(base_url=stack.base_url, timeout=120.0) as client:
+        created = client.post("/v1/simulations", json=body, headers=control)
+        if created.status_code not in {200, 201}:
+            pytest.fail(
+                redact_secrets(
+                    created.text + "\n--- API ---\n" + stack_api_logs(stack)
+                )
+            )
+        started = client.post(f"/v1/simulations/{run_id}/start", headers=control)
+        if started.status_code not in {200, 202}:
+            pytest.fail(redact_secrets(started.text))
+        for _ in range(int(config.stop_policy.max_ticks)):  # type: ignore[attr-defined]
+            ticked = client.post(f"/v1/simulations/{run_id}/tick", headers=control)
+            if ticked.status_code != 200:
+                pytest.fail(redact_secrets(ticked.text))
+
+
+def _start_drought_run(
+    stack: GenerationalStack,
+) -> tuple[str, int]:
+    run_id = "v460-drought"
+    base = build_reference_scenario().config
+    resource_ids = ("res-grove-food", "res-spring-water")
+    nodes = tuple(
+        EcologicalResourceNodeSpec(
+            resource_id=EntityId(resource_id),
+            minimum_capacity_tenths=5,
+            withdrawal_allowance_tenths=0,
+            recovery_tenths_per_idle_tick=1,
+        )
+        for resource_id in resource_ids
+    )
+    config = replace(
+        base,
+        schema_version=RUNNER_SCHEMA_VERSION_V63,
+        stop_policy=RunnerStopPolicy(max_ticks=8),
+        environmental_dynamics=example_environmental_dynamics(),
+        agents=tuple(
+            replace(
+                agent,
+                cognition=replace(
+                    agent.cognition,
+                    production_catalog=supply_chain_production_catalog(
+                        example_production_catalog()
+                    ),
+                ),
+            )
+            for agent in base.agents
+        ),
+        ecological_resources=EcologicalResourcesSpec(
+            policy_id=ECOLOGICAL_RESOURCES_POLICY_ID,
+            nodes=nodes,
+        ),
+        disasters=DisastersSpec(
+            policy_id=DISASTERS_POLICY_ID,
+            rules=(drought_loss_rule(resource_id="res-spring-water"),),
+            schedule=(drought_schedule_entry(),),
+        ),
+        v4_capability_flags=replace(
+            base.v4_capability_flags,
+            supply_chains=True,
+            ecological_feedback=True,
+            disasters=True,
+        ),
+    )
+    _start_config_run(stack, config=config, run_id=run_id)
+    return run_id, 8
+
+
+def _start_disease_run(
+    stack: GenerationalStack,
+    *,
+    max_ticks: int = 32,
+) -> tuple[str, int]:
+    base = build_reference_scenario().config
+    config = replace(
+        base,
+        schema_version=RUNNER_SCHEMA_VERSION_V58,
+        stop_policy=RunnerStopPolicy(max_ticks=max_ticks),
+        collective_projects=example_collective_projects_spec(),
+        disease_mechanics=DiseaseMechanicsSpec(
+            policy_id=DISEASE_POLICY_ID,
+            initial_latent_entity_ids=(EntityId("body-mira"),),
+            exposure_chance_milli=1000,
+            transmission_chance_milli=1000,
+            symptom_chance_milli=1000,
+            mortality_chance_milli=0,
+            latent_ticks=1,
+            active_ticks=2,
+            immunity_after_recovery=True,
+        ),
+        v4_capability_flags=replace(
+            base.v4_capability_flags,
+            epidemics=True,
+            infrastructure_networks=True,
+        ),
+    )
+    run_id = "v460-disease"
+    _start_config_run(stack, config=config, run_id=run_id)
+    return run_id, max_ticks
 
 
 def test_v460_research_modes_authorization_and_history(
@@ -2718,6 +3139,17 @@ def test_v460_browser_research_modes_open_and_request(
                     else None
                 ),
             )
+            page.on(
+                "response",
+                lambda response: (
+                    console.append(
+                        f"v460_response path={urlsplit(response.url).path} "
+                        f"status={response.status}"
+                    )
+                    if "research-modes" in response.url
+                    else None
+                ),
+            )
             page.goto(
                 f"{stack.base_url}/?run_id={run_id}",
                 wait_until="domcontentloaded",
@@ -2747,6 +3179,309 @@ def test_v460_browser_research_modes_open_and_request(
                 for item in research
             )
             assert any("boundary=" in str(item["query"]) for item in research)
+            browser.close()
+    except BaseException:
+        pytest.fail(redact_secrets("\n".join(console[-2000:])))
+
+
+def test_v460_browser_research_modes_history(
+    published_research_modes_stack: GenerationalStack,
+) -> None:
+    """SCIENCE and ECOLOGY draw real retained/replayed evidence across history."""
+
+    stack = published_research_modes_stack
+    run_id, boundary = _start_drought_run(stack)
+    _seed_science_publications(
+        stack,
+        run_id=run_id,
+        boundary=boundary,
+        declared_location_id="loc-camp",
+    )
+    debug = {"x-palimpsest-token": stack.debug_token}
+    inspection = {"x-palimpsest-token": stack.inspection_token}
+    base = f"{stack.base_url}/v1/simulations/{run_id}/observer/research-modes"
+    for family in (
+        "science_hypotheses",
+        "science_models",
+        "science_diffusion",
+        "science_theories",
+    ):
+        response = httpx.get(
+            base,
+            params={"family": family, "boundary": boundary},
+            headers=debug,
+            timeout=60.0,
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["availability"] in {"available", "partial"}, body
+        assert body["rows"], (family, body)
+    earlier = httpx.get(
+        base,
+        params={"family": "science_hypotheses", "boundary": boundary - 1},
+        headers=debug,
+        timeout=60.0,
+    )
+    assert earlier.status_code == 200
+    assert earlier.json()["availability"] == "boundary_unavailable"
+    for family in ("ecology_changes", "ecology_disasters"):
+        response = httpx.get(
+            base,
+            params={
+                "family": family,
+                "boundary": boundary,
+                "window_start": 0,
+            },
+            headers=inspection,
+            timeout=60.0,
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["availability"] in {"available", "partial"}, body
+        assert body["rows"], (family, body)
+
+    sync_playwright = playwright_api()
+    console: list[str] = []
+    requests: list[dict[str, object]] = []
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.on("console", lambda message: console.append(message.text))
+            page.on(
+                "request",
+                lambda request: (
+                    requests.append(
+                        {
+                            "path": urlsplit(request.url).path,
+                            "query": urlsplit(request.url).query,
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
+            )
+            page.goto(
+                f"{stack.base_url}/?run_id={run_id}",
+                wait_until="domcontentloaded",
+            )
+            _authenticate(page, console, stack)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _wait_for(console, page, lambda text: "version_loaded" in text)
+            page.keyboard.press("Escape")
+            if "research_focus_back" in _controls(console):
+                _click(page, console, "research_focus_back")
+                page.wait_for_timeout(300)
+            assert not any(
+                str(item["path"]).endswith("/observer/research-modes")
+                for item in requests
+            )
+            page.keyboard.press("r")
+            _wait_control_since(page, console, "research_mode_SCIENCE", 0)
+            _click(page, console, "research_mode_SCIENCE")
+            science = _wait_research_state(
+                page,
+                console,
+                mode="SCIENCE",
+                predicate=lambda values: "science_hypotheses=" in values["lanes"],
+            )
+            assert int(science["boundary"]) == boundary
+            _wait_research_render(page, console, mode="SCIENCE", min_glyphs=1)
+
+            _click(page, console, "research_mode_ECOLOGY")
+            ecology = _wait_research_state(
+                page,
+                console,
+                mode="ECOLOGY",
+                predicate=lambda values: "ecology_changes=" in values["lanes"],
+            )
+            assert int(ecology["boundary"]) == boundary
+            _wait_research_render(page, console, mode="ECOLOGY", min_glyphs=2)
+
+            _click(page, console, "history_mode")
+            _wait_exact(console, page, boundary)
+            _seek_history_tick(page, console, 2)
+            play_mark = len(console)
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline and not any(
+                "research_history_play" in line
+                for line in console[play_mark:]
+            ):
+                _click(page, console, "research_history_play")
+                page.wait_for_timeout(300)
+            assert any(
+                "research_history_play" in line for line in console[play_mark:]
+            ), "\n".join(console[-200:])
+            _wait_for(
+                console,
+                page,
+                lambda text: "research_history_step displayed=5" in text,
+            )
+            _wait_for(
+                console,
+                page,
+                lambda text: "research_history_pause" in text,
+            )
+            browser.close()
+    except BaseException:
+        pytest.fail(redact_secrets("\n".join(console[-2000:])))
+
+
+def test_v460_browser_research_modes_agent_isolation(
+    published_research_modes_stack: GenerationalStack,
+) -> None:
+    """A painted epidemic view clears and cancels privileged work on perspective."""
+
+    stack = published_research_modes_stack
+    run_id, boundary = _start_disease_run(stack)
+    debug = {"x-palimpsest-token": stack.debug_token}
+    inspection = {"x-palimpsest-token": stack.inspection_token}
+    base = f"{stack.base_url}/v1/simulations/{run_id}/observer/research-modes"
+    for family in (
+        "epidemic_infections",
+        "epidemic_symptoms",
+        "epidemic_spread",
+    ):
+        params = {"family": family, "boundary": boundary}
+        if family != "epidemic_infections":
+            params["window_start"] = 0
+        response = httpx.get(base, params=params, headers=debug, timeout=60.0)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["availability"] == "available", body
+        assert body["rows"], (family, body)
+    denied = httpx.get(
+        base,
+        params={
+            "family": "epidemic_infections",
+            "boundary": boundary,
+        },
+        headers=inspection,
+        timeout=30.0,
+    )
+    assert denied.status_code in {401, 403}
+    agent_visible = httpx.get(
+        base,
+        params={
+            "family": "epidemic_infections",
+            "boundary": boundary,
+        },
+        headers={
+            "x-palimpsest-token": stack.env["PALIMPSEST_ACCEPT_AGENT_VISIBLE"]
+        },
+        timeout=30.0,
+    )
+    assert agent_visible.status_code in {401, 403}
+
+    sync_playwright = playwright_api()
+    console: list[str] = []
+    requests: list[dict[str, object]] = []
+    held: list[Any] = []
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.on("console", lambda message: console.append(message.text))
+            page.on(
+                "request",
+                lambda request: (
+                    requests.append(
+                        {
+                            "path": urlsplit(request.url).path,
+                            "query": urlsplit(request.url).query,
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
+            )
+            page.goto(
+                f"{stack.base_url}/?run_id={run_id}",
+                wait_until="domcontentloaded",
+            )
+            _authenticate(page, console, stack)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _wait_for(console, page, lambda text: "version_loaded" in text)
+            page.keyboard.press("Escape")
+            if "research_focus_back" in _controls(console):
+                _click(page, console, "research_focus_back")
+                page.wait_for_timeout(300)
+            page.keyboard.press("r")
+            _wait_control_since(page, console, "research_mode_EPIDEMIC", 0)
+
+            def _hold_spread(route: Any) -> None:
+                if "family=epidemic_spread" in route.request.url:
+                    held.append(route)
+                    return
+                route.continue_()
+
+            page.route("**/observer/research-modes**", _hold_spread)
+            _click(page, console, "research_mode_EPIDEMIC")
+            _wait_research_state(
+                page,
+                console,
+                mode="EPIDEMIC",
+                predicate=lambda values: (
+                    "epidemic_infections=available/" in values["lanes"]
+                    and int(values["rows"]) > 0
+                ),
+            )
+            _wait_research_render(page, console, mode="EPIDEMIC", min_glyphs=1)
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline and not held:
+                page.wait_for_timeout(100)
+            assert held, "\n".join(console[-200:])
+
+            switch_mark = len(requests)
+            _click(page, console, "perspective_agent_id")
+            _paste(page, "agent-1")
+            _click(page, console, "perspective_apply")
+            _wait_for(
+                console,
+                page,
+                lambda text: "perspective_entered agent_id=agent-1" in text,
+            )
+            _wait_for(
+                console,
+                page,
+                lambda text: "cleared reason=perspective" in text,
+            )
+            cleared_at = len(console)
+            held[0].abort()
+            page.wait_for_timeout(1500)
+            late = "\n".join(console[cleared_at:])
+            assert "research_modes_state" not in late
+            assert "research_modes_rendered" not in late
+            assert "epidemic_" not in late
+            assert not any(
+                "/observer/research-modes" in str(item["path"])
+                for item in requests[switch_mark:]
+            )
+
+            _click(page, console, "perspective_clear")
+            _click(page, console, "perspective_agent_id")
+            _paste(page, "agent-2")
+            _click(page, console, "perspective_apply")
+            _wait_for(
+                console,
+                page,
+                lambda text: "perspective_entered agent_id=agent-2" in text,
+            )
+            assert any("map_built" in line for line in console)
             browser.close()
     except BaseException:
         pytest.fail(redact_secrets("\n".join(console[-2000:])))

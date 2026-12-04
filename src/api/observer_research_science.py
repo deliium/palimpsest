@@ -163,6 +163,17 @@ def _anchor(
         or (digest is not None and anchor.publication_digest != digest)
         or anchor.predecessor_commit_hash != predecessor_commit_hash
     ):
+        _LOGGER.warning(
+            "observer_research_anchor_mismatch family=%s run_match=%s "
+            "boundary_match=%s publication_match=%s digest_match=%s "
+            "predecessor_match=%s",
+            family.value,
+            anchor.run_id == run_id,
+            anchor.boundary_tick == boundary,
+            publication_id is None or anchor.publication_id == publication_id,
+            digest is None or anchor.publication_digest == digest,
+            anchor.predecessor_commit_hash == predecessor_commit_hash,
+        )
         raise ResearchSourceIntegrityError()
     return anchor
 
@@ -401,6 +412,12 @@ class ObserverResearchScience:
         except (ValueError, TypeError) as exc:
             if isinstance(exc, (ResearchSourceIntegrityError,)):
                 raise
+            _LOGGER.warning(
+                "observer_research_read_failed family=%s error_type=%s reason=%s",
+                family.value,
+                type(exc).__name__,
+                str(exc),
+            )
             raise ResearchSourceIntegrityError() from exc
         if family is ObserverResearchFamily.SCIENCE_MODELS:
             coverage = str(getattr(snapshot, "coverage_status", "partial"))

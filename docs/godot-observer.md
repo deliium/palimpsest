@@ -656,3 +656,8 @@ existing pinned history head; a failed seek keeps the prior verified tick and
 pauses. Changing perspective, credentials, run, mode or protocol clears the
 workspace and cancels privileged transport without touching ordinary observer
 reads.
+
+Requests are latest-wins **per family**: a slow science lane cannot cancel an
+ecology or epidemic sibling. **Play history** stays usable while a page is in
+flight, and opening the workspace dismisses a stale research-focus overlay so
+the perspective controls remain reachable.

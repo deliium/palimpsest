@@ -117,7 +117,7 @@ The Original Request defines the deliverables. `.ai-factory/ARCHITECTURE.md` (au
 - [x] Task 7: Integrate history controls and existing objective sources ([details](phase-03-godot-playback.md#task-7-integrate-history-controls-and-existing-objective-sources)) (depends on 5, 6)
 
 ### Phase 4: Release verification and documentation
-- [ ] Task 8: Qualify the real Web observer ([details](phase-04-verification.md#task-8-qualify-the-real-web-observer)) (depends on 2, 3, 4, 7)
+- [x] Task 8: Qualify the real Web observer ([details](phase-04-verification.md#task-8-qualify-the-real-web-observer)) (depends on 2, 3, 4, 7)
 - [x] Task 9: Document modes and close the verification gates ([details](phase-04-verification.md#task-9-document-modes-and-close-the-verification-gates)) (depends on 8)
 
 ## Commit Plan
@@ -133,42 +133,62 @@ The Original Request defines the deliverables. `.ai-factory/ARCHITECTURE.md` (au
 
 ## Verification Receipt
 
-Executed locally on 2026-12-03:
+Executed locally on 2026-12-04:
 
-- Python unit contract and projection module: `19 passed`
-  (`tests/unit/test_observer_research_modes.py`, bounded observer event window,
-  `/version` contract).
-- `ruff check src tests`: clean.
-- Mypy on changed Python modules: clean.
-- Pinned Godot `4.7.2-stable` editor import: clean (no script parse errors).
-- Pinned Godot `4.7.2-stable` protocol suite:
-  `godot_protocol_tests failed=0`, including
-  `test_research_modes_source.gd`, `test_research_modes_view.gd`,
-  `test_research_modes_panel.gd`, and
-  `test_research_occurrences_source.gd`.
-- Web export: both the host-run export and the Docker buildx
-  `--target observer-export` lane completed with the pinned editor and export
-  templates (`observer_export_finished file_count=10 wasm_bytes=39514754`).
-- Compose/Playwright lanes on the current runtime image
-  (`palimpsest-api:v460`): `test_v460_research_modes_authorization_and_history`
-  and `test_v460_browser_research_modes_open_and_request` pass. The fixture now
-  mounts all four retained science roots, publishes a native
-  `scientific_hypotheses` snapshot with its boundary anchor, and makes the
-  seeded files readable by the container user. The API test asserts the seeded
-  hypothesis row, ecology inspection, science/epidemic debug denial and the
-  bounded experiment selector; the browser test proves the closed workspace
-  issues no research traffic and opens one bounded SCIENCE scope against the
-  seeded publication.
+- Python targeted unit/contract lanes: `52 passed`
+  (`tests/unit/test_journal_v26_environment_round_trip.py`,
+  `test_journal_v22_round_trip.py`, `test_observer_research_modes.py`,
+  `test_persistence_contracts.py`, `test_presentation_static.py`,
+  `test_observer_api.py`).
+- `ruff check src tests`: clean. Mypy on changed Python modules: clean.
+- Pinned Godot `4.7.2-stable` editor import: no script parse errors.
+- Pinned Godot `4.7.2-stable` protocol suite: `godot_protocol_tests failed=0`,
+  including `test_research_modes_source.gd` (fresh and stale replies plus
+  concurrent families), `test_research_modes_view.gd`,
+  `test_research_modes_panel.gd`, and `test_research_occurrences_source.gd`.
+- Web export: `docker build --target observer-export --output
+  type=local,dest=/tmp/opencode/v4-60-observer-web .` completed with the pinned
+  editor and export templates: 10 files, 41,495,874 bytes.
+- Compose/Playwright on the current runtime image
+  (`palimpsest-api:v460-task8`), all four v460 lanes pass:
+  `test_v460_research_modes_authorization_and_history`,
+  `test_v460_browser_research_modes_open_and_request`,
+  `test_v460_browser_research_modes_history`, and
+  `test_v460_browser_research_modes_agent_isolation`.
+  The history lane seeds all four retained science families at a proved
+  boundary, starts a reference-layout ecology/disaster run, draws SCIENCE and
+  ECOLOGY evidence, performs a reverse seek (8 -> 2), plays forward, and stops
+  at the pinned head. The isolation lane starts a 32-tick reference-layout
+  disease run, paints EPIDEMIC evidence, holds the `epidemic_spread` request at
+  browser transport while the other families paint, switches to an agent
+  perspective, proves the workspace clears without research repaint, aborts the
+  held response, and switches owners. Inspection and agent-visible credentials
+  are rejected by the restricted lane directly.
+- PostgreSQL durable integration: disease, ecology, and overexploitation
+  durable replay lanes pass against a disposable `palimpsest_test` database;
+  overexploitation unit lanes `75 passed`. The durable test now performs the
+  two withdrawals required by the documented pressure transition.
 
-Still not executed:
+Required source fixes found by qualification:
 
-- An epidemic-enabled Compose run. Creating the v58 disease arm currently
-  fails inside the published API image with
-  `RunCreateRequest.event_schema_version must equal EVENT_SCHEMA_VERSION (5)`,
-  so the browser fixture cannot yet seed live `epidemic_*` rows. Ecology is
-  exercised at API level but not asserted through a seeded managed-stock/disaster
-  browser transition.
-- PostgreSQL durable integration lanes and benchmark/scale lanes.
+- `RunCreateRequest` now accepts the exact active V3/V4 write pairs instead of
+  only the legacy replay-v5 pair, so durable disease/ecology/disaster runs can
+  be created.
+- Snapshot encoding permits optional infrastructure rows on codec `v22`/`v23`,
+  and persistence decoding accepts production/environment details at event
+  schemas 24-26.
+- The Godot transport now allows one latest-wins request per family instead of
+  cancelling sibling families; snapshot families omit `window_start`.
+- The research panel keeps Play/Pause reachable, does not disable playback for
+  an in-flight fetch, and hides the stale research-focus overlay so perspective
+  controls remain clickable.
 
-The browser and export qualification remain open; the plan does not claim full
-release certification.
+Still in progress:
+
+- The full PostgreSQL lane (`pytest -m integration`, which also selects the
+  scale-marked scenarios) was started after the focused receipt above. It had
+  not finished when Commit 2 was prepared. Remaining Compose acceptance modules
+  were not run.
+
+This receipt qualifies the v4-60 browser/export lanes and the targeted
+integration fixes. It does not claim full release certification or close M8.

@@ -12,6 +12,7 @@ func run() -> Array:
 	_restricted_without_debug(failures)
 	_ecology_uses_inspection(failures)
 	_stale_reply_ignored(failures)
+	_concurrent_families(failures)
 	_perspective_clears_and_rejects(failures)
 	return failures
 
@@ -129,9 +130,27 @@ func _stale_reply_ignored(failures: Array) -> void:
 		calls.append({"lane": lane, "path": path, "query": query})
 	)
 	source.request_scope(_intent(), true)
-	source.request_scope({"family": "science_models", "boundary": 65, "limit": 25}, true)
+	source.request_scope(_intent(), true)
 	source.deliver("research_modes", 200, JSON.stringify(_page("science_hypotheses")), 1)
 	_expect(failures, source.states_snapshot().is_empty(), "stale reply ignored")
+	source.queue_free()
+
+
+func _concurrent_families(failures: Array) -> void:
+	var source := _source()
+	var calls: Array = []
+	source.set_transport(func(lane: String, path: String, query: Dictionary, serial: int) -> void:
+		calls.append({"lane": lane, "path": path, "query": query, "serial": serial})
+	)
+	source.request_scope(_intent(), true)
+	source.request_scope(_intent("science_models"), true)
+	_expect(failures, calls.size() == 2, "two families dispatch independently")
+	for call in calls:
+		var family := str((call["query"] as Dictionary).get("family", ""))
+		source.deliver("research_modes", 200, JSON.stringify(_page(family)), int(call["serial"]))
+	var states: Dictionary = source.states_snapshot()
+	_expect(failures, states.has("science_hypotheses"), "first family lands")
+	_expect(failures, states.has("science_models"), "second family lands")
 	source.queue_free()
 
 

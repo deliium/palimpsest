@@ -14,6 +14,7 @@ var _meta: RichTextLabel
 var _rows: RichTextLabel
 var _open_button: Button
 var _share_button: Button
+var _back: Button
 var _state: Dictionary = {}
 
 
@@ -41,11 +42,12 @@ func _ready() -> void:
 	_share_button.text = "Share"
 	_share_button.pressed.connect(func() -> void: share_requested.emit())
 	actions.add_child(_share_button)
-	var back := Button.new()
-	back.text = "Back"
-	back.pressed.connect(func() -> void: back_requested.emit())
-	actions.add_child(back)
+	_back = Button.new()
+	_back.text = "Back"
+	_back.pressed.connect(func() -> void: back_requested.emit())
+	actions.add_child(_back)
 	visible = false
+	call_deferred("log_acceptance_controls")
 
 
 func set_research_focus(state: Dictionary) -> void:
@@ -60,6 +62,7 @@ func set_research_focus(state: Dictionary) -> void:
 	_open_button.disabled = str(_state.get("resolution", "")) != "resolved"
 	_share_button.disabled = str(_state.get("native_id", "")).is_empty()
 	visible = true
+	call_deferred("log_acceptance_controls")
 
 
 func focus_state() -> Dictionary:
@@ -91,3 +94,24 @@ func _rows_text() -> String:
 	if lines.is_empty():
 		return "No bounded metadata rows."
 	return "\n".join(lines)
+
+
+func log_acceptance_controls() -> void:
+	if not visible:
+		return
+	for entry in [
+		["research_focus_open", _open_button],
+		["research_focus_share", _share_button],
+		["research_focus_back", _back],
+	]:
+		var control: Variant = entry[1]
+		if control == null or not (control is Control) or not control.visible:
+			continue
+		var rect: Rect2 = control.get_global_rect()
+		ObserverLog.debug(
+			"ui",
+			"control id=%s x=%s y=%s w=%s h=%s" % [
+				entry[0], rect.position.x, rect.position.y,
+				rect.size.x, rect.size.y,
+			],
+		)

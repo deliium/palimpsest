@@ -1143,8 +1143,8 @@ def _encode_world_snapshot(
                 assert value.journeys is not None
                 payload["regions_migration"] = value.regions_migration.canonical()
                 payload["journeys"] = [_encode_journey(item) for item in value.journeys]
-            if value.persistence_codec_version == "v24":
-                # Explicit active binding: omit when inactive, encode [] when empty.
+            if value.persistence_codec_version in {"v22", "v23", "v24"}:
+                # Optional active channel: omit when inactive, encode [] when empty.
                 if value.infrastructure is not None:
                     payload["infrastructure"] = [
                         _encode_infrastructure_asset(item)

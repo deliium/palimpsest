@@ -30,10 +30,8 @@ var _perspective_active := false
 var _mode := ""
 var _generation := 0
 var _request_serial := 0
-var _inflight := ""
-var _meta: Dictionary = {}
-var _pending: Dictionary = {}
-var _intent: Dictionary = {}
+var _requests: Dictionary = {}
+var _intents: Dictionary = {}
 var _supported := false
 var _enabled := false
 var _debug_present := false
@@ -110,15 +108,8 @@ func request_scope(intent: Dictionary, immediate: bool = false) -> void:
 		return
 	var next := intent.duplicate(true)
 	next["generation"] = _generation
-	if immediate:
-		_pending = {}
-		_cancel()
-		_start(next)
-		return
-	if _inflight != "":
-		_pending = next
-		_cancel()
-		return
+	_intents[family] = next.duplicate(true)
+	_cancel_family(family)
 	_start(next)
 
 
@@ -129,13 +120,13 @@ func request_more(family: String) -> void:
 	var key: Variant = state.get("next_after_key", null)
 	if key == null or int(state.get("pages", 0)) >= MAX_PAGES:
 		return
-	var intent: Dictionary = _intent.duplicate(true)
+	var intent: Dictionary = (_intents.get(family, {}) as Dictionary).duplicate(true)
 	if intent.is_empty():
 		return
 	intent["family"] = family
 	intent["after_key"] = str(key)
 	intent["revision"] = str(state.get("revision", ""))
-	_cancel()
+	_cancel_family(family)
 	_start(intent)
 
 
@@ -143,7 +134,7 @@ func clear(reason: String = "") -> void:
 	_generation += 1
 	_cancel()
 	_states.clear()
-	_pending = {}
+	_intents.clear()
 	busy_changed.emit(false)
 	state_changed.emit({})
 	if reason != "":
@@ -155,90 +146,99 @@ func states_snapshot() -> Dictionary:
 
 
 func _start(intent: Dictionary) -> void:
-	_intent = intent
-	_inflight = str(intent.get("family", ""))
-	if not _allowed(_inflight):
-		_fail(_inflight, "restricted")
-		_finish()
+	var family := str(intent.get("family", ""))
+	if not _allowed(family):
+		_fail(family, "restricted")
 		return
 	_request_serial += 1
-	_meta = {
-		"family": _inflight, "serial": _request_serial,
-		"generation": _generation,
+	var serial := _request_serial
+	_requests[serial] = {
+		"family": family,
+		"generation": int(intent.get("generation", _generation)),
+		"intent": intent.duplicate(true),
 	}
 	var query := {
-		"family": _inflight,
+		"family": family,
 		"boundary": int(intent.get("boundary", 0)),
 		"limit": int(intent.get("limit", 25)),
 	}
-	if _inflight in Models.HISTORY_FAMILIES and intent.get("window_start", null) != null:
+	if family in Models.HISTORY_FAMILIES and intent.get("window_start", null) != null:
 		query["window_start"] = int(intent["window_start"])
 	var after_key := str(intent.get("after_key", ""))
 	if after_key.length() > 0:
 		query["after_key"] = after_key
 		query["revision"] = str(intent.get("revision", ""))
-	_dispatch(query)
+	_dispatch(query, serial)
 
 
-func _dispatch(query: Dictionary) -> void:
+func _dispatch(query: Dictionary, serial: int) -> void:
 	busy_changed.emit(true)
-	var capability := "inspection" if _inflight in ECOLOGY else "debug"
+	var request: Dictionary = _requests.get(serial, {})
+	var family := str(request.get("family", ""))
+	var capability := "inspection" if family in ECOLOGY else "debug"
 	var token := ""
 	if not _token_resolver.is_null():
 		token = str(_token_resolver.call(capability))
 	if token.is_empty():
-		_fail(_inflight, "restricted")
-		_finish()
+		_fail(family, "restricted")
+		_finish(serial)
 		return
 	var path := "/v1/simulations/%s/observer/research-modes" % str(_run_id).uri_encode()
 	if not _transport.is_null():
-		_transport.call("research_modes", path, query, _request_serial)
+		_transport.call("research_modes", path, query, serial)
 		return
 	if _origin.is_empty():
-		_on_response(0, "", _request_serial)
+		_on_response(0, "", serial)
 		return
 	var built := ObserverUrls.build_get(_origin, path, query)
 	if not bool(built.get("ok", false)):
-		_on_response(0, "", _request_serial)
+		_on_response(0, "", serial)
 		return
 	var headers := HttpClient.build_headers(token)
-	call_deferred("_issue", str(built["url"]), headers)
+	call_deferred("_issue", str(built["url"]), headers, serial)
 
 
-func _issue(url: String, headers: PackedStringArray) -> void:
+func _issue(url: String, headers: PackedStringArray, serial: int) -> void:
 	if _http.request(url, headers, HTTPClient.METHOD_GET) != OK:
-		_on_response(0, "", _request_serial)
+		_on_response(0, "", serial)
 
 
 func deliver(_lane: String, response_code: int, body_text: String, serial: int = -1) -> void:
-	_on_response(response_code, body_text, _request_serial if serial < 0 else serial)
+	var chosen := serial
+	if chosen < 0:
+		chosen = _request_serial
+	_on_response(response_code, body_text, chosen)
 
 
 func _on_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	var serial := _request_serial
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_on_response(0, "", _request_serial)
+		_on_response(0, "", serial)
 		return
 	if body.size() > MAX_BODY:
-		_on_response(413, "", _request_serial)
+		_on_response(413, "", serial)
 		return
-	_on_response(response_code, body.get_string_from_utf8(), _request_serial)
+	_on_response(response_code, body.get_string_from_utf8(), serial)
 
 
 func _on_response(response_code: int, body_text: String, serial: int) -> void:
-	if serial != int(_meta.get("serial", -1)):
+	var request: Dictionary = _requests.get(serial, {})
+	if request.is_empty():
 		return
-	if int(_meta.get("generation", -1)) != _generation:
+	if int(request.get("generation", -1)) != _generation:
+		_finish(serial)
 		return
-	var family := _inflight
+	var family := str(request.get("family", ""))
 	if family == "":
+		_finish(serial)
 		return
 	if response_code != 200:
 		_fail(family, "http_%s" % str(response_code))
-		_finish()
+		_finish(serial)
 		return
 	var parsed_value: Variant = JSON.parse_string(body_text) if _is_json(body_text) else null
 	var parsed: Dictionary = parsed_value if typeof(parsed_value) == TYPE_DICTIONARY else {}
-	var intent: Dictionary = _intent
+	var intent: Dictionary = request.get("intent", {})
 	var expected := {
 		"run_id": _run_id,
 		"family": family,
@@ -251,7 +251,7 @@ func _on_response(response_code: int, body_text: String, serial: int) -> void:
 	var result: Dictionary = Models.parse_page(parsed, expected)
 	if not bool(result.get("ok", false)):
 		_fail(family, str(result.get("reason_code", "invalid")))
-		_finish()
+		_finish(serial)
 		return
 	var value: Dictionary = result["value"]
 	var rows: Array = []
@@ -274,25 +274,24 @@ func _on_response(response_code: int, body_text: String, serial: int) -> void:
 		"next_after_key": value["next_after_key"],
 		"pages": pages,
 	}
-	_finish()
+	_finish(serial)
 	state_changed.emit(_states.duplicate(true))
 
 
-func _finish() -> void:
-	_inflight = ""
-	_meta = {}
-	busy_changed.emit(false)
-	if not _pending.is_empty():
-		var next := _pending
-		_pending = {}
-		_start(next)
+func _finish(serial: int) -> void:
+	_requests.erase(serial)
+	busy_changed.emit(not _requests.is_empty())
 
 
 func _cancel() -> void:
-	if _inflight != "" and _http != null:
-		_http.cancel_request()
-	_inflight = ""
-	_meta = {}
+	_requests.clear()
+
+
+func _cancel_family(family: String) -> void:
+	for serial in _requests.keys():
+		var request: Dictionary = _requests[serial]
+		if str(request.get("family", "")) == family:
+			_requests.erase(serial)
 
 
 func _fail(family: String, reason: String) -> void:
