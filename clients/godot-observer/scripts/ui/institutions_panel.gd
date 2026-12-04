@@ -206,6 +206,7 @@ func _build() -> void:
 			_jump.disabled = true
 			_jump.pressed.connect(_on_jump)
 			page.add_child(_jump)
+	_update_pin()
 
 
 func _request_boundaries() -> void:
@@ -442,7 +443,7 @@ func _refresh_coverage() -> void:
 
 
 func _update_pin() -> void:
-	if _pin.is_null():
+	if _pin == null:
 		return
 	if _pin_boundary >= 0:
 		_pin.text = (
@@ -453,7 +454,7 @@ func _update_pin() -> void:
 			]
 		)
 	else:
-		_pin.text = "Select a retained boundary"
+		_pin.text = "No retained boundary · World at boundary %d" % _world_boundary
 
 
 func _on_busy(busy: bool) -> void:

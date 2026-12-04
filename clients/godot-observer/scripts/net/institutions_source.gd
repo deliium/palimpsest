@@ -277,7 +277,8 @@ static func _key(intent: Dictionary) -> String:
 	if bool(intent.get("occurrence", false)):
 		return "occurrence:%s" % str(intent.get("row_id", ""))
 	var family := str(intent.get("family", ""))
-	var lane := str(intent.get("lane", ""))
+	var lane_value: Variant = intent.get("lane", "")
+	var lane := "" if lane_value == null else str(lane_value)
 	return "%s|%s" % [family, lane]
 
 
