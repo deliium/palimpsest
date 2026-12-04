@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import subprocess
 import time
 from collections.abc import Callable
 from typing import Any
@@ -24,6 +25,9 @@ from persistence.observer_diplomacy_conflict_filesystem import (
 from persistence.organized_conflict_filesystem import (
     create_organized_conflict_publisher,
 )
+from persistence.scientific_hypotheses_filesystem import (
+    scientific_hypotheses_store_publisher,
+)
 from simulation.borders_codec import finalize_borders_snapshot
 from simulation.borders_models import (
     BORDERS_SNAPSHOT_POLICY,
@@ -39,6 +43,11 @@ from simulation.observer_diplomacy_conflict_evidence import (
     ObserverDiplomacyConflictOccurrence,
     ObserverDiplomacyConflictSourceAnchor,
 )
+from simulation.observer_evidence_anchor import (
+    ObserverEvidenceAnchor,
+    write_observer_research_anchor,
+)
+from simulation.observer_research_modes import ObserverResearchFamily
 from simulation.organized_conflict_codec import (
     finalize_organized_conflict_snapshot,
 )
@@ -48,6 +57,16 @@ from simulation.organized_conflict_models import (
     OrganizedConflictEpisodeRow,
     OrganizedConflictSnapshot,
     OrganizedConflictSummaryRow,
+)
+from simulation.scientific_hypotheses_codec import (
+    finalize_scientific_hypotheses_snapshot,
+)
+from simulation.scientific_hypotheses_models import (
+    SCIENTIFIC_HYPOTHESES_POLICY_VERSION,
+    SCIENTIFIC_HYPOTHESES_SNAPSHOT_VERSION,
+    ScientificHypothesesSnapshot,
+    ScientificHypothesisRecord,
+    ScientificHypothesisSummaryRecord,
 )
 from tests.compose.conftest import (
     GenerationalStack,
@@ -2470,6 +2489,101 @@ def test_v458_browser_diplomacy_conflict_capture_off(
         pytest.fail(redact_secrets("\n".join(console[-2000:])))
 
 
+def _commit_hash_before(
+    stack: GenerationalStack, run_id: str, boundary: int
+) -> str:
+    docker = docker_cli()
+    command = [docker, "compose", "-p", stack.project]
+    for compose_file in stack.compose_files:
+        command.extend(["-f", str(compose_file)])
+    command.extend(
+        [
+            "exec",
+            "-T",
+            "db",
+            "psql",
+            "-U",
+            "palimpsest",
+            "-d",
+            "palimpsest_test",
+            "-tAc",
+            "select commit_hash from tick_commits where run_id="
+            f"'{run_id}' and tick={boundary - 1} limit 1",
+        ]
+    )
+    completed = subprocess.run(
+        command, check=True, capture_output=True, text=True
+    )
+    return completed.stdout.strip()
+
+
+def _seed_hypothesis(
+    stack: GenerationalStack, *, run_id: str, boundary: int
+) -> None:
+    predecessor = _commit_hash_before(stack, run_id, boundary)
+    print("v460_seed", run_id, boundary, predecessor)
+    summary = ScientificHypothesisSummaryRecord(
+        window_tick=boundary,
+        window_count=1,
+        coverage="complete",
+        availability="available",
+        owner_count=1,
+        hypothesis_count=1,
+        active_count=1,
+        supported_count=1,
+        contradicted_count=0,
+        inconclusive_count=0,
+        revision_count=0,
+        trial_count=0,
+        matched_count=0,
+        mismatched_count=0,
+    )
+    record = ScientificHypothesisRecord(
+        window_index=0,
+        window_tick=boundary,
+        hypothesis_token="h" * 32,
+        claim_token="c" * 32,
+        causal_hypothesis_token="d" * 32,
+        status="supported",
+        predicted_outcome="success",
+        confidence_milli=500,
+        condition_count=0,
+        condition_pairs=(),
+        support_count=1,
+        contradiction_count=0,
+        revision_count=0,
+        source_kind="observed",
+        active=True,
+        created_tick=0,
+        coverage="complete",
+    )
+    snapshot = finalize_scientific_hypotheses_snapshot(
+        ScientificHypothesesSnapshot(
+            snapshot_version=SCIENTIFIC_HYPOTHESES_SNAPSHOT_VERSION,
+            policy_version=SCIENTIFIC_HYPOTHESES_POLICY_VERSION,
+            run_id=run_id,
+            generated_from_tick=boundary,
+            summary=summary,
+            hypotheses=(record,),
+        )
+    )
+    assert stack.hypotheses_root is not None
+    scientific_hypotheses_store_publisher(stack.hypotheses_root).publish(snapshot)
+    write_observer_research_anchor(
+        stack.hypotheses_root,
+        ObserverResearchFamily.SCIENCE_HYPOTHESES,
+        ObserverEvidenceAnchor(
+            run_id=run_id,
+            publication_id=snapshot.publication_id,
+            publication_digest=snapshot.internal_digest.removeprefix("sha256:"),
+            boundary_tick=boundary,
+            predecessor_commit_hash=predecessor,
+        ),
+    )
+    for path in stack.hypotheses_root.rglob("*"):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+
+
 def test_v460_research_modes_authorization_and_history(
     published_generational_stack: GenerationalStack,
 ) -> None:
@@ -2482,13 +2596,11 @@ def test_v460_research_modes_authorization_and_history(
         control_token=stack.control_token,
         inspection_token=stack.inspection_token,
     )
-    boundary = expectation.boundary_tick
+    run_id, boundary = expectation.run_id, expectation.boundary_tick
+    _seed_hypothesis(stack, run_id=run_id, boundary=boundary)
     inspection = {"x-palimpsest-token": stack.inspection_token}
     debug = {"x-palimpsest-token": stack.debug_token}
-    base = (
-        f"{stack.base_url}/v1/simulations/{expectation.run_id}"
-        "/observer/research-modes"
-    )
+    base = f"{stack.base_url}/v1/simulations/{run_id}/observer/research-modes"
 
     ecology = httpx.get(
         base,
@@ -2548,7 +2660,7 @@ def test_v460_research_modes_authorization_and_history(
     assert epidemic_body["availability"] in {"available", "disabled"}
 
     events = httpx.get(
-        f"{stack.base_url}/v1/simulations/{expectation.run_id}/observer/events",
+        f"{stack.base_url}/v1/simulations/{run_id}/observer/events",
         params={
             "event_type": "experiment_resolved",
             "from_tick": 0,
@@ -2577,6 +2689,8 @@ def test_v460_browser_research_modes_open_and_request(
         control_token=stack.control_token,
         inspection_token=stack.inspection_token,
     )
+    run_id, boundary = expectation.run_id, expectation.boundary_tick
+    _seed_hypothesis(stack, run_id=run_id, boundary=boundary)
     console: list[str] = []
     requests: list[dict[str, object]] = []
     try:
@@ -2605,7 +2719,7 @@ def test_v460_browser_research_modes_open_and_request(
                 ),
             )
             page.goto(
-                f"{stack.base_url}/?run_id={expectation.run_id}",
+                f"{stack.base_url}/?run_id={run_id}",
                 wait_until="domcontentloaded",
             )
             _authenticate(page, console, stack)

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from infrastructure.logging import get_logger
 from simulation.observer_evidence_anchor import (
     ObserverEvidenceAnchor,
     find_observer_evidence_anchor,
@@ -32,6 +33,9 @@ __all__ = [
     "ScienceProjection",
     "normalize_native_digest",
 ]
+
+
+_LOGGER = get_logger("api.observer_research_science")
 
 
 class _HypothesisReader(Protocol):

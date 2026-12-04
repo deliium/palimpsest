@@ -151,17 +151,23 @@ Executed locally on 2026-12-03:
   templates (`observer_export_finished file_count=10 wasm_bytes=39514754`).
 - Compose/Playwright lanes on the current runtime image
   (`palimpsest-api:v460`): `test_v460_research_modes_authorization_and_history`
-  and `test_v460_browser_research_modes_open_and_request` pass. The API checks
-  cover ecology inspection, science/epidemic debug denial and the bounded
-  experiment selector; the browser check proves the closed workspace issues no
-  research traffic and opens one bounded SCIENCE scope.
+  and `test_v460_browser_research_modes_open_and_request` pass. The fixture now
+  mounts all four retained science roots, publishes a native
+  `scientific_hypotheses` snapshot with its boundary anchor, and makes the
+  seeded files readable by the container user. The API test asserts the seeded
+  hypothesis row, ecology inspection, science/epidemic debug denial and the
+  bounded experiment selector; the browser test proves the closed workspace
+  issues no research traffic and opens one bounded SCIENCE scope against the
+  seeded publication.
 
 Still not executed:
 
-- Browser evidence seeding for retained science publications and an
-  epidemic-enabled run. The current Compose fixture uses a generational run
-  without those channels, so the all-three-modes evidence-transition acceptance
-  is not yet claimed.
+- An epidemic-enabled Compose run. Creating the v58 disease arm currently
+  fails inside the published API image with
+  `RunCreateRequest.event_schema_version must equal EVENT_SCHEMA_VERSION (5)`,
+  so the browser fixture cannot yet seed live `epidemic_*` rows. Ecology is
+  exercised at API level but not asserted through a seeded managed-stock/disaster
+  browser transition.
 - PostgreSQL durable integration lanes and benchmark/scale lanes.
 
 The browser and export qualification remain open; the plan does not claim full

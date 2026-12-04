@@ -88,6 +88,10 @@ class GenerationalStack:
     diplomacy_root: Path | None = None
     organized_conflict_root: Path | None = None
     economy_root: Path | None = None
+    hypotheses_root: Path | None = None
+    models_root: Path | None = None
+    diffusion_root: Path | None = None
+    theories_root: Path | None = None
     compose_files: tuple[Path, ...] = (COMPOSE_FILE,)
 
 
@@ -132,6 +136,18 @@ def _generational_stack(
     economy_root = tmp_path / "economy"
     economy_root.mkdir()
     economy_root.chmod(0o777)
+    hypotheses_root = tmp_path / "hypotheses"
+    hypotheses_root.mkdir()
+    hypotheses_root.chmod(0o777)
+    models_root = tmp_path / "models"
+    models_root.mkdir()
+    models_root.chmod(0o777)
+    diffusion_root = tmp_path / "diffusion"
+    diffusion_root.mkdir()
+    diffusion_root.chmod(0o777)
+    theories_root = tmp_path / "theories"
+    theories_root.mkdir()
+    theories_root.chmod(0o777)
     control = secrets.token_urlsafe(32)
     inspection = secrets.token_urlsafe(32)
     debug = secrets.token_urlsafe(32)
@@ -148,6 +164,10 @@ def _generational_stack(
             "PALIMPSEST_CIVILIZATION_CURSOR_KEY": secrets.token_urlsafe(32),
             "PALIMPSEST_V458_CURSOR_KEY": secrets.token_urlsafe(32),
             "PALIMPSEST_OBSERVER_ECONOMY_CURSOR_KEY": secrets.token_urlsafe(32),
+            "PALIMPSEST_SCIENTIFIC_HYPOTHESES_CURSOR_KEY": secrets.token_urlsafe(32),
+            "PALIMPSEST_SCIENTIFIC_MODELS_CURSOR_KEY": secrets.token_urlsafe(32),
+            "PALIMPSEST_SCIENCE_DIFFUSION_CURSOR_KEY": secrets.token_urlsafe(32),
+            "PALIMPSEST_COMPETING_THEORIES_CURSOR_KEY": secrets.token_urlsafe(32),
         }
     )
     env["PALIMPSEST_API_INSPECTION_CREDENTIAL"] = inspection
@@ -189,6 +209,18 @@ def _generational_stack(
         '      PALIMPSEST_OBSERVER_ECONOMY_ROOT: "/economy"',
         "      PALIMPSEST_OBSERVER_ECONOMY_CURSOR_KEY: "
         '"${PALIMPSEST_OBSERVER_ECONOMY_CURSOR_KEY}"',
+        '      PALIMPSEST_SCIENTIFIC_HYPOTHESES_ROOT: "/hypotheses"',
+        "      PALIMPSEST_SCIENTIFIC_HYPOTHESES_CURSOR_KEY: "
+        '"${PALIMPSEST_SCIENTIFIC_HYPOTHESES_CURSOR_KEY}"',
+        '      PALIMPSEST_SCIENTIFIC_MODELS_ROOT: "/models"',
+        "      PALIMPSEST_SCIENTIFIC_MODELS_CURSOR_KEY: "
+        '"${PALIMPSEST_SCIENTIFIC_MODELS_CURSOR_KEY}"',
+        '      PALIMPSEST_SCIENCE_DIFFUSION_ROOT: "/diffusion"',
+        "      PALIMPSEST_SCIENCE_DIFFUSION_CURSOR_KEY: "
+        '"${PALIMPSEST_SCIENCE_DIFFUSION_CURSOR_KEY}"',
+        '      PALIMPSEST_COMPETING_THEORIES_ROOT: "/theories"',
+        "      PALIMPSEST_COMPETING_THEORIES_CURSOR_KEY: "
+        '"${PALIMPSEST_COMPETING_THEORIES_CURSOR_KEY}"',
     ]
     volume_lines: list[str] = []
     if lineage_enabled:
@@ -250,6 +282,22 @@ def _generational_stack(
             "        target: /economy",
             "        read_only: false",
             "      - type: bind",
+            f"        source: {hypotheses_root}",
+            "        target: /hypotheses",
+            "        read_only: false",
+            "      - type: bind",
+            f"        source: {models_root}",
+            "        target: /models",
+            "        read_only: false",
+            "      - type: bind",
+            f"        source: {diffusion_root}",
+            "        target: /diffusion",
+            "        read_only: false",
+            "      - type: bind",
+            f"        source: {theories_root}",
+            "        target: /theories",
+            "        read_only: false",
+            "      - type: bind",
             f"        source: {diplomacy_conflict_root}",
             "        target: /observer-diplomacy",
             "        read_only: false",
@@ -308,6 +356,10 @@ def _generational_stack(
             diplomacy_root=diplomacy_root,
             organized_conflict_root=organized_conflict_root,
             economy_root=economy_root,
+            hypotheses_root=hypotheses_root,
+            models_root=models_root,
+            diffusion_root=diffusion_root,
+            theories_root=theories_root,
             compose_files=tuple(compose_files),
         )
     except Exception:
