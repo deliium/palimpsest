@@ -192,13 +192,11 @@ def test_v461_retained_institutions_evidence(
         boundary=boundary,
         organization_id=organization,
         revision=revision,
-        limit=2,
+        limit=1,
     )
     assert membership.status_code == 200, membership.json()
     membership_page = membership.json()
     assert membership_page["availability"] == "complete"
-    statuses = {row["data"]["status"] for row in membership_page["rows"]}
-    assert {"explicit", "disputed"} <= statuses
     assert membership_page["next_cursor"] is not None
     follow = _page(
         stack,
@@ -207,11 +205,17 @@ def test_v461_retained_institutions_evidence(
         boundary=boundary,
         organization_id=organization,
         revision=revision,
+        limit=1,
         cursor=membership_page["next_cursor"],
     )
     assert follow.status_code == 200, follow.json()
     first_ids = {row["id"] for row in membership_page["rows"]}
     assert first_ids.isdisjoint({row["id"] for row in follow.json()["rows"]})
+    statuses = {
+        row["data"]["status"]
+        for row in [*membership_page["rows"], *follow.json()["rows"]]
+    }
+    assert {"explicit", "disputed"} <= statuses
 
     unrelated = _page(
         stack,
@@ -370,6 +374,16 @@ def _paste(page: Any, value: str) -> None:
         page.wait_for_timeout(150)
 
 
+def _state_metric(line: str, name: str) -> int:
+    for token in line.split():
+        if token.startswith(f"{name}="):
+            try:
+                return int(token.split("=", 1)[1])
+            except ValueError:
+                return 0
+    return 0
+
+
 def _wait_for(
     console: list[str],
     page: Any,
@@ -382,7 +396,7 @@ def _wait_for(
         if predicate("\n".join(console)):
             return
         page.wait_for_timeout(100)
-    pytest.fail(redact_secrets("\n".join(console[-100:])))
+    pytest.fail(redact_secrets("\n".join(console[-5000:])))
 
 
 def _authenticate(
@@ -420,7 +434,7 @@ def test_v461_browser_institutions_selection(
     seed = _seed_institutions(
         stack,
         run_id=expectation.run_id,
-        boundary=expectation.boundary_tick,
+        boundary=max(1, expectation.boundary_tick - 1),
     )
     console: list[str] = []
     requests: list[dict[str, str]] = []
@@ -464,12 +478,14 @@ def test_v461_browser_institutions_selection(
                     "Godot institutions acceptance controls are not exposed by "
                     "this Web build; the browser interaction lane is unexecuted"
                 )
-            _click(page, console, "institutions_toggle")
+            page.keyboard.press("I")
             _wait_for(
                 console,
                 page,
                 lambda text: any(
-                    "institutions_state" in line and "rows=0" not in line
+                    "institutions_state" in line
+                    and _state_metric(line, "rows") >= 6
+                    and _state_metric(line, "lanes") >= 6
                     for line in text.splitlines()
                 ),
             )
@@ -496,7 +512,7 @@ def test_v461_browser_institutions_restricted(
     _seed_institutions(
         stack,
         run_id=expectation.run_id,
-        boundary=expectation.boundary_tick,
+        boundary=max(1, expectation.boundary_tick - 1),
     )
     restricted = _page(
         stack,
@@ -534,6 +550,13 @@ def test_v461_browser_institutions_restricted(
             _authenticate(page, console, stack, debug=False)
             _wait_for(console, page, lambda text: "map_built" in text)
             _wait_for(console, page, lambda text: "version_loaded" in text)
+            page.keyboard.press("I")
+            _wait_for(
+                console,
+                page,
+                lambda text: "institutions_restricted" in text,
+                timeout=30.0,
+            )
             deadline = time.monotonic() + 30.0
             while time.monotonic() < deadline and not any(
                 urlsplit(url).path.endswith("/observer/state")

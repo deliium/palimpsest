@@ -53,10 +53,15 @@ var _economy_catalog: Dictionary = {}
 var _economy_window_index := 0
 var _economy_selector := ""
 var _economy_families_enabled := {
-	"infrastructure": true, "route-quality": true, "trade": false,
-	"resource-flows": false, "supply-dependencies": false,
-	"production-chains": false, "market-locations": false,
-	"credit-debt": false, "inequality": false,
+	"infrastructure": true,
+	"route-quality": true,
+	"trade": false,
+	"resource-flows": false,
+	"supply-dependencies": false,
+	"production-chains": false,
+	"market-locations": false,
+	"credit-debt": false,
+	"inequality": false,
 }
 var _research_modes_source: Node
 var _research_occurrences_source: Node
@@ -151,27 +156,29 @@ func _ready() -> void:
 	_session.live_event.connect(_on_live_for_follow)
 	_session.overlay_payload.connect(_on_overlay_payload)
 	_session.overlay_unavailable.connect(_on_overlay_unavailable)
-	_world.inspect_requested.connect(func(snapshot: Dictionary) -> void:
-		var entity_id := str(snapshot.get("entity_id", ""))
-		_ui.note_selection(entity_id)
-		_session.set_agent_focus(entity_id)
-		if _navigation.lens in ["agent", "location", "settlement"]:
-			_navigation.select_entity(entity_id, _world.displayed_world())
-			_refresh_multiscale(false)
-		var logical_agent := _agent_id_for_entity(entity_id)
-		if logical_agent != "":
-			_selected_agent_id = logical_agent
-			_session.set_lineage_enabled(true)
-			_session.select_demographic_agent(logical_agent)
-			_ui.set_generational_agent(logical_agent)
-		_ui.set_filters_from_focus(entity_id, _session.focus_location_id)
-		snapshot["follow"] = _session.follow_mode == "agent"
-		_ui.show_inspector(snapshot)
+	_world.inspect_requested.connect(
+		func(snapshot: Dictionary) -> void:
+			var entity_id := str(snapshot.get("entity_id", ""))
+			_ui.note_selection(entity_id)
+			_session.set_agent_focus(entity_id)
+			if _navigation.lens in ["agent", "location", "settlement"]:
+				_navigation.select_entity(entity_id, _world.displayed_world())
+				_refresh_multiscale(false)
+			var logical_agent := _agent_id_for_entity(entity_id)
+			if logical_agent != "":
+				_selected_agent_id = logical_agent
+				_session.set_lineage_enabled(true)
+				_session.select_demographic_agent(logical_agent)
+				_ui.set_generational_agent(logical_agent)
+			_ui.set_filters_from_focus(entity_id, _session.focus_location_id)
+			snapshot["follow"] = _session.follow_mode == "agent"
+			_ui.show_inspector(snapshot)
 	)
-	_world.inspect_cleared.connect(func() -> void:
-		_ui.note_selection("")
-		if _session.follow_mode == "agent":
-			_session.set_follow("agent", false)
+	_world.inspect_cleared.connect(
+		func() -> void:
+			_ui.note_selection("")
+			if _session.follow_mode == "agent":
+				_session.set_follow("agent", false)
 	)
 	_world.location_selected.connect(_on_location_focus)
 	_ui.bookmark_add_requested.connect(_on_bookmark_add)
@@ -181,10 +188,11 @@ func _ready() -> void:
 	_ui.credentials_apply_requested.connect(_on_credentials_apply)
 	_ui.credentials_forget_requested.connect(_on_credentials_forget)
 	_session.credentials_changed.connect(_ui.set_credential_state)
-	_session.credentials_changed.connect(func(_inspection: bool, _debug: bool) -> void:
-		_refresh_civilization_timeline_context()
-		_ui.clear_civilization_timeline_private()
-		_ui.refresh_civilization_timeline()
+	_session.credentials_changed.connect(
+		func(_inspection: bool, _debug: bool) -> void:
+			_refresh_civilization_timeline_context()
+			_ui.clear_civilization_timeline_private()
+			_ui.refresh_civilization_timeline()
 	)
 	_session.credentials_error.connect(_on_credentials_error)
 	_v4_panel = V4ObjectivePanel.new()
@@ -197,8 +205,8 @@ func _ready() -> void:
 	_economy_source = EconomySource.new()
 	_economy_source.name = "EconomySource"
 	add_child(_economy_source)
-	_economy_source.configure(Origin.resolve(), func(capability: String) -> String:
-		return _session._token_for(capability)
+	_economy_source.configure(
+		Origin.resolve(), func(capability: String) -> String: return _session._token_for(capability)
 	)
 	_economy_source.set_supported(true)
 	_economy_source.state_changed.connect(_on_economy_changed)
@@ -208,13 +216,14 @@ func _ready() -> void:
 		_research_modes_source = ResearchModesSource.new()
 		_research_modes_source.name = "ResearchModesSource"
 		add_child(_research_modes_source)
-		_research_modes_source.configure(Origin.resolve(), func(capability: String) -> String:
-			return _session._token_for(capability)
+		_research_modes_source.configure(
+			Origin.resolve(),
+			func(capability: String) -> String: return _session._token_for(capability)
 		)
 	_research_modes_source.state_changed.connect(_on_research_modes_changed)
 	_research_modes_source.busy_changed.connect(_ui.set_research_modes_busy)
-	_ui.configure_institutions(Origin.resolve(), func(capability: String) -> String:
-		return _session._token_for(capability)
+	_ui.configure_institutions(
+		Origin.resolve(), func(capability: String) -> String: return _session._token_for(capability)
 	)
 	_ui.set_institutions_context(
 		_session.run_id, _session._http_epoch, _session._credential_generation
@@ -224,8 +233,8 @@ func _ready() -> void:
 	_research_occurrences_source = ResearchOccurrencesSource.new()
 	_research_occurrences_source.name = "ResearchOccurrencesSource"
 	add_child(_research_occurrences_source)
-	_research_occurrences_source.configure(Origin.resolve(), func(capability: String) -> String:
-		return _session._token_for(capability)
+	_research_occurrences_source.configure(
+		Origin.resolve(), func(capability: String) -> String: return _session._token_for(capability)
 	)
 	_research_occurrences_source.set_supported(true)
 	_research_occurrences_source.occurrences_changed.connect(_on_research_occurrences_changed)
@@ -233,9 +242,10 @@ func _ready() -> void:
 	_ecology_levels_source.name = "EcologyLevelsSource"
 	add_child(_ecology_levels_source)
 	_ecology_levels_source.page_ready.connect(_on_ecology_levels_page)
-	_ecology_levels_source.load_failed.connect(func(_reason: String) -> void:
-		_ecology_managed_rows = []
-		_rebuild_research_modes_layout()
+	_ecology_levels_source.load_failed.connect(
+		func(_reason: String) -> void:
+			_ecology_managed_rows = []
+			_rebuild_research_modes_layout()
 	)
 	_research_history_timer = Timer.new()
 	_research_history_timer.one_shot = true
@@ -246,48 +256,52 @@ func _ready() -> void:
 	var status_bar = _ui.get_node_or_null("StatusBar")
 	if status_bar != null and status_bar.has_signal("v4_representations_changed"):
 		status_bar.v4_representations_changed.connect(_v4_panel.set_supported)
-		status_bar.v4_representations_changed.connect(func(supported: bool) -> void:
-			_multiscale_v4_supported = supported
-			_session.set_multiscale_v4_supported(supported)
+		status_bar.v4_representations_changed.connect(
+			func(supported: bool) -> void:
+				_multiscale_v4_supported = supported
+				_session.set_multiscale_v4_supported(supported)
 		)
 		if status_bar.has_signal("diplomacy_conflict_changed"):
-			status_bar.diplomacy_conflict_changed.connect(func(supported: bool) -> void:
-				_session.set_diplomacy_conflict_supported(supported)
+			status_bar.diplomacy_conflict_changed.connect(
+				func(supported: bool) -> void: _session.set_diplomacy_conflict_supported(supported)
 			)
 		if status_bar.has_signal("research_modes_changed"):
-			status_bar.research_modes_changed.connect(func(supported: bool) -> void:
-				_research_modes_supported = supported
-				_session.set_research_modes_supported(supported)
-				if _research_modes_source != null:
-					_research_modes_source.set_supported(supported)
-				if not supported and _research_modes_enabled:
-					_on_research_modes_toggled(false)
+			status_bar.research_modes_changed.connect(
+				func(supported: bool) -> void:
+					_research_modes_supported = supported
+					_session.set_research_modes_supported(supported)
+					if _research_modes_source != null:
+						_research_modes_source.set_supported(supported)
+					if not supported and _research_modes_enabled:
+						_on_research_modes_toggled(false)
 			)
 		if status_bar.has_signal("institutions_changed"):
-			status_bar.institutions_changed.connect(func(supported: bool) -> void:
-				_institutions_supported = supported
-				_ui.set_institutions_supported(supported)
-				if not supported:
-					_ui.set_institutions_visible(false)
+			status_bar.institutions_changed.connect(
+				func(supported: bool) -> void:
+					_institutions_supported = supported
+					_ui.set_institutions_supported(supported)
+					if not supported:
+						_ui.set_institutions_visible(false)
 			)
 	_session.generational_updated.connect(_on_generational_updated)
 	_session.lineage_source_updated.connect(_on_lineage_updated)
 	_session.focus_changed.connect(_on_session_focus_changed)
-	_session.research_focus_changed.connect(func() -> void:
-		_ui.set_research_focus(_session.research_focus.state())
+	_session.research_focus_changed.connect(
+		func() -> void: _ui.set_research_focus(_session.research_focus.state())
 	)
 	_ui.research_focus_open_requested.connect(_on_research_focus_open)
 	_ui.research_focus_share_requested.connect(_on_research_focus_open)
-	_ui.research_focus_back_requested.connect(func() -> void:
-		_session.research_focus.clear("panel_closed")
+	_ui.research_focus_back_requested.connect(
+		func() -> void: _session.research_focus.clear("panel_closed")
 	)
 	_session.civilization_layer_changed.connect(_on_civilization_layer_changed)
 	_session.civilization_bundle_ready.connect(_on_civilization_bundle)
 	_session.civilization_markers_changed.connect(_on_civilization_markers)
 	_session.civilization_catalogue_changed.connect(_on_civilization_catalogue)
 	_session.playback_bundle_ready.connect(_on_civilization_playback_bundle)
-	_session.playback_target_changed.connect(func(target: int, accepted: int, skipped: int) -> void:
-		_ui.note_civilization_playback_state(accepted, target, skipped)
+	_session.playback_target_changed.connect(
+		func(target: int, accepted: int, skipped: int) -> void:
+			_ui.note_civilization_playback_state(accepted, target, skipped)
 	)
 	_session.frame_sought.connect(_on_civilization_frame_sought)
 	_world.civilization_inspect_requested.connect(_ui.show_civilization_inspector)
@@ -342,17 +356,20 @@ func _ready() -> void:
 	_ui.research_more_requested.connect(_on_research_modes_more)
 	_ui.research_history_play_requested.connect(_on_research_history_play)
 	_ui.research_history_pause_requested.connect(_on_research_history_pause)
-	_ui.research_row_selected.connect(func(row_id: String) -> void:
-		ObserverLog.debug("main", "research_row_selected row_id=%s" % row_id)
+	_ui.research_row_selected.connect(
+		func(row_id: String) -> void:
+			ObserverLog.debug("main", "research_row_selected row_id=%s" % row_id)
 	)
 	_ui.research_jump_requested.connect(_on_research_jump_requested)
 	_ui.institutions_jump_requested.connect(_on_institutions_jump_requested)
+	_ui.institutions_toggled.connect(_on_institutions_toggled)
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
-	_world.camera_settled.connect(func() -> void:
-		ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
+	_world.camera_settled.connect(
+		func() -> void: ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
 	)
-	_world.camera_interrupted.connect(func() -> void:
-		ObserverLog.debug("acceptance", "camera interrupted lens=%s" % _navigation.lens)
+	_world.camera_interrupted.connect(
+		func() -> void:
+			ObserverLog.debug("acceptance", "camera interrupted lens=%s" % _navigation.lens)
 	)
 	_session.multiscale_lane_changed.connect(_on_multiscale_lane)
 	_session.diplomacy_conflict_changed.connect(_on_diplomacy_conflict_changed)
@@ -434,13 +451,16 @@ func _on_source_cleared() -> void:
 
 
 func _on_branch_updated() -> void:
-	_ui.show_branch_panel(
-		_session.run_id,
-		_session.lineage,
-		_session.branch_children,
-		_session.branch_next_cursor,
-		_session.branch_reason_code,
-		_session.nav_stack_depth(),
+	(
+		_ui
+		. show_branch_panel(
+			_session.run_id,
+			_session.lineage,
+			_session.branch_children,
+			_session.branch_next_cursor,
+			_session.branch_reason_code,
+			_session.nav_stack_depth(),
+		)
 	)
 	_apply_branch_marks()
 	_refresh_markers()
@@ -525,11 +545,14 @@ func _reload_bookmarks(_run_id: String = "") -> void:
 func _on_bookmark_add(note: String) -> void:
 	if _session.run_id.is_empty():
 		return
-	var items := Bookmarks.add(
-		_session.run_id,
-		_session.transport.tick,
-		_session.transport.sequence,
-		note,
+	var items := (
+		Bookmarks
+		. add(
+			_session.run_id,
+			_session.transport.tick,
+			_session.transport.sequence,
+			note,
+		)
 	)
 	_ui.show_bookmarks(items)
 
@@ -655,13 +678,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if key.keycode == KEY_G:
 		var selected := bool(_world.select_coarse_glyph())
-		ObserverLog.debug(
-			"acceptance", "coarse_glyph selected=%s" % selected
-		)
+		ObserverLog.debug("acceptance", "coarse_glyph selected=%s" % selected)
 		get_viewport().set_input_as_handled()
 		return
 	if key.keycode == KEY_E:
 		_on_economy_toggled(not _economy_enabled)
+		get_viewport().set_input_as_handled()
+		return
+	if key.keycode == KEY_I:
+		_on_institutions_toggled(not _ui.institutions_visible())
 		get_viewport().set_input_as_handled()
 		return
 	if key.keycode == KEY_R:
@@ -730,11 +755,16 @@ func _play_fixture() -> void:
 			break
 		if typeof(row) != TYPE_DICTIONARY:
 			continue
-		rows.append({
-			"type": str(row.get("type", "")),
-			"tick": int(row.get("tick", 0)),
-			"sequence": int(row.get("sequence", 0)),
-		})
+		(
+			rows
+			. append(
+				{
+					"type": str(row.get("type", "")),
+					"tick": int(row.get("tick", 0)),
+					"sequence": int(row.get("sequence", 0)),
+				}
+			)
+		)
 	_multiscale_lanes["events"] = {
 		"status": "partial",
 		"reason_code": "offline_fixture",
@@ -751,7 +781,9 @@ func _play_fixture() -> void:
 		"coverage": {"state": "partial", "reason": "offline_fixture"},
 	}
 	_refresh_multiscale(false)
-	ObserverLog.debug("main", "multiscale_offline_fixture events=%s" % str(context.get("events", []).size()))
+	ObserverLog.debug(
+		"main", "multiscale_offline_fixture events=%s" % str(context.get("events", []).size())
+	)
 
 
 func _perspective_agent_id() -> String:
@@ -799,9 +831,12 @@ func _on_narrative_variant_selected(variant_id: String) -> void:
 	_world.select_narrative_variant(variant_id)
 	var opaque: Array = _world.narrative_opaque_event_ids()
 	_ui.focus_narrative_event_ids(opaque)
-	ObserverLog.debug(
-		"main",
-		"narrative_log_focus variant_id=%s opaque_event_count=%s" % [variant_id, opaque.size()],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			"narrative_log_focus variant_id=%s opaque_event_count=%s" % [variant_id, opaque.size()],
+		)
 	)
 
 
@@ -832,9 +867,15 @@ func _on_overlay_toggled(kind: String, evidence_class: String, enabled: bool) ->
 			_world.apply_care_events(_last_events)
 		else:
 			_world.apply_care_events([])
-	ObserverLog.debug(
-		"main",
-		"overlay_toggled kind=%s evidence_class=%s enabled=%s" % [kind, evidence_class, enabled],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			(
+				"overlay_toggled kind=%s evidence_class=%s enabled=%s"
+				% [kind, evidence_class, enabled]
+			),
+		)
 	)
 	var agent_id := _perspective_agent_id()
 	match kind:
@@ -986,30 +1027,48 @@ func _on_overlay_payload(kind: String, payload: Variant) -> void:
 		_world.set_border_overlay(payload, true, kind)
 	elif kind in ["migration_route", "migration_cause", "migration_wave", "migration_integration"]:
 		_world.set_migration_overlay(payload, true, kind)
-	elif kind in ["infrastructure_node", "infrastructure_edge", "infrastructure_damaged", "infrastructure_destroyed"]:
+	elif (
+		kind
+		in [
+			"infrastructure_node",
+			"infrastructure_edge",
+			"infrastructure_damaged",
+			"infrastructure_destroyed"
+		]
+	):
 		_world.set_infrastructure_overlay(payload, true, kind)
-	elif kind in ["trade_corridors", "trade_major_locations", "trade_cross_society", "trade_coverage"]:
+	elif (
+		kind
+		in ["trade_corridors", "trade_major_locations", "trade_cross_society", "trade_coverage"]
+	):
 		_world.set_trade_overlay(payload, true, kind)
 	elif kind == "trade_summary":
 		_world.apply_trade_summary(payload)
 	elif kind == "spatial_control":
 		_world.apply_research_analytics(payload)
-	elif kind in [
-		"emergent_group_formation",
-		"emergent_social_norms",
-		"persistent_social_conventions",
-		"distributed_reputation",
-		"cultural_transmission",
-		"skill_learning",
-	]:
+	elif (
+		kind
+		in [
+			"emergent_group_formation",
+			"emergent_social_norms",
+			"persistent_social_conventions",
+			"distributed_reputation",
+			"cultural_transmission",
+			"skill_learning",
+		]
+	):
 		_world.apply_metric_overlay(kind, payload)
 	elif kind == "communication_strategy_audit":
 		_world.apply_strategy_audit(payload)
-		ObserverLog.debug(
-			"main",
-			"strategy_audit_payload count=%s" % (
-				0 if payload == null else int(payload.get("count", 0))
-			),
+		(
+			ObserverLog
+			. debug(
+				"main",
+				(
+					"strategy_audit_payload count=%s"
+					% (0 if payload == null else int(payload.get("count", 0)))
+				),
+			)
 		)
 	elif kind == "causal_debugger":
 		if typeof(payload) == TYPE_DICTIONARY:
@@ -1035,9 +1094,12 @@ func _on_explain_requested(tick: int, sequence: int, event_id: String) -> void:
 
 
 func _on_debugger_focus(tick: int, sequence: int, event_id: String) -> void:
-	ObserverLog.info(
-		"main",
-		"debugger_seek tick=%s sequence=%s event_id=%s" % [tick, sequence, event_id],
+	(
+		ObserverLog
+		. info(
+			"main",
+			"debugger_seek tick=%s sequence=%s event_id=%s" % [tick, sequence, event_id],
+		)
 	)
 	if sequence >= 0:
 		_session.seek_event(tick, sequence, null)
@@ -1046,11 +1108,19 @@ func _on_debugger_focus(tick: int, sequence: int, event_id: String) -> void:
 
 
 func _on_debugger_provenance(lineage_kind: String, subject_id: String, owner_id: String) -> void:
-	ObserverLog.info(
-		"main",
-		"debugger_provenance kind=%s subject_id=%s owner_id=%s" % [
-			lineage_kind, subject_id, owner_id,
-		],
+	(
+		ObserverLog
+		. info(
+			"main",
+			(
+				"debugger_provenance kind=%s subject_id=%s owner_id=%s"
+				% [
+					lineage_kind,
+					subject_id,
+					owner_id,
+				]
+			),
+		)
 	)
 	_session.request_debugger_lineage(lineage_kind, subject_id, owner_id)
 
@@ -1079,7 +1149,9 @@ func _on_credentials_forget() -> void:
 	_refresh_multiscale(false)
 
 
-func _on_v4_scope_changed(run_id: String, tick: int, through_sequence: Variant, _generation: int) -> void:
+func _on_v4_scope_changed(
+	run_id: String, tick: int, through_sequence: Variant, _generation: int
+) -> void:
 	_v4_panel.apply_scope(run_id, tick, through_sequence)
 
 
@@ -1105,7 +1177,9 @@ func _agent_id_for_entity(entity_id: String) -> String:
 
 
 func _on_population_toggled(enabled: bool) -> void:
-	ObserverLog.debug("acceptance", "main_population_toggled enabled=%s opened=%s" % [enabled, _session._opened])
+	ObserverLog.debug(
+		"acceptance", "main_population_toggled enabled=%s opened=%s" % [enabled, _session._opened]
+	)
 	_ui.set_generational_panel_visible(enabled)
 	_session.set_demographics_enabled(enabled)
 	_session.set_civilization_layer_enabled("locations", enabled)
@@ -1143,31 +1217,43 @@ func _on_civilization_markers(state: Dictionary) -> void:
 
 func _on_civilization_catalogue(state: Dictionary) -> void:
 	_ui.apply_civilization_timeline_catalogue(state)
-	if _session.recorded_boundaries_only and (
-		str(state.get("status", "")) != "available" or state.get("boundaries", []).is_empty()
+	if (
+		_session.recorded_boundaries_only
+		and (str(state.get("status", "")) != "available" or state.get("boundaries", []).is_empty())
 	):
 		_session.set_recorded_boundaries_only(false)
 
 
-func _on_civilization_playback_bundle(frame: Variant, cursor: Dictionary, states: Dictionary) -> void:
+func _on_civilization_playback_bundle(
+	frame: Variant, cursor: Dictionary, states: Dictionary
+) -> void:
 	_world.replace_sought_frame(frame, null, true)
 	_world.apply_civilization_bundle(cursor, states)
 	for layer_id in states.keys():
 		_ui.apply_civilization_layer(str(layer_id), states[layer_id])
 	var snapshot: Dictionary = _session.playback_snapshot()
 	_ui.note_civilization_timeline_tick(int(frame.world.tick), _session.transport.live_tick)
-	_ui.note_civilization_playback_state(
-		int(frame.world.tick),
-		int(snapshot.get("desired_tick", -1)),
-		int(snapshot.get("skipped", 0)),
+	(
+		_ui
+		. note_civilization_playback_state(
+			int(frame.world.tick),
+			int(snapshot.get("desired_tick", -1)),
+			int(snapshot.get("skipped", 0)),
+		)
 	)
 	_on_frame_for_follow(frame, null, true)
-	ObserverLog.debug(
-		"acceptance",
-		"civilization_playback_bundle tick=%s layers=%s" % [
-			str(frame.world.tick),
-			states.size(),
-		],
+	(
+		ObserverLog
+		. debug(
+			"acceptance",
+			(
+				"civilization_playback_bundle tick=%s layers=%s"
+				% [
+					str(frame.world.tick),
+					states.size(),
+				]
+			),
+		)
 	)
 
 
@@ -1207,7 +1293,9 @@ func _on_civilization_restart(layer_id: String) -> void:
 func _on_civilization_layer_cleared(layer_id: String, reason_code: String) -> void:
 	if _world.has_method("clear_civilization_layer"):
 		_world.clear_civilization_layer(layer_id)
-	ObserverLog.debug("acceptance", "civilization_layer_cleared layer=%s reason=%s" % [layer_id, reason_code])
+	ObserverLog.debug(
+		"acceptance", "civilization_layer_cleared layer=%s reason=%s" % [layer_id, reason_code]
+	)
 
 
 func _on_civilization_credentials_help() -> void:
@@ -1253,11 +1341,14 @@ func _on_civilization_recorded_mode(enabled: bool) -> void:
 
 
 func _refresh_civilization_timeline_context() -> void:
-	_ui.set_civilization_timeline_context(
-		_session.run_id,
-		_ui.selected_civilization_owner(),
-		_session.has_debug_credential(),
-		_session.has_inspection_credential(),
+	(
+		_ui
+		. set_civilization_timeline_context(
+			_session.run_id,
+			_ui.selected_civilization_owner(),
+			_session.has_debug_credential(),
+			_session.has_inspection_credential(),
+		)
 	)
 
 
@@ -1275,14 +1366,20 @@ func _on_generational_updated() -> void:
 	if source.selected_agent_id != "":
 		_ui.apply_demographic_selection(source.selected_row, source.selection_state)
 		_ui.show_demographic_inspector(source.selected_row)
-	ObserverLog.debug(
-		"acceptance",
-		"generational_rendered demographics=%s care=%s links=%s markers=%s" % [
-			model != null,
-			_world.generational_care_count(),
-			_world.generational_link_count(),
-			source.markers.size(),
-		],
+	(
+		ObserverLog
+		. debug(
+			"acceptance",
+			(
+				"generational_rendered demographics=%s care=%s links=%s markers=%s"
+				% [
+					model != null,
+					_world.generational_care_count(),
+					_world.generational_link_count(),
+					source.markers.size(),
+				]
+			),
+		)
 	)
 
 
@@ -1351,19 +1448,27 @@ func _push_lineage_history() -> void:
 	var agent_id := _lineage_agent_id()
 	if agent_id.is_empty():
 		return
-	_lineage_history.append({
-		"run_id": _session.run_id,
-		"agent_id": agent_id,
-		"tab": _active_lineage_ui_tab,
-	})
+	(
+		_lineage_history
+		. append(
+			{
+				"run_id": _session.run_id,
+				"agent_id": agent_id,
+				"tab": _active_lineage_ui_tab,
+			}
+		)
+	)
 	while _lineage_history.size() > 20:
 		_lineage_history.pop_front()
 
 
 func _on_lineage_entry(kind: String, native_kind: String, ref_id: String) -> void:
-	ObserverLog.debug(
-		"acceptance",
-		"lineage_entry_selected kind=%s native_kind=%s ref=%s" % [kind, native_kind, ref_id],
+	(
+		ObserverLog
+		. debug(
+			"acceptance",
+			"lineage_entry_selected kind=%s native_kind=%s ref=%s" % [kind, native_kind, ref_id],
+		)
 	)
 	if ref_id.is_empty():
 		return
@@ -1387,7 +1492,9 @@ func _on_lineage_back() -> void:
 		var previous: Dictionary = _lineage_history.pop_back()
 		if str(previous.get("run_id", "")) == _session.run_id:
 			_select_lineage_agent(str(previous.get("agent_id", "")))
-			_request_lineage_tab(str(previous.get("tab", "parents")), str(previous.get("agent_id", "")))
+			_request_lineage_tab(
+				str(previous.get("tab", "parents")), str(previous.get("agent_id", ""))
+			)
 			return
 	_ui.set_generational_agent("")
 	_session.set_lineage_enabled(false)
@@ -1442,8 +1549,10 @@ func _on_research_focus_open() -> void:
 		"identity_owner": state.get("identity_owner", ""),
 		"entity_source": state.get("source", ""),
 		"lineage_node_key": state.get("node_key", ""),
-		"lineage_publication_id": state.get("publication_id", "") if str(state.get("source", "")) == "lineage" else "",
-		"civilization_publication_id": state.get("publication_id", "") if str(state.get("source", "")) == "civilization" else "",
+		"lineage_publication_id":
+		state.get("publication_id", "") if str(state.get("source", "")) == "lineage" else "",
+		"civilization_publication_id":
+		state.get("publication_id", "") if str(state.get("source", "")) == "civilization" else "",
 		"civilization_row_id": state.get("civilization_row_id", ""),
 	}
 	if str(state.get("owner_id", "")) != "":
@@ -1457,14 +1566,17 @@ func _on_research_focus_open() -> void:
 	elif kind == "location":
 		options["location_id"] = state.get("native_id", "")
 	var agent_id := str(state.get("native_id", "")) if kind == "agent" else ""
-	ResearchUiLink.open(
-		_session.run_id,
-		state.get("captured_tick", state.get("requested_tick", null)),
-		"",
-		null,
-		agent_id,
-		view,
-		options,
+	(
+		ResearchUiLink
+		. open(
+			_session.run_id,
+			state.get("captured_tick", state.get("requested_tick", null)),
+			"",
+			null,
+			agent_id,
+			view,
+			options,
+		)
 	)
 
 
@@ -1475,9 +1587,12 @@ func _on_multiscale_lens(lens: String) -> void:
 	_multiscale_transition += 1
 	_multiscale_started_msec = Time.get_ticks_msec()
 	var moved := _refresh_multiscale(true)
-	ObserverLog.debug(
-		"main",
-		"multiscale_lens lens=%s code=%s" % [lens, "framed" if moved else "state_only"],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			"multiscale_lens lens=%s code=%s" % [lens, "framed" if moved else "state_only"],
+		)
 	)
 
 
@@ -1502,9 +1617,12 @@ func _on_multiscale_scope(kind: String, scope_id: String) -> void:
 	_multiscale_transition += 1
 	_multiscale_started_msec = Time.get_ticks_msec()
 	var moved := _refresh_multiscale(true)
-	ObserverLog.debug(
-		"main",
-		"multiscale_scope kind=%s code=%s" % [kind, "framed" if moved else "state_only"],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			"multiscale_scope kind=%s code=%s" % [kind, "framed" if moved else "state_only"],
+		)
 	)
 
 
@@ -1512,7 +1630,9 @@ func _on_multiscale_reframe() -> void:
 	if not _world.has_method("reframe_current"):
 		return
 	var applied := bool(_world.reframe_current())
-	ObserverLog.debug("main", "multiscale_reframe code=%s" % ("applied" if applied else "unavailable"))
+	ObserverLog.debug(
+		"main", "multiscale_reframe code=%s" % ("applied" if applied else "unavailable")
+	)
 
 
 func _on_multiscale_world_applied(_world_state: Variant) -> void:
@@ -1533,7 +1653,9 @@ func _on_multiscale_frame_sought(_frame: Variant, _event: Variant, _forward: boo
 	_refresh_multiscale(false)
 
 
-func _on_multiscale_playback_bundle(_frame: Variant, _cursor: Dictionary, _states: Dictionary) -> void:
+func _on_multiscale_playback_bundle(
+	_frame: Variant, _cursor: Dictionary, _states: Dictionary
+) -> void:
 	if _navigation_offline:
 		_multiscale_lanes.clear()
 		_multiscale_request_key = ""
@@ -1579,7 +1701,9 @@ func _on_session_focus_changed() -> void:
 	_refresh_multiscale(false)
 
 
-func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: Variant, generation: int) -> void:
+func _on_multiscale_scope_changed(
+	run_id: String, tick: int, through_sequence: Variant, generation: int
+) -> void:
 	var prior := _navigation_scope.duplicate(true)
 	_navigation_scope = {
 		"run_id": run_id,
@@ -1609,13 +1733,9 @@ func _on_multiscale_scope_changed(run_id: String, tick: int, through_sequence: V
 	if _world.displayed_world() == null:
 		return
 	if _session != null:
-		_ui.set_institutions_context(
-			run_id, _session._http_epoch, _session._credential_generation
-		)
+		_ui.set_institutions_context(run_id, _session._http_epoch, _session._credential_generation)
 		_ui.set_institutions_credentials(_session._token_for("debug") != "")
-	_ui.set_institutions_world_boundary(
-		tick, through_sequence != null
-	)
+	_ui.set_institutions_world_boundary(tick, through_sequence != null)
 	_refresh_multiscale(false)
 	if _diplomacy_conflict_enabled:
 		_request_diplomacy_conflict()
@@ -1651,11 +1771,14 @@ func _on_history_changed() -> void:
 			_session.request_history_markers_first()
 	var marker_state := str(snapshot.get("marker_state", "off"))
 	if marker_state in ["available", "partial"]:
-		_history_model.apply_marker_page(
-			snapshot.get("marker_rows", []),
-			snapshot.get("marker_next", null),
-			marker_state,
-			str(snapshot.get("marker_reason", "")),
+		(
+			_history_model
+			. apply_marker_page(
+				snapshot.get("marker_rows", []),
+				snapshot.get("marker_next", null),
+				marker_state,
+				str(snapshot.get("marker_reason", "")),
+			)
 		)
 	elif marker_state == "unavailable":
 		_history_model.set_marker_error(str(snapshot.get("marker_reason", "unavailable")))
@@ -1679,8 +1802,10 @@ func _set_history_status(snapshot: Dictionary) -> void:
 		_ui.set_history_status("Loading admitted generations")
 	elif marker_state == "unavailable":
 		_ui.set_history_status(
-			"Generation markers unavailable (%s)"
-			% str(snapshot.get("marker_reason", "unavailable"))
+			(
+				"Generation markers unavailable (%s)"
+				% str(snapshot.get("marker_reason", "unavailable"))
+			)
 		)
 
 
@@ -1702,154 +1827,204 @@ func _history_descriptors(plan: Dictionary) -> Array:
 	var inspection: bool = _session.has_inspection_credential()
 	var descriptors: Array = []
 	if inspection:
-		descriptors.append({
-			"lane": "infrastructure",
-			"kind": "objective_infrastructure",
-			"path": "/v1/simulations/%s/observer/representations/OBJECTIVE/infrastructure" % run_id,
-			"query": {"tick": tick},
-			"capability": "inspection",
-			"evidence_class": "OBJECTIVE",
-			"scope_key": "infrastructure:%d" % tick,
-			"expected": {
-				"run_id": run_id,
-				"tick": tick,
-				"through_sequence": null,
-			},
-		})
-		descriptors.append({
-			"lane": "migration",
-			"kind": "civilization_overlay",
-			"path": "/v1/simulations/%s/observer/civilization/overlays" % run_id,
-			"query": {"tick": tick, "evidence_class": "OBJECTIVE", "layer": "migration"},
-			"capability": "inspection",
-			"evidence_class": "OBJECTIVE",
-			"scope_key": "migration:%d" % tick,
-			"expected": {"tick": tick, "layer": "migration"},
-		})
+		(
+			descriptors
+			. append(
+				{
+					"lane": "infrastructure",
+					"kind": "objective_infrastructure",
+					"path":
+					"/v1/simulations/%s/observer/representations/OBJECTIVE/infrastructure" % run_id,
+					"query": {"tick": tick},
+					"capability": "inspection",
+					"evidence_class": "OBJECTIVE",
+					"scope_key": "infrastructure:%d" % tick,
+					"expected":
+					{
+						"run_id": run_id,
+						"tick": tick,
+						"through_sequence": null,
+					},
+				}
+			)
+		)
+		(
+			descriptors
+			. append(
+				{
+					"lane": "migration",
+					"kind": "civilization_overlay",
+					"path": "/v1/simulations/%s/observer/civilization/overlays" % run_id,
+					"query": {"tick": tick, "evidence_class": "OBJECTIVE", "layer": "migration"},
+					"capability": "inspection",
+					"evidence_class": "OBJECTIVE",
+					"scope_key": "migration:%d" % tick,
+					"expected": {"tick": tick, "layer": "migration"},
+				}
+			)
+		)
 		_append_marker_descriptor(descriptors, tick, head, run_id)
 	if debug:
 		for layer in ["settlements", "institutions", "technology"]:
-			descriptors.append({
-				"lane": layer,
-				"kind": "civilization_overlay",
-				"path": "/v1/simulations/%s/observer/civilization/overlays" % run_id,
-				"query": {"tick": tick, "evidence_class": "ANALYTICAL", "layer": layer},
-				"capability": "debug",
-				"evidence_class": "ANALYTICAL",
-				"scope_key": "%s:%d" % [layer, tick],
-				"expected": {"tick": tick, "layer": layer},
-			})
-		descriptors.append({
-			"lane": "organizations",
-			"kind": "organization_first_observed",
-			"path": "/v1/simulations/%s/organizations/historical-lineage" % run_id,
-			"query": {"as_of": tick, "first_seen_boundary": tick},
-			"capability": "debug",
-			"evidence_class": "ANALYTICAL",
-			"scope_key": "organizations:%d" % tick,
-			"expected": {"as_of": tick, "first_seen_boundary": tick},
-		})
+			(
+				descriptors
+				. append(
+					{
+						"lane": layer,
+						"kind": "civilization_overlay",
+						"path": "/v1/simulations/%s/observer/civilization/overlays" % run_id,
+						"query": {"tick": tick, "evidence_class": "ANALYTICAL", "layer": layer},
+						"capability": "debug",
+						"evidence_class": "ANALYTICAL",
+						"scope_key": "%s:%d" % [layer, tick],
+						"expected": {"tick": tick, "layer": layer},
+					}
+				)
+			)
+		(
+			descriptors
+			. append(
+				{
+					"lane": "organizations",
+					"kind": "organization_first_observed",
+					"path": "/v1/simulations/%s/organizations/historical-lineage" % run_id,
+					"query": {"as_of": tick, "first_seen_boundary": tick},
+					"capability": "debug",
+					"evidence_class": "ANALYTICAL",
+					"scope_key": "organizations:%d" % tick,
+					"expected": {"as_of": tick, "first_seen_boundary": tick},
+				}
+			)
+		)
 		if _history_owner != "":
-			descriptors.append({
-				"lane": "institutions_owner",
-				"kind": "civilization_markers",
-				"path": "/v1/simulations/%s/observer/civilization/markers" % run_id,
-				"query": {
-					"from_tick": tick,
-					"to_tick": tick + 1,
-					"evidence_class": "SUBJECTIVE",
-					"owner_id": _history_owner,
-					"layer": "institutions",
-				},
-				"capability": "debug",
-				"evidence_class": "SUBJECTIVE",
-				"scope_key": "institutions_owner:%d:%s" % [tick, _history_owner],
-				"expected": {
-					"run_id": run_id,
-					"boundary": tick,
-					"marker_type": "institution_transition",
-					"owner_id": _history_owner,
-				},
-			})
+			(
+				descriptors
+				. append(
+					{
+						"lane": "institutions_owner",
+						"kind": "civilization_markers",
+						"path": "/v1/simulations/%s/observer/civilization/markers" % run_id,
+						"query":
+						{
+							"from_tick": tick,
+							"to_tick": tick + 1,
+							"evidence_class": "SUBJECTIVE",
+							"owner_id": _history_owner,
+							"layer": "institutions",
+						},
+						"capability": "debug",
+						"evidence_class": "SUBJECTIVE",
+						"scope_key": "institutions_owner:%d:%s" % [tick, _history_owner],
+						"expected":
+						{
+							"run_id": run_id,
+							"boundary": tick,
+							"marker_type": "institution_transition",
+							"owner_id": _history_owner,
+						},
+					}
+				)
+			)
 		if tick >= 32 and _multiscale_v4_supported:
 			var window_index := int(tick / 32) - 1
-			descriptors.append({
-				"lane": "trade",
-				"kind": "trade_window",
-				"path": "/v1/simulations/%s/observer/representations/ANALYTICAL/trade" % run_id,
-				"query": {"tick": head, "window_index": window_index},
-				"capability": "debug",
-				"evidence_class": "ANALYTICAL",
-				"window_index": window_index,
-				"scope_key": "trade:%d:%d" % [head, window_index],
-				"window": {"window_index": window_index, "publication_boundary": head},
-				"expected": {"family": "trade", "tick": head, "through_sequence": null},
-			})
+			(
+				descriptors
+				. append(
+					{
+						"lane": "trade",
+						"kind": "trade_window",
+						"path":
+						"/v1/simulations/%s/observer/representations/ANALYTICAL/trade" % run_id,
+						"query": {"tick": head, "window_index": window_index},
+						"capability": "debug",
+						"evidence_class": "ANALYTICAL",
+						"window_index": window_index,
+						"scope_key": "trade:%d:%d" % [head, window_index],
+						"window": {"window_index": window_index, "publication_boundary": head},
+						"expected": {"family": "trade", "tick": head, "through_sequence": null},
+					}
+				)
+			)
 		if tick >= 64 and _history_snapshot.length() == 64:
 			var target_start := int(tick / 32) * 32 - 32
-			var window_scope := "fragmentation_windows:%d:%s" % [
-				tick, _history_snapshot.substr(0, 8)
-			]
-			descriptors.append({
-				"lane": "fragmentation_windows",
-				"kind": "fragmentation_windows",
-				"path": "/v1/simulations/%s/civilization-analytics/windows" % run_id,
-				"query": {
-					"snapshot": _history_snapshot,
-					"through_tick": tick,
-					"limit": 50,
-				},
-				"capability": "debug",
-				"evidence_class": "ANALYTICAL",
-				"scope_key": window_scope,
-				"window": {"target_window_start": target_start, "boundary": tick},
-				"page_rows": 50,
-				"max_pages": 64,
-				"cursor_param": "cursor",
-				"expected": {
-					"run_id": run_id,
-					"snapshot_digest": _history_snapshot,
-					"target_window_start": target_start,
-					"min_window_start": target_start - 32,
-					"boundary": tick,
-				},
-			})
-			var windows_state: Dictionary = (
-				_session.history_lane_snapshot().get("fragmentation_windows", {})
+			var window_scope := (
+				"fragmentation_windows:%d:%s" % [tick, _history_snapshot.substr(0, 8)]
+			)
+			(
+				descriptors
+				. append(
+					{
+						"lane": "fragmentation_windows",
+						"kind": "fragmentation_windows",
+						"path": "/v1/simulations/%s/civilization-analytics/windows" % run_id,
+						"query":
+						{
+							"snapshot": _history_snapshot,
+							"through_tick": tick,
+							"limit": 50,
+						},
+						"capability": "debug",
+						"evidence_class": "ANALYTICAL",
+						"scope_key": window_scope,
+						"window": {"target_window_start": target_start, "boundary": tick},
+						"page_rows": 50,
+						"max_pages": 64,
+						"cursor_param": "cursor",
+						"expected":
+						{
+							"run_id": run_id,
+							"snapshot_digest": _history_snapshot,
+							"target_window_start": target_start,
+							"min_window_start": target_start - 32,
+							"boundary": tick,
+						},
+					}
+				)
+			)
+			var windows_state: Dictionary = _session.history_lane_snapshot().get(
+				"fragmentation_windows", {}
 			)
 			var proof := HistoryMapModels.fragmentation_window_proof(
 				windows_state.get("rows", []), target_start, tick
 			)
 			if bool(proof.get("ok", false)):
-				descriptors.append({
-					"lane": "fragmentation",
-					"kind": "fragmentation_transitions",
-					"path": "/v1/simulations/%s/civilization-analytics/transitions" % run_id,
-					"query": {
-						"snapshot": _history_snapshot,
-						"through_tick": tick,
-						"target_window_start": target_start,
-					},
-					"capability": "debug",
-					"evidence_class": "ANALYTICAL",
-					"scope_key": "fragmentation:%d:%s" % [tick, _history_snapshot.substr(0, 8)],
-					"window": {
-						"target_window_start": target_start,
-						"source_window_start": target_start - 32,
-						"proof": proof,
-					},
-					"expected": {
-						"snapshot_digest": _history_snapshot,
-						"target_window_start": target_start,
-						"source_window_start": target_start - 32,
-					},
-				})
+				(
+					descriptors
+					. append(
+						{
+							"lane": "fragmentation",
+							"kind": "fragmentation_transitions",
+							"path":
+							"/v1/simulations/%s/civilization-analytics/transitions" % run_id,
+							"query":
+							{
+								"snapshot": _history_snapshot,
+								"through_tick": tick,
+								"target_window_start": target_start,
+							},
+							"capability": "debug",
+							"evidence_class": "ANALYTICAL",
+							"scope_key":
+							"fragmentation:%d:%s" % [tick, _history_snapshot.substr(0, 8)],
+							"window":
+							{
+								"target_window_start": target_start,
+								"source_window_start": target_start - 32,
+								"proof": proof,
+							},
+							"expected":
+							{
+								"snapshot_digest": _history_snapshot,
+								"target_window_start": target_start,
+								"source_window_start": target_start - 32,
+							},
+						}
+					)
+				)
 	return descriptors
 
 
-func _append_marker_descriptor(
-	descriptors: Array, tick: int, head: int, run_id: String
-) -> void:
+func _append_marker_descriptor(descriptors: Array, tick: int, head: int, run_id: String) -> void:
 	if (
 		not _session.has_inspection_credential()
 		or not _history_model.has_head()
@@ -1863,40 +2038,61 @@ func _append_marker_descriptor(
 	var range_end := mini(mini(block_end, head), int(period.get("end", block_end)))
 	var from_event := maxi(0, range_start - 1)
 	var to_event := mini(mini(head - 1, range_end - 1), from_event + 31)
-	ObserverLog.debug(
-		"history",
-		"marker_window tick=%d from=%d to=%d period_kind=%s categories=%s" % [
-			tick, from_event, to_event, str(period.get("kind", "default")),
-			",".join(_history_marker_categories),
-		],
+	(
+		ObserverLog
+		. debug(
+			"history",
+			(
+				"marker_window tick=%d from=%d to=%d period_kind=%s categories=%s"
+				% [
+					tick,
+					from_event,
+					to_event,
+					str(period.get("kind", "default")),
+					",".join(_history_marker_categories),
+				]
+			),
+		)
 	)
 	if from_event > to_event:
 		return
 	var marker_query := HistoryMapModels.marker_query(
 		from_event, to_event, _history_marker_cursor, 50
 	)
-	descriptors.append({
-		"lane": "markers",
-		"kind": "marker_window",
-		"path": "/v1/simulations/%s/observer/events" % run_id,
-		"query": marker_query,
-		"capability": "inspection",
-		"evidence_class": "OBJECTIVE",
-		"scope_key": "markers:%d:%d:%s:%s" % [
-			from_event, to_event, _history_marker_cursor,
-			",".join(_history_marker_categories),
-		],
-		"enabled_categories": ["population", "environment", "infrastructure", "movement"],
-		"page_rows": 50,
-		"single_page": true,
-		"cursor_param": "scan",
-		"expected": {
-			"run_id": run_id,
-			"from_tick": from_event,
-			"to_tick": to_event,
-			"limit": 50,
-		},
-	})
+	(
+		descriptors
+		. append(
+			{
+				"lane": "markers",
+				"kind": "marker_window",
+				"path": "/v1/simulations/%s/observer/events" % run_id,
+				"query": marker_query,
+				"capability": "inspection",
+				"evidence_class": "OBJECTIVE",
+				"scope_key":
+				(
+					"markers:%d:%d:%s:%s"
+					% [
+						from_event,
+						to_event,
+						_history_marker_cursor,
+						",".join(_history_marker_categories),
+					]
+				),
+				"enabled_categories": ["population", "environment", "infrastructure", "movement"],
+				"page_rows": 50,
+				"single_page": true,
+				"cursor_param": "scan",
+				"expected":
+				{
+					"run_id": run_id,
+					"from_tick": from_event,
+					"to_tick": to_event,
+					"limit": 50,
+				},
+			}
+		)
+	)
 
 
 func _on_history_owner(owner_id: String) -> void:
@@ -1921,9 +2117,12 @@ func _on_history_marker_categories(categories: Array) -> void:
 			_session.request_history_read_plan(_history_descriptors(_history_plan))
 		return
 	# Filtering an already-read page must not issue another network read.
-	_ui.apply_history_markers(
-		_session.history_lane_snapshot().get("markers", {}).get("rows", []),
-		_session.history_lane_snapshot().get("markers", {}),
+	(
+		_ui
+		. apply_history_markers(
+			_session.history_lane_snapshot().get("markers", {}).get("rows", []),
+			_session.history_lane_snapshot().get("markers", {}),
+		)
 	)
 
 
@@ -1995,26 +2194,38 @@ func _refresh_history_render() -> void:
 		_world.clear_history_map()
 		return
 	var lanes := _history_render_lanes(_session.history_lane_snapshot())
-	var model: Dictionary = HistoryMapPlan.build_render(
-		_history_plan,
-		lanes,
-		_history_layers,
-		_history_pin,
+	var model: Dictionary = (
+		HistoryMapPlan
+		. build_render(
+			_history_plan,
+			lanes,
+			_history_layers,
+			_history_pin,
+		)
 	)
 	_world.apply_history_map(model)
 	_ui.apply_history_render(model)
-	ObserverLog.debug(
-		"acceptance",
-		"history_render tick=%s glyphs=%s links=%s unplaced=%s" % [
-			int(model.get("tick", -1)),
-			int(model.get("drawn_glyphs", 0)),
-			int(model.get("drawn_links", 0)),
-			int(model.get("total_unplaced", 0)),
-		],
+	(
+		ObserverLog
+		. debug(
+			"acceptance",
+			(
+				"history_render tick=%s glyphs=%s links=%s unplaced=%s"
+				% [
+					int(model.get("tick", -1)),
+					int(model.get("drawn_glyphs", 0)),
+					int(model.get("drawn_links", 0)),
+					int(model.get("total_unplaced", 0)),
+				]
+			),
+		)
 	)
-	ObserverLog.debug(
-		"acceptance",
-		"history_exact %s" % _history_summary(model, lanes),
+	(
+		ObserverLog
+		. debug(
+			"acceptance",
+			"history_exact %s" % _history_summary(model, lanes),
+		)
 	)
 
 
@@ -2054,32 +2265,57 @@ func _history_summary(model: Dictionary, lanes: Dictionary) -> String:
 	for glyph in model.get("glyphs", []):
 		if str(glyph.get("kind", "")) != "population":
 			continue
-		population.append("%s=%d" % [
-			str(glyph.get("location_id", "")), int(glyph.get("count", 0)),
-		])
+		(
+			population
+			. append(
+				(
+					"%s=%d"
+					% [
+						str(glyph.get("location_id", "")),
+						int(glyph.get("count", 0)),
+					]
+				)
+			)
+		)
 	population.sort()
 	var links: Array[String] = []
 	for link in model.get("links", []):
 		if str(link.get("kind", "")) != "migration":
 			continue
-		links.append("%s>%s=%d:%s" % [
-			str(link.get("origin_id", "")),
-			str(link.get("destination_id", "")),
-			int(link.get("count", 0)),
-			str(link.get("phase", "")),
-		])
+		(
+			links
+			. append(
+				(
+					"%s>%s=%d:%s"
+					% [
+						str(link.get("origin_id", "")),
+						str(link.get("destination_id", "")),
+						int(link.get("count", 0)),
+						str(link.get("phase", "")),
+					]
+				)
+			)
+		)
 	links.sort()
 	var lane_parts: Array[String] = []
 	var migration_rows: Array[String] = []
 	var lane_counts: Dictionary = model.get("lane_counts", {})
 	for lane in lane_counts.keys():
 		var state: Dictionary = lane_counts[lane]
-		lane_parts.append("%s=%s:%d:%s" % [
-			str(lane),
-			str(state.get("status", "off")),
-			int(state.get("retained", 0)),
-			str(state.get("reason_code", "")),
-		])
+		(
+			lane_parts
+			. append(
+				(
+					"%s=%s:%d:%s"
+					% [
+						str(lane),
+						str(state.get("status", "off")),
+						int(state.get("retained", 0)),
+						str(state.get("reason_code", "")),
+					]
+				)
+			)
+		)
 	for lane in lanes.keys():
 		var state: Dictionary = lanes[lane]
 		var status := str(state.get("status", "off"))
@@ -2087,29 +2323,37 @@ func _history_summary(model: Dictionary, lanes: Dictionary) -> String:
 			continue
 		for row in state.get("rows", []):
 			var arrived: Variant = row.get("arrived_tick", null)
-			migration_rows.append("%s>%s=%d@%s" % [
-				str(row.get("origin_location_id", "")),
-				str(row.get("destination_location_id", "")),
-				int(row.get("arrival_count", 0)),
-				"-" if arrived == null else str(int(arrived)),
-			])
+			(
+				migration_rows
+				. append(
+					(
+						"%s>%s=%d@%s"
+						% [
+							str(row.get("origin_location_id", "")),
+							str(row.get("destination_location_id", "")),
+							int(row.get("arrival_count", 0)),
+							"-" if arrived == null else str(int(arrived)),
+						]
+					)
+				)
+			)
 	lane_parts.sort()
 	migration_rows.sort()
-	return "tick=%d population=%s migration_links=%s migration_rows=%s lanes=%s" % [
-		int(model.get("tick", -1)),
-		",".join(population),
-		",".join(links),
-		",".join(migration_rows),
-		",".join(lane_parts),
-	]
+	return (
+		"tick=%d population=%s migration_links=%s migration_rows=%s lanes=%s"
+		% [
+			int(model.get("tick", -1)),
+			",".join(population),
+			",".join(links),
+			",".join(migration_rows),
+			",".join(lane_parts),
+		]
+	)
 
 
 func _on_history_snapshot(value: String) -> void:
 	var trimmed := value.strip_edges().to_lower()
-	if trimmed != "" and (
-		trimmed.length() != 64
-		or not trimmed.is_valid_hex_number()
-	):
+	if trimmed != "" and (trimmed.length() != 64 or not trimmed.is_valid_hex_number()):
 		_ui.set_history_status("Snapshot digest must be 64 lowercase hex characters")
 		return
 	_history_snapshot = trimmed
@@ -2173,7 +2417,10 @@ func _on_history_mode_changed(active: bool) -> void:
 func _on_history_state_changed(state: Dictionary) -> void:
 	var displayed := int(state.get("displayed_tick", -1))
 	var reason := str(state.get("reason_code", ""))
-	if str(state.get("state", "")) == "unavailable" and reason in ["credentials_missing", "credential_replaced"]:
+	if (
+		str(state.get("state", "")) == "unavailable"
+		and reason in ["credentials_missing", "credential_replaced"]
+	):
 		_history_model.reset()
 		_history_plan = {}
 		_history_plan_dirty = true
@@ -2183,9 +2430,9 @@ func _on_history_state_changed(state: Dictionary) -> void:
 	if displayed >= 0 and str(state.get("state", "")) == "ready":
 		_history_model.note_landed_tick(displayed)
 		var world: Variant = _session.world
-		if world != null and (
-			_history_plan_dirty
-			or int(_history_plan.get("tick", -1)) != displayed
+		if (
+			world != null
+			and (_history_plan_dirty or int(_history_plan.get("tick", -1)) != displayed)
 		):
 			_history_plan = HistoryMapPlan.from_frame(world)
 			_history_plan_dirty = false
@@ -2211,13 +2458,19 @@ func _on_history_state_changed(state: Dictionary) -> void:
 			# A seek cancels in-flight head-scoped reads; re-request the admitted
 			# generation page once the accepted frame is settled.
 			_session.request_history_markers_first()
-	ObserverLog.debug(
-		"acceptance",
-		"history_seek_state requested=%s displayed=%s status=%s" % [
-			int(state.get("requested_tick", -1)),
-			int(state.get("displayed_tick", -1)),
-			str(state.get("state", "off")),
-		],
+	(
+		ObserverLog
+		. debug(
+			"acceptance",
+			(
+				"history_seek_state requested=%s displayed=%s status=%s"
+				% [
+					int(state.get("requested_tick", -1)),
+					int(state.get("displayed_tick", -1)),
+					str(state.get("state", "off")),
+				]
+			),
+		)
 	)
 	if not _history_plan.is_empty():
 		_ui.apply_history_plan(_history_plan)
@@ -2225,14 +2478,20 @@ func _on_history_state_changed(state: Dictionary) -> void:
 
 func _on_history_generation_seek(index: int) -> void:
 	var selected: Dictionary = _history_model.select_generation(index)
-	ObserverLog.debug(
-		"acceptance",
-		"history_generation_seek index=%d ok=%s tick=%s reason=%s" % [
-			index,
-			bool(selected.get("ok", false)),
-			int(selected.get("tick", -1)),
-			str(selected.get("reason", "")),
-		],
+	(
+		ObserverLog
+		. debug(
+			"acceptance",
+			(
+				"history_generation_seek index=%d ok=%s tick=%s reason=%s"
+				% [
+					index,
+					bool(selected.get("ok", false)),
+					int(selected.get("tick", -1)),
+					str(selected.get("reason", "")),
+				]
+			),
+		)
 	)
 	if not bool(selected.get("ok", false)):
 		_ui.set_history_status("Select a loaded admitted generation")
@@ -2274,7 +2533,9 @@ func _on_history_period_rename(from_label: String, to_label: String) -> void:
 func _on_history_period_remove(label: String) -> void:
 	var result: Dictionary = _history_model.remove_named_period(label)
 	if not bool(result.get("ok", false)):
-		_ui.set_history_status("Period removal rejected (%s)" % str(result.get("reason", "invalid")))
+		_ui.set_history_status(
+			"Period removal rejected (%s)" % str(result.get("reason", "invalid"))
+		)
 		return
 	_ui.bind_history_model(_history_model)
 
@@ -2293,12 +2554,15 @@ func _refresh_multiscale(move_camera: bool) -> bool:
 		and not _navigation_offline
 		and _navigation_scope.get("through_sequence", null) == null
 	)
-	_multiscale_plan = MultiscalePlan.build(
-		resolved,
-		world,
-		_multiscale_lanes,
-		summary,
-		claims_visible,
+	_multiscale_plan = (
+		MultiscalePlan
+		. build(
+			resolved,
+			world,
+			_multiscale_lanes,
+			summary,
+			claims_visible,
+		)
 	)
 	_world.apply_multiscale_plan(_multiscale_plan)
 	_ui.set_multiscale_plan(_multiscale_plan)
@@ -2327,12 +2591,22 @@ func _request_multiscale_evidence(immediate: bool) -> void:
 		return
 	var tick := int(world.tick)
 	var through: Variant = null
-	if not _navigation_scope.is_empty() and str(_navigation_scope.get("run_id", "")) == _session.run_id:
+	if (
+		not _navigation_scope.is_empty()
+		and str(_navigation_scope.get("run_id", "")) == _session.run_id
+	):
 		tick = int(_navigation_scope.get("tick", tick))
 		through = _navigation_scope.get("through_sequence", null)
-	var key := "%s|%s|%s|%s|%s" % [
-		_session.run_id, tick, str(through), _navigation.lens, str(resolved.get("scope_id", "")),
-	]
+	var key := (
+		"%s|%s|%s|%s|%s"
+		% [
+			_session.run_id,
+			tick,
+			str(through),
+			_navigation.lens,
+			str(resolved.get("scope_id", "")),
+		]
+	)
 	if key == _multiscale_request_key and not immediate:
 		return
 	_multiscale_request_key = key
@@ -2346,9 +2620,15 @@ func _request_multiscale_evidence(immediate: bool) -> void:
 	}
 	var paused := bool(_session.transport.paused)
 	_session.request_multiscale(intent, immediate or paused)
-	ObserverLog.debug(
-		"main",
-		"multiscale_request lens=%s code=%s" % [_navigation.lens, "immediate" if (immediate or paused) else "coalesced"],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			(
+				"multiscale_request lens=%s code=%s"
+				% [_navigation.lens, "immediate" if (immediate or paused) else "coalesced"]
+			),
+		)
 	)
 
 
@@ -2361,14 +2641,23 @@ func _on_multiscale_lane(lane: String, state: Dictionary) -> void:
 				rows.append(row)
 		_settlement_rows = rows
 	_refresh_multiscale(false)
-	ObserverLog.debug(
-		"main",
-		"multiscale_lane lane=%s status=%s rows=%s" % [lane, str(state.get("status", "")), int(state.get("row_count", 0))],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			(
+				"multiscale_lane lane=%s status=%s rows=%s"
+				% [lane, str(state.get("status", "")), int(state.get("row_count", 0))]
+			),
+		)
 	)
 	if str(state.get("status", "")) == "unavailable":
-		ObserverLog.debug(
-			"acceptance",
-			"lane_unavailable lane=%s reason=%s" % [lane, str(state.get("reason_code", ""))],
+		(
+			ObserverLog
+			. debug(
+				"acceptance",
+				"lane_unavailable lane=%s reason=%s" % [lane, str(state.get("reason_code", ""))],
+			)
 		)
 
 
@@ -2406,9 +2695,15 @@ func _on_multiscale_institution_owner(owner_id: String) -> void:
 	_multiscale_institution_owner = owner_id.strip_edges()
 	_multiscale_request_key = ""
 	_refresh_multiscale(true)
-	ObserverLog.debug(
-		"main",
-		"multiscale_institution_owner mode=%s" % ("selected" if _multiscale_institution_owner != "" else "analytical"),
+	(
+		ObserverLog
+		. debug(
+			"main",
+			(
+				"multiscale_institution_owner mode=%s"
+				% ("selected" if _multiscale_institution_owner != "" else "analytical")
+			),
+		)
 	)
 
 
@@ -2445,18 +2740,24 @@ func _log_multiscale_rendered() -> void:
 	var elapsed_ms := 0
 	if _multiscale_started_msec > 0:
 		elapsed_ms = Time.get_ticks_msec() - _multiscale_started_msec
-	ObserverLog.debug(
-		"acceptance",
-		"lens_rendered transition=%s lens=%s sections=%s glyphs=%s links=%s labels=%s coverage=%s elapsed_ms=%s" % [
-			_multiscale_transition,
-			_navigation.lens,
-			sections,
-			glyphs,
-			links,
-			mini(labels, 48),
-			",".join(coverage_codes) if not coverage_codes.is_empty() else "-",
-			elapsed_ms,
-		],
+	(
+		ObserverLog
+		. debug(
+			"acceptance",
+			(
+				"lens_rendered transition=%s lens=%s sections=%s glyphs=%s links=%s labels=%s coverage=%s elapsed_ms=%s"
+				% [
+					_multiscale_transition,
+					_navigation.lens,
+					sections,
+					glyphs,
+					links,
+					mini(labels, 48),
+					",".join(coverage_codes) if not coverage_codes.is_empty() else "-",
+					elapsed_ms,
+				]
+			),
+		)
 	)
 
 
@@ -2478,8 +2779,12 @@ func _camera_scope_ready(resolved: Dictionary) -> bool:
 
 const DIPLOMACY_CATEGORY_FAMILIES := {
 	"claim": ["territorial_claims", "disputed_claims"],
-	"agreement": [
-		"border_agreements", "diplomatic_agreements", "treaties", "ceasefires",
+	"agreement":
+	[
+		"border_agreements",
+		"diplomatic_agreements",
+		"treaties",
+		"ceasefires",
 	],
 	"physical_control": ["physical_control"],
 	"analytical_society_boundary": ["analytical_society_boundary"],
@@ -2493,7 +2798,15 @@ const DIPLOMACY_CATEGORY_FAMILIES := {
 
 func _economy_research_families() -> Array:
 	var families: Array = []
-	for key in ["trade", "resource-flows", "supply-dependencies", "production-chains", "market-locations", "credit-debt", "inequality"]:
+	for key in [
+		"trade",
+		"resource-flows",
+		"supply-dependencies",
+		"production-chains",
+		"market-locations",
+		"credit-debt",
+		"inequality"
+	]:
 		if bool(_economy_families_enabled.get(key, false)):
 			families.append(key)
 	return families
@@ -2563,12 +2876,19 @@ func _request_economy() -> void:
 	var window_index := clampi(_economy_window_index, 0, latest)
 	_economy_source.set_context(_session.run_id, 0, 0)
 	_economy_source.set_credentials(_session._token_for("debug") != "")
-	_economy_source.request_scope({
-		"tick": tick,
-		"publication_cutoff": tick,
-		"window_index": window_index,
-		"selector": _economy_selector if _economy_selector != "" else null,
-	}, families, true)
+	(
+		_economy_source
+		. request_scope(
+			{
+				"tick": tick,
+				"publication_cutoff": tick,
+				"window_index": window_index,
+				"selector": _economy_selector if _economy_selector != "" else null,
+			},
+			families,
+			true
+		)
+	)
 
 
 func _on_economy_changed(states: Dictionary) -> void:
@@ -2603,8 +2923,10 @@ func _research_modes_families() -> Array:
 			return ["ecology_changes", "ecology_disasters"]
 		_:
 			return [
-				"science_hypotheses", "science_models",
-				"science_diffusion", "science_theories",
+				"science_hypotheses",
+				"science_models",
+				"science_diffusion",
+				"science_theories",
 			]
 
 
@@ -2673,9 +2995,12 @@ func _request_research_modes() -> void:
 	_research_modes_source.set_context(
 		_session.run_id, _session._http_epoch, _session._credential_generation
 	)
-	_research_modes_source.set_credentials(
-		_session._token_for("debug") != "",
-		_session._token_for("inspection") != "",
+	(
+		_research_modes_source
+		. set_credentials(
+			_session._token_for("debug") != "",
+			_session._token_for("inspection") != "",
+		)
 	)
 	_research_modes_source.set_mode(_research_mode)
 	var window_start := maxi(0, tick - 32)
@@ -2686,19 +3011,22 @@ func _request_research_modes() -> void:
 			"boundary": tick,
 			"limit": 25,
 		}
-		if family in [
-			"epidemic_symptoms", "epidemic_spread",
-			"ecology_changes", "ecology_disasters",
-		]:
+		if (
+			family
+			in [
+				"epidemic_symptoms",
+				"epidemic_spread",
+				"ecology_changes",
+				"ecology_disasters",
+			]
+		):
 			query["window_start"] = window_start
 		_research_modes_source.request_scope(query, true)
 	if _research_occurrences_source != null:
 		_research_occurrences_source.set_context(
 			_session.run_id, _session._http_epoch, _session._credential_generation
 		)
-		_research_occurrences_source.set_credentials(
-			_session._token_for("inspection") != ""
-		)
+		_research_occurrences_source.set_credentials(_session._token_for("inspection") != "")
 		_research_occurrences_source.set_scope(tick, window_start)
 		if _research_mode == "SCIENCE":
 			_research_occurrences_source.request()
@@ -2706,9 +3034,7 @@ func _request_research_modes() -> void:
 			_research_occurrences_source.clear()
 	if _ecology_levels_source != null:
 		if _research_mode == "ECOLOGY":
-			_ecology_levels_source.configure(
-				Origin.resolve(), _session._token_for("inspection")
-			)
+			_ecology_levels_source.configure(Origin.resolve(), _session._token_for("inspection"))
 			_ecology_levels_source.set_family("ecological-state")
 			_ecology_levels_source.request_scope(_session.run_id, tick, null)
 		else:
@@ -2757,14 +3083,20 @@ func _ecology_level_rows(centers: Dictionary) -> Array:
 		var location_id := str(managed.get("location_id", ""))
 		if resource_id == "" or location_id == "" or not centers.has(location_id):
 			continue
-		var row: Dictionary = rows.get(resource_id, {
-			"row_kind": "ecology_level",
-			"row_id": "managed:%s" % resource_id,
-			"resource_id": resource_id,
-			"location_id": location_id,
-			"quantity": null,
-			"unit": "",
-		})
+		var row: Dictionary = (
+			rows
+			. get(
+				resource_id,
+				{
+					"row_kind": "ecology_level",
+					"row_id": "managed:%s" % resource_id,
+					"resource_id": resource_id,
+					"location_id": location_id,
+					"quantity": null,
+					"unit": "",
+				}
+			)
+		)
 		row["managed"] = true
 		row["effective_capacity_tenths"] = int(managed.get("effective_capacity_tenths", 0))
 		row["damage_tenths"] = int(managed.get("damage_tenths", 0))
@@ -2777,9 +3109,7 @@ func _rebuild_research_modes_layout() -> void:
 	var merged := {"glyphs": [], "labels": [], "unplaced": 0, "omitted": 0}
 	for family in _research_modes_states.keys():
 		var state: Dictionary = _research_modes_states[family]
-		var layout: Dictionary = ResearchModesView.place(
-			family, state.get("rows", []), centers
-		)
+		var layout: Dictionary = ResearchModesView.place(family, state.get("rows", []), centers)
 		merged["glyphs"].append_array(layout.get("glyphs", []))
 		merged["labels"].append_array(layout.get("labels", []))
 		merged["unplaced"] = int(merged["unplaced"]) + int(layout.get("unplaced", 0))
@@ -2799,18 +3129,46 @@ func _rebuild_research_modes_layout() -> void:
 		merged["labels"].append_array(levels.get("labels", []))
 		merged["unplaced"] = int(merged["unplaced"]) + int(levels.get("unplaced", 0))
 	_world.set_research_modes_layout(merged)
-	ObserverLog.debug(
-		"main",
-		(
-			"research_modes_rendered mode=%s boundary=%s glyphs=%d labels=%d "
-			+ "unplaced=%d omitted=%d"
-		) % [
-			_research_mode, _research_modes_tick(),
-			(merged["glyphs"] as Array).size(),
-			(merged["labels"] as Array).size(),
-			int(merged["unplaced"]), int(merged["omitted"]),
-		],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			(
+				(
+					"research_modes_rendered mode=%s boundary=%s glyphs=%d labels=%d "
+					+ "unplaced=%d omitted=%d"
+				)
+				% [
+					_research_mode,
+					_research_modes_tick(),
+					(merged["glyphs"] as Array).size(),
+					(merged["labels"] as Array).size(),
+					int(merged["unplaced"]),
+					int(merged["omitted"]),
+				]
+			),
+		)
 	)
+
+
+func _on_institutions_toggled(enabled: bool) -> void:
+	if _session == null:
+		return
+	if not enabled:
+		_ui.set_institutions_visible(false)
+		return
+	_ui.set_institutions_context(
+		_session.run_id, _session._http_epoch, _session._credential_generation
+	)
+	_ui.set_institutions_credentials(_session._token_for("debug") != "")
+	(
+		_ui
+		. set_institutions_world_boundary(
+			_research_modes_tick(),
+			_navigation_scope.get("through_sequence", null) != null,
+		)
+	)
+	_ui.set_institutions_visible(true)
 
 
 func _on_institutions_jump_requested(tick: int, sequence: int) -> void:
@@ -2841,13 +3199,19 @@ func _on_research_history_play() -> void:
 	_research_history_playing = true
 	_research_history_wait_started = Time.get_ticks_msec()
 	_ui.set_research_history_active(true)
-	ObserverLog.debug(
-		"main",
-		"research_history_play history=%s displayed=%s head=%s" % [
-			bool(_session._history_mode),
-			int(_session.history_runtime_snapshot().get("displayed_tick", -1)),
-			int(_session.history_runtime_snapshot().get("head", -1)),
-		],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			(
+				"research_history_play history=%s displayed=%s head=%s"
+				% [
+					bool(_session._history_mode),
+					int(_session.history_runtime_snapshot().get("displayed_tick", -1)),
+					int(_session.history_runtime_snapshot().get("head", -1)),
+				]
+			),
+		)
 	)
 	if _research_history_timer != null:
 		_research_history_timer.start()
@@ -2868,11 +3232,20 @@ func _on_research_history_step() -> void:
 	var displayed := int(state.get("displayed_tick", -1))
 	var head := int(state.get("head", -1))
 	var ready := str(state.get("state", "")) == "ready"
-	ObserverLog.debug(
-		"main",
-		"research_history_step displayed=%s head=%s ready=%s pending=%s" % [
-			displayed, head, ready, int(state.get("pending", 0)),
-		],
+	(
+		ObserverLog
+		. debug(
+			"main",
+			(
+				"research_history_step displayed=%s head=%s ready=%s pending=%s"
+				% [
+					displayed,
+					head,
+					ready,
+					int(state.get("pending", 0)),
+				]
+			),
+		)
 	)
 	if displayed >= head and head >= 0:
 		_on_research_history_pause()
@@ -2934,11 +3307,17 @@ func _request_diplomacy_conflict() -> void:
 		return
 	_session.set_diplomacy_conflict_enabled(true)
 	_session.set_diplomacy_conflict_families(_diplomacy_conflict_families())
-	_session.request_diplomacy_conflict({
-		"tick": tick,
-		"through_sequence": through,
-		"families": _diplomacy_conflict_families(),
-	}, true)
+	(
+		_session
+		. request_diplomacy_conflict(
+			{
+				"tick": tick,
+				"through_sequence": through,
+				"families": _diplomacy_conflict_families(),
+			},
+			true
+		)
+	)
 
 
 func _on_diplomacy_conflict_changed(states: Dictionary) -> void:
@@ -2978,9 +3357,14 @@ func _rebuild_diplomacy_conflict_layout() -> void:
 		if not bool(_diplomacy_conflict_categories.get(category, false)):
 			continue
 		var state: Dictionary = _diplomacy_conflict_states[family]
-		var placed: Dictionary = DiplomacyConflictView.place_rows(
-			str(family), state.get("rows", []), centers,
-			str(_diplomacy_conflict_lineage.get("row_id", "")),
+		var placed: Dictionary = (
+			DiplomacyConflictView
+			. place_rows(
+				str(family),
+				state.get("rows", []),
+				centers,
+				str(_diplomacy_conflict_lineage.get("row_id", "")),
+			)
 		)
 		for glyph in placed.get("glyphs", []):
 			glyphs.append(glyph)
@@ -2988,8 +3372,13 @@ func _rebuild_diplomacy_conflict_layout() -> void:
 			links.append(link)
 		for label in placed.get("labels", []):
 			labels.append(label)
-	_world.set_diplomacy_conflict_layout({
-		"glyphs": glyphs.slice(0, DiplomacyConflictView.MAX_GLYPHS),
-		"links": links.slice(0, DiplomacyConflictView.MAX_LINKS),
-		"labels": labels.slice(0, DiplomacyConflictView.MAX_LABELS),
-	})
+	(
+		_world
+		. set_diplomacy_conflict_layout(
+			{
+				"glyphs": glyphs.slice(0, DiplomacyConflictView.MAX_GLYPHS),
+				"links": links.slice(0, DiplomacyConflictView.MAX_LINKS),
+				"labels": labels.slice(0, DiplomacyConflictView.MAX_LABELS),
+			}
+		)
+	)

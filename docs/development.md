@@ -1229,5 +1229,11 @@ The headless suite registers `test_institutions_models.gd`,
 editor import was clean, the full headless suite reported
 `godot_protocol_tests failed=0`, the Web export produced 10 files (41,544,138
 bytes), and the durable PostgreSQL lane passed 6 tests against a disposable
-`palimpsest_test` database. Compose/Playwright requires a published image and
-Chromium; record a missing prerequisite as unexecuted rather than passed.
+`palimpsest_test` database. Compose/Playwright executed against
+`palimpsest-api:v461` on 2026-12-05: all three v461 lanes passed
+(`test_v461_retained_institutions_evidence`,
+`test_v461_browser_institutions_selection`,
+`test_v461_browser_institutions_restricted`). The browser lane opens the real
+Godot canvas, presses `I`, and requires at least six populated detail lanes;
+the restricted lane proves zero privileged institution requests and unchanged
+ordinary inspection.

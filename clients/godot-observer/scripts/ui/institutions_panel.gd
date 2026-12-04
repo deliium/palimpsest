@@ -152,6 +152,7 @@ func _build() -> void:
 	left.add_child(boundary_label)
 	_directory = ItemList.new()
 	_directory.name = "InstitutionBoundaries"
+	_directory.custom_minimum_size = Vector2(0, 120)
 	_directory.item_selected.connect(_on_boundary_selected)
 	left.add_child(_directory)
 	var org_label := Label.new()
@@ -159,6 +160,7 @@ func _build() -> void:
 	left.add_child(org_label)
 	_organizations = ItemList.new()
 	_organizations.name = "OrganizationList"
+	_organizations.custom_minimum_size = Vector2(0, 160)
 	_organizations.item_selected.connect(_on_organization_selected)
 	left.add_child(_organizations)
 	_tabs = TabContainer.new()
@@ -249,7 +251,12 @@ func _on_boundary_selected(index: int) -> void:
 
 
 func _on_organization_selected(index: int) -> void:
-	_selected_org = str(_organizations.get_item_metadata(index))
+	if index < 0 or index >= _organizations.item_count:
+		return
+	var metadata: Variant = _organizations.get_item_metadata(index)
+	if typeof(metadata) != TYPE_STRING or str(metadata) == "":
+		return
+	_selected_org = str(metadata)
 	_selected_target = {}
 	_jump.disabled = true
 	organization_selected.emit(_selected_org)
@@ -261,7 +268,7 @@ func _on_organization_selected(index: int) -> void:
 
 
 func _request_lane(lane: String, sub_lane: String) -> void:
-	if _selected_org == "" or _pin_boundary < 0:
+	if _selected_org == "" or _selected_org == "<null>" or _pin_boundary < 0:
 		return
 	(
 		_source
@@ -467,6 +474,7 @@ func _log_acceptance_state() -> void:
 	var lanes := 0
 	var restricted := false
 	var availability := "unavailable"
+	var reasons: Array = []
 	for key in _states.keys():
 		var state: Dictionary = _states[key]
 		var count := (state.get("rows", []) as Array).size()
@@ -474,16 +482,20 @@ func _log_acceptance_state() -> void:
 		lanes += 1
 		restricted = restricted or bool(state.get("restricted", false))
 		availability = str(state.get("availability", availability))
-	(
-		ObserverLog
-		. debug(
-			"ui",
-			(
-				"institutions_state boundary=%s rows=%s lanes=%s availability=%s"
-				% [_pin_boundary, total, lanes, availability]
-			),
-		)
+		var reason := str(state.get("reason_code", ""))
+		if reason != "" and reason != "<null>":
+			reasons.append(reason)
+	var detail := (
+		"institutions_state boundary=%d rows=%d lanes=%d availability=%s reasons=%s"
+		% [
+			_pin_boundary,
+			total,
+			lanes,
+			availability,
+			",".join(reasons) if not reasons.is_empty() else "-",
+		]
 	)
+	ObserverLog.debug("ui", detail)
 	if restricted:
 		ObserverLog.debug("ui", "institutions_restricted")
 	call_deferred("_log_acceptance_controls")

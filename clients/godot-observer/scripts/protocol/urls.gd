@@ -10,7 +10,9 @@ static func build_get(origin: String, path: String, query: Dictionary = {}) -> D
 	return _build(origin, path, query, "GET")
 
 
-static func build(origin: String, path: String, query: Dictionary = {}, method: String = "GET") -> Dictionary:
+static func build(
+	origin: String, path: String, query: Dictionary = {}, method: String = "GET"
+) -> Dictionary:
 	return _build(origin, path, query, method)
 
 
@@ -121,6 +123,8 @@ static func _build(origin: String, path: String, query: Dictionary, method: Stri
 		"after_key",
 		"boundary",
 		"window_start",
+		"organization_id",
+		"lane",
 	]
 	for key in query.keys():
 		var name := str(key)

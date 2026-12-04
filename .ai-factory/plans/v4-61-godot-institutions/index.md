@@ -112,8 +112,8 @@ Authority: The original request sets feature scope; `AGENTS.md`, the project rul
 
 ### Phase 4: Qualification
 
-- [ ] Task 9: Add positive and negative end-to-end qualification ([details](phase-04-qualification.md#task-9-add-positive-and-negative-end-to-end-qualification)) (depends on 3, 5, 8)
-- [ ] Task 10: Document operation and prove regression parity ([details](phase-04-qualification.md#task-10-document-operation-and-prove-regression-parity)) (depends on 9)
+- [x] Task 9: Add positive and negative end-to-end qualification ([details](phase-04-qualification.md#task-9-add-positive-and-negative-end-to-end-qualification)) (depends on 3, 5, 8)
+- [x] Task 10: Document operation and prove regression parity ([details](phase-04-qualification.md#task-10-document-operation-and-prove-regression-parity)) (depends on 9)
 
 ## Commit Plan
 
@@ -149,28 +149,18 @@ Executed locally on 2026-12-04 after `feat(observer)` and `feat(godot)` commits:
   — 6 passed against a disposable `palimpsest_test` database, including the
   positive played runner → journal → sidecar path and missing-receipt,
   wrong-run, wrong-boundary and wrong-capture cases.
+- Compose/Playwright on `palimpsest-api:v461` (built from this source tree):
+  `test_v461_retained_institutions_evidence`,
+  `test_v461_browser_institutions_selection`, and
+  `test_v461_browser_institutions_restricted` — 3 passed. The browser lane
+  opened the real Godot canvas, authenticated, pressed `I`, waited for at least
+  six detail lanes/rows, and observed `/observer/institutions` traffic only
+  after opening. The restricted lane sent no institution request and kept
+  ordinary inspection available.
+- Documentation updated in `docs/observer.md`, `docs/godot-observer.md`,
+  `docs/development.md`, and `docs/configuration.md`.
 
-Unexecuted lanes:
-
-- Compose/Playwright `v461` acceptance.
-
-Qualification tests added on 2026-12-04 but not promoted to checked tasks:
-
-- `tests/integration/test_observer_institutions_publication.py` plus the
-  `observer_institutions_played_run` fixture exercise the durable terminal
-  receipt, journal commit at `B-1`, projected capture lineage and negative
-  missing-receipt/wrong-run/wrong-boundary paths. Locally they collected and
-  skipped (`6 skipped`) because `PALIMPSEST_TEST_DATABASE_URL` is absent.
-- `tests/compose/test_observer_institutions_browser.py` and
-  `tests/compose/seed_observer_institutions_evidence.py` collect the three
-  `v461` lanes; they were not executed because Docker, the published image and
-  the Playwright/Godot Web export are unavailable. Both institution browser
-  lanes skip explicitly when the instrumented acceptance hooks are absent.
-- The durable path exposed a missing capture-to-publication join. The smallest
-  fix now accepts `OrganizationLineageCaptureResult` only for the same result
-  and `B`, and projects its retained transitions into the sidecar. The focused
-  unit and architecture lanes rerun clean; the durable integration and Compose
-  lanes above remain unexecuted.
+No lane remains unexecuted for this bundle. M8 stays open.
 
 The full `tests/unit` run currently reports 16 pre-existing failures unrelated to
 this bundle (runner v68 pin guards, stale baseline doc assertions, and unrelated

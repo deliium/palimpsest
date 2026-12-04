@@ -127,6 +127,7 @@ signal institutions_closed
 var _live_tick := 0
 var _selected_id := ""
 var _population_enabled := false
+var _institutions_supported := false
 
 
 func _ready() -> void:
@@ -240,16 +241,10 @@ func _ready() -> void:
 			toggle.name = "InstitutionsToggle"
 			toggle.text = "Institutions"
 			toggle.toggle_mode = true
-			toggle.pressed.connect(
-				func() -> void:
-					institutions_toggled.emit(toggle.button_pressed)
-					if toggle.button_pressed:
-						institutions_panel.open_panel()
-					else:
-						institutions_panel.close_panel()
-			)
+			toggle.pressed.connect(func() -> void: institutions_toggled.emit(toggle.button_pressed))
 			institutions_panel.closed.connect(func() -> void: toggle.button_pressed = false)
 			status_row.add_child(toggle)
+			status_row.move_child(toggle, 0)
 			call_deferred("_log_institutions_toggle", toggle)
 	var economy_panel = get_node_or_null("EconomyPanel")
 	if economy_panel != null:
@@ -1153,6 +1148,7 @@ func configure_institutions(origin: String, token_resolver: Callable) -> void:
 
 
 func set_institutions_supported(supported: bool) -> void:
+	_institutions_supported = supported
 	var panel = get_node_or_null("InstitutionsPanel")
 	if panel != null and panel.has_method("set_supported"):
 		panel.set_supported(supported)
@@ -1208,3 +1204,8 @@ func _log_institutions_toggle(toggle: Button) -> void:
 			),
 		)
 	)
+
+
+func institutions_visible() -> bool:
+	var panel = get_node_or_null("InstitutionsPanel")
+	return panel != null and panel.visible

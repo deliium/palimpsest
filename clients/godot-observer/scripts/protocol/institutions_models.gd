@@ -180,11 +180,12 @@ static func parse_page(body: Variant, expected: Dictionary) -> Dictionary:
 		if reason == null:
 			return _fail("unavailable_requires_reason")
 	else:
-		if not _is_revision(revision):
-			return _fail("revision_required")
-		var expected_revision: Variant = expected.get("revision", null)
-		if expected_revision != null and revision != expected_revision:
-			return _fail("revision_mismatch")
+		if family != "boundaries":
+			if not _is_revision(revision):
+				return _fail("revision_required")
+			var expected_revision: Variant = expected.get("revision", null)
+			if expected_revision != null and revision != expected_revision:
+				return _fail("revision_mismatch")
 	var parsed_rows: Array = []
 	var seen := {}
 	for item in rows:

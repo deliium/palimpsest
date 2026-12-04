@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final, cast
 
 from experiments.diplomacy_harvest import build_completed_run_diplomacy_harvest
 from experiments.dispute_harvest import build_completed_run_dispute_harvest
@@ -15,9 +15,6 @@ from experiments.observer_institutions_publication import (
 )
 from experiments.organization_harvest import (
     build_completed_run_organization_harvest,
-)
-from experiments.organization_lineage_capture import (
-    OrganizationLineageCaptureResult,
 )
 from experiments.organization_publication import build_organization_harvest_result
 from persistence.observer_institutions_filesystem import create_institution_writer
@@ -127,7 +124,7 @@ async def _bounded_events(
 
 
 def _verified_lineage_snapshot(
-    capture: OrganizationLineageCaptureResult | None,
+    capture: object | None,
     *,
     runner_result: SimulationRunnerResult,
     run_id: str,
@@ -137,16 +134,17 @@ def _verified_lineage_snapshot(
 
     if capture is None:
         return None
-    if type(capture) is not OrganizationLineageCaptureResult:
+    if type(capture).__name__ != "OrganizationLineageCaptureResult":
         return None
-    if capture.result is not runner_result:
+    typed = cast(Any, capture)
+    if typed.result is not runner_result:
         return None
-    snapshot = capture.snapshot
+    snapshot = typed.snapshot
     if snapshot is None:
         return None
     if snapshot.run_id != run_id or snapshot.last_covered_boundary != boundary:
         return None
-    return snapshot
+    return cast(OrganizationLineageSnapshot, snapshot)
 
 
 async def publish_observer_institutions(
@@ -155,7 +153,7 @@ async def publish_observer_institutions(
     options: InstitutionProducerOptions,
     *,
     entity_to_agent: dict[str, str] | None = None,
-    organization_lineage: OrganizationLineageCaptureResult | None = None,
+    organization_lineage: object | None = None,
 ) -> dict[str, object]:
     """Publish one exact finalized boundary; never mutate the run result."""
 

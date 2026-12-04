@@ -12,7 +12,6 @@ const ObserverLog := preload("res://scripts/log.gd")
 const MAX_BODY := 256 * 1024
 const TIMEOUT_SECONDS := 10.0
 
-var _http: HTTPRequest
 var _origin := ""
 var _token_resolver: Callable
 var _transport: Callable
@@ -28,15 +27,6 @@ var _states: Dictionary = {}
 var _supported := false
 var _enabled := false
 var _debug_present := false
-
-
-func _ready() -> void:
-	_http = HTTPRequest.new()
-	_http.timeout = TIMEOUT_SECONDS
-	_http.body_size_limit = MAX_BODY
-	_http.max_redirects = 0
-	add_child(_http)
-	_http.request_completed.connect(_on_completed)
 
 
 func configure(origin: String, token_resolver: Callable) -> void:
@@ -135,9 +125,11 @@ func _start(intent: Dictionary) -> void:
 	}
 	var query := {
 		"boundary": int(intent.get("boundary", 0)),
-		"revision": str(intent.get("revision", "")),
 		"limit": int(intent.get("limit", 25)),
 	}
+	var revision_value: Variant = intent.get("revision", null)
+	if revision_value != null and str(revision_value) != "":
+		query["revision"] = str(revision_value)
 	var path := "/v1/simulations/%s/observer/institutions" % str(_run_id).uri_encode()
 	if bool(intent.get("occurrence", false)):
 		path += (
@@ -161,6 +153,23 @@ func _start(intent: Dictionary) -> void:
 
 func _dispatch(path: String, query: Dictionary, serial: int) -> void:
 	busy_changed.emit(true)
+	(
+		ObserverLog
+		. debug(
+			"institutions",
+			(
+				"request serial=%s family=%s boundary=%s org=%s revision=%s lane=%s"
+				% [
+					serial,
+					str(query.get("family", "")),
+					str(query.get("boundary", "")),
+					str(query.get("organization_id", "")),
+					str(query.get("revision", "")) != "",
+					str(query.get("lane", "")),
+				]
+			),
+		)
+	)
 	var token := ""
 	if not _token_resolver.is_null():
 		token = str(_token_resolver.call("debug"))
@@ -182,7 +191,22 @@ func _dispatch(path: String, query: Dictionary, serial: int) -> void:
 
 
 func _issue(url: String, headers: PackedStringArray, serial: int) -> void:
-	if _http.request(url, headers, HTTPClient.METHOD_GET) != OK:
+	var request := HTTPRequest.new()
+	request.timeout = TIMEOUT_SECONDS
+	request.body_size_limit = MAX_BODY
+	request.max_redirects = 0
+	add_child(request)
+	request.request_completed.connect(
+		func(
+			result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray
+		) -> void:
+			request.queue_free()
+			_on_completed(result, response_code, body, serial)
+	)
+	var issued := request.request(url, headers, HTTPClient.METHOD_GET)
+	ObserverLog.debug("institutions", "http_issue serial=%s result=%s" % [serial, issued])
+	if issued != OK:
+		request.queue_free()
 		_on_response(0, "", serial)
 
 
@@ -194,15 +218,25 @@ func deliver(_lane: String, response_code: int, body_text: String, serial: int =
 
 
 func _on_completed(
-	result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray
+	result: int,
+	response_code: int,
+	body: PackedByteArray,
+	serial: int,
 ) -> void:
+	(
+		ObserverLog
+		. debug(
+			"institutions",
+			"http_completed serial=%s result=%s status=%s" % [serial, result, response_code],
+		)
+	)
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_on_response(0, "", _request_serial)
+		_on_response(0, "", serial)
 		return
 	if body.size() > MAX_BODY:
-		_on_response(413, "", _request_serial)
+		_on_response(413, "", serial)
 		return
-	_on_response(response_code, body.get_string_from_utf8(), _request_serial)
+	_on_response(response_code, body.get_string_from_utf8(), serial)
 
 
 func _on_response(response_code: int, body_text: String, serial: int) -> void:
@@ -215,6 +249,13 @@ func _on_response(response_code: int, body_text: String, serial: int) -> void:
 	var intent: Dictionary = request.get("intent", {})
 	var key := str(request.get("key", ""))
 	if response_code != 200:
+		(
+			ObserverLog
+			. debug(
+				"institutions",
+				"http_error status=%s body=%s" % [response_code, body_text.substr(0, 200)],
+			)
+		)
 		_fail(key, "http_%s" % str(response_code))
 		_finish(serial)
 		return
