@@ -2468,3 +2468,171 @@ def test_v458_browser_diplomacy_conflict_capture_off(
             browser.close()
     except BaseException:
         pytest.fail(redact_secrets("\n".join(console[-2000:])))
+
+
+def test_v460_research_modes_authorization_and_history(
+    published_generational_stack: GenerationalStack,
+) -> None:
+    """Real API lanes keep ecology inspection-only and science/epidemic debug-only."""
+
+    stack = published_generational_stack
+    docker_cli()
+    expectation = start_generational(
+        stack.base_url,
+        control_token=stack.control_token,
+        inspection_token=stack.inspection_token,
+    )
+    boundary = expectation.boundary_tick
+    inspection = {"x-palimpsest-token": stack.inspection_token}
+    debug = {"x-palimpsest-token": stack.debug_token}
+    base = (
+        f"{stack.base_url}/v1/simulations/{expectation.run_id}"
+        "/observer/research-modes"
+    )
+
+    ecology = httpx.get(
+        base,
+        params={
+            "family": "ecology_changes",
+            "boundary": boundary,
+            "window_start": max(0, boundary - 32),
+        },
+        headers=inspection,
+        timeout=60.0,
+    )
+    assert ecology.status_code == 200
+    assert ecology.headers["cache-control"] == "no-store"
+    ecology_body = ecology.json()
+    assert ecology_body["family"] == "ecology_changes"
+    assert ecology_body["evidence_class"] == "objective"
+    assert ecology_body["availability"] in {"available", "partial", "disabled"}
+    assert ecology_body["window_start"] == max(0, boundary - 32)
+
+    denied = httpx.get(
+        base,
+        params={"family": "science_hypotheses", "boundary": boundary},
+        headers=inspection,
+        timeout=30.0,
+    )
+    assert denied.status_code in {401, 403}
+
+    science = httpx.get(
+        base,
+        params={"family": "science_hypotheses", "boundary": boundary},
+        headers=debug,
+        timeout=60.0,
+    )
+    assert science.status_code == 200
+    science_body = science.json()
+    assert science_body["evidence_class"] == "subjective_evidence"
+    assert science_body["availability"] in {
+        "available",
+        "partial",
+        "disabled",
+        "boundary_unavailable",
+        "not_captured",
+    }
+
+    epidemic = httpx.get(
+        base,
+        params={
+            "family": "epidemic_infections",
+            "boundary": boundary,
+        },
+        headers=debug,
+        timeout=60.0,
+    )
+    assert epidemic.status_code == 200, epidemic.text
+    epidemic_body = epidemic.json()
+    assert epidemic_body["evidence_class"] == "restricted_objective"
+    assert epidemic_body["availability"] in {"available", "disabled"}
+
+    events = httpx.get(
+        f"{stack.base_url}/v1/simulations/{expectation.run_id}/observer/events",
+        params={
+            "event_type": "experiment_resolved",
+            "from_tick": 0,
+            "to_tick": max(0, boundary - 1),
+            "limit": 25,
+        },
+        headers=inspection,
+        timeout=60.0,
+    )
+    assert events.status_code == 200
+    assert events.json()["event_window"] == {
+        "from_tick": 0,
+        "to_tick": max(0, boundary - 1),
+    }
+
+
+def test_v460_browser_research_modes_open_and_request(
+    published_generational_stack: GenerationalStack,
+) -> None:
+    """The real Web client opens the workspace and issues one bounded scope."""
+
+    stack = published_generational_stack
+    sync_playwright = playwright_api()
+    expectation = start_generational(
+        stack.base_url,
+        control_token=stack.control_token,
+        inspection_token=stack.inspection_token,
+    )
+    console: list[str] = []
+    requests: list[dict[str, object]] = []
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.on("console", lambda message: console.append(message.text))
+            page.on(
+                "request",
+                lambda request: (
+                    requests.append(
+                        {
+                            "path": urlsplit(request.url).path,
+                            "query": urlsplit(request.url).query,
+                        }
+                    )
+                    if "/v1/" in request.url
+                    else None
+                ),
+            )
+            page.goto(
+                f"{stack.base_url}/?run_id={expectation.run_id}",
+                wait_until="domcontentloaded",
+            )
+            _authenticate(page, console, stack)
+            _wait_for(console, page, lambda text: "map_built" in text)
+            _wait_for(console, page, lambda text: "version_loaded" in text)
+            assert not any(
+                str(item["path"]).endswith("/observer/research-modes")
+                for item in requests
+            ), "the closed workspace must issue no research traffic"
+            page.keyboard.press("r")
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline and not any(
+                str(item["path"]).endswith("/observer/research-modes")
+                for item in requests
+            ):
+                page.wait_for_timeout(100)
+            research = [
+                item
+                for item in requests
+                if str(item["path"]).endswith("/observer/research-modes")
+            ]
+            assert research, "\n".join(console[-200:])
+            assert any(
+                "family=science_hypotheses" in str(item["query"])
+                for item in research
+            )
+            assert any("boundary=" in str(item["query"]) for item in research)
+            browser.close()
+    except BaseException:
+        pytest.fail(redact_secrets("\n".join(console[-2000:])))

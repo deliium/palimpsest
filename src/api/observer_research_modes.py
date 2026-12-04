@@ -178,6 +178,13 @@ class ObserverResearchModesReadService:
         accepted_locations = frozenset(
             location.entity_id.value for location in history.scene.locations
         )
+        if family is ObserverResearchFamily.EPIDEMIC_INFECTIONS:
+            return await self._historical(
+                run_id,
+                query,
+                family,
+                window_start=0,
+            )
         if family not in history_families():
             return self._retained(
                 run_id,
