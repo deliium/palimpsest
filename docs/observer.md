@@ -452,3 +452,49 @@ errors use `Cache-Control: no-store`.
 
 The signed artefacts are opt-in and programmatic. There is no implicit capture,
 backfill, runner field, event, replay codec, migration or new capability flag.
+
+## Institution-explorer sidecar (V4-61)
+
+Two authenticated GETs serve a default-closed organization/institution explorer:
+
+```text
+GET /v1/simulations/{run_id}/observer/institutions
+GET /v1/simulations/{run_id}/observer/institutions/{organization_id}/occurrences/{row_id}
+```
+
+The first accepts `family=boundaries|organizations|membership|roles|resources|procedures|decisions|lineage|disputes_rules|agreements|timeline`.
+`boundaries` takes no boundary or selector. `organizations` requires only
+`boundary` and optional `revision`. Every other family requires `boundary`,
+`organization_id`, and `revision`; `timeline` optionally accepts `lane` from the
+eight stored families. Pages hold at most 25 rows and 256 KiB and return a signed
+purpose-bound `next_cursor`. Both routes require `SUBJECTIVE_DEBUG`, use only
+header credentials, and send `Cache-Control: no-store`.
+
+Evidence is produced only by the explicit programmatic
+`research_runner.observer_institutions_composition.publish_observer_institutions`.
+It accepts one completed `SimulationRunnerResult`, verifies the terminal
+finalized receipt against the durable `TickJournalRepository` commit at `B-1`,
+builds native organization, dispute, formal-rule, diplomacy and bounded event
+reads, and writes one immutable publication per exact boundary through
+`persistence.observer_institutions_filesystem`. The filesystem store keeps a
+validated index, digest-named bodies, an intent slot, a per-run writer lock,
+32-boundary retention and a 64 MiB quota. Runtime execution and ordinary
+observer endpoints never publish this sidecar.
+
+The verified boundary must match `ObserverReadService.resolve_v4_history`'s full
+proof, including the predecessor commit hash. Uncaptured boundaries return
+`unavailable/not_captured`; an unreachable or mismatched boundary is a 409.
+Organization membership, roles, resources, procedures and decisions come from
+the candidate's native publication. Analytical lineage keeps split/merge
+junctions; owner-declared lineage is labeled separately. Disputes, rule
+references, resolutions and agreements appear only when a same-owner typed
+authority reference resolves uniquely to the candidate. Case status is shown as
+attributed report state: `open`/`contested`/`reopened` are current,
+`apparently_resolved`/`withdrawn`/`expired` are not current, and no status is a
+verdict or moral finding.
+
+An occurrence target is available only when the stored row has an exact committed
+witness and the ordinary observer can display that event. List rows never expose
+a witness bit, witness-derived dates or event-scan counts; hidden and absent
+witnesses produce the same list response. The target response returns only
+`tick`, `sequence`, `event_type`, and `after_boundary`.

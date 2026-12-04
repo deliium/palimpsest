@@ -53,6 +53,7 @@ from api.routes import (
     migration_displacement_router,
     observer_diplomacy_conflict_router,
     observer_economy_router,
+    observer_institutions_router,
     observer_research_modes_router,
     observer_router,
     observer_stream_router,
@@ -212,6 +213,10 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
     ) is None:
         _attach_observer_economy_service(app, active_settings)
     if active_settings is not None and getattr(
+        app.state, "observer_institutions_service", None
+    ) is None:
+        _attach_observer_institutions_service(app, active_settings)
+    if active_settings is not None and getattr(
         app.state, "observer_research_modes_service", None
     ) is None:
         _attach_observer_research_modes_service(app, active_settings)
@@ -355,6 +360,39 @@ def _attach_observer_diplomacy_conflict_service(
         has_evidence_reader=evidence_reader is not None,
         has_cursor_key=cursor_codec is not None,
     )
+
+
+def _attach_observer_institutions_service(
+    app: FastAPI, settings: Settings
+) -> None:
+    from api.observer_institutions_cursor import ObserverInstitutionsCursorCodec
+    from api.observer_institutions_service import ObserverInstitutionsReadService
+    from persistence.observer_institutions_filesystem import (
+        create_institution_reader,
+    )
+
+    observer = getattr(app.state, "observer_service", None)
+    if observer is None or not hasattr(observer, "resolve_v4_history"):
+        app.state.observer_institutions_service = None
+        _LOGGER.warning(
+            "observer_institutions_service_attach_failed",
+            reason_code="observer_unavailable",
+        )
+        return
+    if (
+        settings.observer_institutions_root is None
+        or settings.observer_institutions_cursor_key is None
+    ):
+        app.state.observer_institutions_service = None
+        return
+    reader = create_institution_reader(settings.observer_institutions_root)
+    cursor = ObserverInstitutionsCursorCodec(
+        settings.observer_institutions_cursor_key.get_secret_value().encode("utf-8")
+    )
+    app.state.observer_institutions_service = ObserverInstitutionsReadService(
+        reader, observer, cursor
+    )
+    _LOGGER.info("observer_institutions_service_attached")
 
 
 def _attach_observer_economy_service(app: FastAPI, settings: Settings) -> None:
@@ -1476,6 +1514,7 @@ def create_app(
     app.include_router(observer_v4_router)
     app.include_router(observer_diplomacy_conflict_router)
     app.include_router(observer_economy_router)
+    app.include_router(observer_institutions_router)
     app.include_router(observer_research_modes_router)
     app.include_router(civilization_router)
     app.include_router(observer_stream_router)

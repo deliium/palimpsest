@@ -153,6 +153,15 @@ def get_observer_diplomacy_conflict_service(
     return service
 
 
+def get_observer_institutions_service(request: Request) -> object:
+    service = getattr(request.app.state, "observer_institutions_service", None)
+    if service is None:
+        from api.errors import service_unavailable
+
+        raise service_unavailable(code="observer_institutions_disabled")
+    return service
+
+
 def get_observer_economy_service(request: Request) -> object:
     service = getattr(request.app.state, "observer_economy_service", None)
     if service is None:

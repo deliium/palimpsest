@@ -1201,3 +1201,25 @@ the harness seeds and anchors each native publication on the host. Qualifying
 this lane also covers durable run creation for active V4 write pairs,
 disaster-pair environment decoding, per-family latest-wins research requests,
 and the research-panel focus/playback layout.
+
+## Institution-explorer verification (V4-61)
+
+```bash
+uv run --frozen --python 3.12.14 pytest --cov --cov-report=term -q \
+  tests/unit/test_observer_institutions_projection.py \
+  tests/unit/test_observer_institutions_composition.py \
+  tests/unit/test_observer_institutions_store.py \
+  tests/unit/test_observer_institutions_api.py \
+  tests/unit/test_observer_api.py tests/unit/test_presentation_static.py \
+  tests/architecture
+"${GODOT_BIN}" --headless --editor --path clients/godot-observer --quit
+"${GODOT_BIN}" --headless --path clients/godot-observer --script res://tests/run_protocol.gd
+docker build --target observer-export --output type=local,dest=/tmp/opencode/v4-61-observer-web .
+```
+
+The headless suite registers `test_institutions_models.gd`,
+`test_institutions_source.gd`, `test_institutions_view.gd`, and
+`test_institutions_panel.gd`. The pinned `4.7.2-stable` editor import, full
+headless suite, Web export and Compose/Playwright lane require their respective
+binaries and images; record a missing prerequisite as unexecuted rather than
+passed. The Python unit and architecture lanes below do not require Docker.

@@ -222,6 +222,7 @@ async def test_version_uses_distribution_revision_and_build_info(
         "observer_diplomacy_conflict_protocol",
         "observer_economy_protocol",
         "observer_research_modes_protocol",
+        "observer_institutions_protocol",
     }
     assert body["research_ui_configured"] is False
     assert body["supported_observer_protocols"] == ["observer-protocol-v1"]

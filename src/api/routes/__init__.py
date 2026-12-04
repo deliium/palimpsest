@@ -44,6 +44,7 @@ from api.routes.observer_diplomacy_conflict import (
     router as observer_diplomacy_conflict_router,
 )
 from api.routes.observer_economy import router as observer_economy_router
+from api.routes.observer_institutions import router as observer_institutions_router
 from api.routes.observer_research_modes import (
     router as observer_research_modes_router,
 )
@@ -98,6 +99,7 @@ __all__ = [
     "migration_displacement_router",
     "observer_diplomacy_conflict_router",
     "observer_economy_router",
+    "observer_institutions_router",
     "observer_research_modes_router",
     "observer_router",
     "observer_stream_router",

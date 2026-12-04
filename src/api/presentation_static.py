@@ -128,7 +128,9 @@ def _optional_text(value: object) -> str | None:
     return None
 
 
-def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | None]:
+def version_payload(
+    settings: Settings, *, observer_institutions_attached: bool = False
+) -> dict[str, str | bool | list[str] | None]:
     from api.research_static import research_ui_configured
 
     try:
@@ -164,6 +166,7 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
         "observer_reserved_capabilities": list(manifest.reserved_capabilities),
     }
     extension = observer_v4_representation_payload()
+    from simulation.observer_institutions import OBSERVER_INSTITUTIONS_PROTOCOL
     from simulation.observer_research_modes import (
         OBSERVER_RESEARCH_MODES_PROTOCOL,
     )
@@ -184,6 +187,11 @@ def version_payload(settings: Settings) -> dict[str, str | bool | list[str] | No
     payload["observer_economy_protocol"] = OBSERVER_ECONOMY_PROTOCOL
     payload["observer_research_modes_protocol"] = (
         OBSERVER_RESEARCH_MODES_PROTOCOL
+    )
+    payload["observer_institutions_protocol"] = (
+        OBSERVER_INSTITUTIONS_PROTOCOL
+        if observer_institutions_attached and settings.api_debug_enabled
+        else ""
     )
     return payload
 
