@@ -1227,7 +1227,7 @@ The headless suite registers `test_institutions_models.gd`,
 `test_institutions_source.gd`, `test_institutions_view.gd`, and
 `test_institutions_panel.gd`. Executed 2026-12-04: the pinned `4.7.2-stable`
 editor import was clean, the full headless suite reported
-`godot_protocol_tests failed=0`, the Web export produced 10 files (41,544,138
+`godot_protocol_tests failed=0`, the Web export produced 10 files (41,551,402
 bytes), and the durable PostgreSQL lane passed 6 tests against a disposable
 `palimpsest_test` database. Compose/Playwright executed against
 `palimpsest-api:v461` on 2026-12-05: all three v461 lanes passed

@@ -144,7 +144,7 @@ Executed locally on 2026-12-04 after `feat(observer)` and `feat(godot)` commits:
   including `test_institutions_models.gd`, `test_institutions_source.gd`,
   `test_institutions_view.gd`, and `test_institutions_panel.gd`.
 - Web export: `docker build --target observer-export` completed with 10 files,
-  41,544,138 bytes.
+  41,551,402 bytes.
 - Durable PostgreSQL integration: `tests/integration/test_observer_institutions_publication.py`
   — 6 passed against a disposable `palimpsest_test` database, including the
   positive played runner → journal → sidecar path and missing-receipt,
