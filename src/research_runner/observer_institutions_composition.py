@@ -16,10 +16,14 @@ from experiments.observer_institutions_publication import (
 from experiments.organization_harvest import (
     build_completed_run_organization_harvest,
 )
+from experiments.organization_lineage_capture import (
+    OrganizationLineageCaptureResult,
+)
 from experiments.organization_publication import build_organization_harvest_result
 from persistence.observer_institutions_filesystem import create_institution_writer
 from simulation.clock import Tick
 from simulation.models import RunId
+from simulation.organization_lineage_models import OrganizationLineageSnapshot
 from simulation.persistence import TickJournalRepository
 from simulation.runner_models import SimulationRunnerResult
 
@@ -122,12 +126,36 @@ async def _bounded_events(
     return tuple(events)
 
 
+def _verified_lineage_snapshot(
+    capture: OrganizationLineageCaptureResult | None,
+    *,
+    runner_result: SimulationRunnerResult,
+    run_id: str,
+    boundary: int,
+) -> OrganizationLineageSnapshot | None:
+    """Return the capture snapshot only for this exact result and boundary."""
+
+    if capture is None:
+        return None
+    if type(capture) is not OrganizationLineageCaptureResult:
+        return None
+    if capture.result is not runner_result:
+        return None
+    snapshot = capture.snapshot
+    if snapshot is None:
+        return None
+    if snapshot.run_id != run_id or snapshot.last_covered_boundary != boundary:
+        return None
+    return snapshot
+
+
 async def publish_observer_institutions(
     runner_result: SimulationRunnerResult,
     journal: TickJournalRepository,
     options: InstitutionProducerOptions,
     *,
     entity_to_agent: dict[str, str] | None = None,
+    organization_lineage: OrganizationLineageCaptureResult | None = None,
 ) -> dict[str, object]:
     """Publish one exact finalized boundary; never mutate the run result."""
 
@@ -141,6 +169,17 @@ async def publish_observer_institutions(
                 "reason": "observer_institutions_terminal_proof",
             }
         run_id, boundary, predecessor = verified
+        lineage_snapshot = _verified_lineage_snapshot(
+            organization_lineage,
+            runner_result=runner_result,
+            run_id=run_id,
+            boundary=boundary,
+        )
+        if organization_lineage is not None and lineage_snapshot is None:
+            return {
+                "status": "unavailable",
+                "reason": "observer_institutions_lineage_proof",
+            }
         events = await _bounded_events(journal, run_id, boundary)
         organization_harvest = build_completed_run_organization_harvest(
             runner_result,
@@ -187,6 +226,7 @@ async def publish_observer_institutions(
             dispute_rows=dispute_rows,
             formal_rule_rows=formal_rule_rows,
             diplomacy_rows=diplomacy_rows,
+            organization_lineage_snapshot=lineage_snapshot,
             committed_events=events,
         )
         assert options.root is not None

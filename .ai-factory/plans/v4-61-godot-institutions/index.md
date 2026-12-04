@@ -97,7 +97,7 @@ Authority: The original request sets feature scope; `AGENTS.md`, the project rul
 
 - [x] Task 1: Define immutable evidence and certainty contracts ([details](phase-01-evidence-composition.md#task-1-define-immutable-evidence-and-certainty-contracts))
 - [x] Task 2: Build exact candidate associations and timeline rows ([details](phase-01-evidence-composition.md#task-2-build-exact-candidate-associations-and-timeline-rows)) (depends on 1)
-- [ ] Task 3: Add explicit durable publication and bounded reads ([details](phase-01-evidence-composition.md#task-3-add-explicit-durable-publication-and-bounded-reads)) (depends on 2)
+- [x] Task 3: Add explicit durable publication and bounded reads ([details](phase-01-evidence-composition.md#task-3-add-explicit-durable-publication-and-bounded-reads)) (depends on 2)
 
 ### Phase 2: Observer API
 
@@ -106,9 +106,9 @@ Authority: The original request sets feature scope; `AGENTS.md`, the project rul
 
 ### Phase 3: Godot explorer
 
-- [ ] Task 6: Add strict Godot protocol and transport ([details](phase-03-godot-explorer.md#task-6-add-strict-godot-protocol-and-transport)) (depends on 5)
-- [ ] Task 7: Build the organization selector and detail tabs ([details](phase-03-godot-explorer.md#task-7-build-the-organization-selector-and-detail-tabs)) (depends on 6)
-- [ ] Task 8: Visualize split/merge, role succession and legal timeline ([details](phase-03-godot-explorer.md#task-8-visualize-splitmerge-role-succession-and-legal-timeline)) (depends on 7)
+- [x] Task 6: Add strict Godot protocol and transport ([details](phase-03-godot-explorer.md#task-6-add-strict-godot-protocol-and-transport)) (depends on 5)
+- [x] Task 7: Build the organization selector and detail tabs ([details](phase-03-godot-explorer.md#task-7-build-the-organization-selector-and-detail-tabs)) (depends on 6)
+- [x] Task 8: Visualize split/merge, role succession and legal timeline ([details](phase-03-godot-explorer.md#task-8-visualize-splitmerge-role-succession-and-legal-timeline)) (depends on 7)
 
 ### Phase 4: Qualification
 
@@ -139,12 +139,38 @@ Executed locally on 2026-12-04 after `feat(observer)` and `feat(godot)` commits:
 - `ruff check src tests`: clean. `mypy src`: clean. `lint-imports`: 25 kept, 0 broken.
 - V1 regression, V2 scientific invariants, observer API and presentation static
   suites passed.
+- Pinned Godot `4.7.2-stable` editor import: no script parse errors.
+- Pinned Godot `4.7.2-stable` protocol suite: `godot_protocol_tests failed=0`,
+  including `test_institutions_models.gd`, `test_institutions_source.gd`,
+  `test_institutions_view.gd`, and `test_institutions_panel.gd`.
+- Web export: `docker build --target observer-export` completed with 10 files,
+  41,544,138 bytes.
+- Durable PostgreSQL integration: `tests/integration/test_observer_institutions_publication.py`
+  — 6 passed against a disposable `palimpsest_test` database, including the
+  positive played runner → journal → sidecar path and missing-receipt,
+  wrong-run, wrong-boundary and wrong-capture cases.
 
 Unexecuted lanes:
 
-- Pinned Godot `4.7.2-stable` editor import and `res://tests/run_protocol.gd`.
-- Web export and Compose/Playwright `v461` acceptance.
-- Real durable runner → journal → institution sidecar integration case.
+- Compose/Playwright `v461` acceptance.
+
+Qualification tests added on 2026-12-04 but not promoted to checked tasks:
+
+- `tests/integration/test_observer_institutions_publication.py` plus the
+  `observer_institutions_played_run` fixture exercise the durable terminal
+  receipt, journal commit at `B-1`, projected capture lineage and negative
+  missing-receipt/wrong-run/wrong-boundary paths. Locally they collected and
+  skipped (`6 skipped`) because `PALIMPSEST_TEST_DATABASE_URL` is absent.
+- `tests/compose/test_observer_institutions_browser.py` and
+  `tests/compose/seed_observer_institutions_evidence.py` collect the three
+  `v461` lanes; they were not executed because Docker, the published image and
+  the Playwright/Godot Web export are unavailable. Both institution browser
+  lanes skip explicitly when the instrumented acceptance hooks are absent.
+- The durable path exposed a missing capture-to-publication join. The smallest
+  fix now accepts `OrganizationLineageCaptureResult` only for the same result
+  and `B`, and projects its retained transitions into the sidecar. The focused
+  unit and architecture lanes rerun clean; the durable integration and Compose
+  lanes above remain unexecuted.
 
 The full `tests/unit` run currently reports 16 pre-existing failures unrelated to
 this bundle (runner v68 pin guards, stale baseline doc assertions, and unrelated

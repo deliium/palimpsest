@@ -49,6 +49,7 @@ from simulation.observer_institutions import (
     stored_families,
 )
 from simulation.observer_institutions_occurrences import attach_case_occurrences
+from simulation.organization_lineage_models import OrganizationLineageSnapshot
 from simulation.organization_models import (
     OrganizationCandidateRecord,
     OrganizationCollectiveDecisionRecord,
@@ -478,6 +479,84 @@ def _lineage_rows(
     return tuple(rows)
 
 
+def _capture_lineage_rows(
+    snapshot: OrganizationLineageSnapshot,
+    *,
+    owner_concept_map: Mapping[tuple[str, str], str],
+    boundary: int,
+) -> tuple[InstitutionRow, ...]:
+    """Project exact retained historical lineage into candidate-qualified rows."""
+
+    nodes = {node.node_id: node for node in snapshot.nodes}
+
+    def _qualified(node_ids: tuple[str, ...]) -> tuple[str, ...]:
+        found: set[str] = set()
+        for node_id in node_ids:
+            node = nodes.get(node_id)
+            if node is None:
+                continue
+            organization_id = owner_concept_map.get(
+                (node.owner_agent_id, node.organization_id)
+            )
+            if organization_id is not None:
+                found.add(organization_id)
+        return tuple(sorted(found))
+
+    rows: list[InstitutionRow] = []
+    for transition in snapshot.transitions:
+        if transition.observed_boundary > boundary:
+            continue
+        predecessors = _qualified(transition.predecessor_node_ids)
+        successors = _qualified(transition.successor_node_ids)
+        organizations = set(predecessors) | set(successors)
+        if not organizations:
+            continue
+        kind = transition.kind
+        if kind == "split" and (len(predecessors) != 1 or len(successors) < 2):
+            continue
+        if kind == "merge" and (len(predecessors) < 2 or len(successors) != 1):
+            continue
+        if kind == "absorb" and (len(predecessors) < 2 or len(successors) < 1):
+            continue
+        if kind == "dissolve" and not predecessors:
+            continue
+        if kind == "create_successor" and (
+            not predecessors or not successors
+        ):
+            continue
+        tick = (
+            transition.effective_tick
+            if transition.effective_tick is not None
+            else transition.observed_boundary
+        )
+        tick = min(max(0, tick), boundary)
+        for organization_id in sorted(organizations):
+            rows.append(
+                InstitutionRow(
+                    row_id=_row_id(
+                        "lin-capture",
+                        organization_id,
+                        transition.transition_id,
+                    ),
+                    organization_id=organization_id,
+                    kind="lineage",
+                    evidence_class="owner_claim",
+                    source="organization_lineage",
+                    first_tick=tick,
+                    last_tick=tick,
+                    recorded_boundary=boundary,
+                    data=InstitutionLineageData(
+                        transition_id=transition.transition_id,
+                        transition_kind=kind,
+                        provenance=transition.provenance,
+                        predecessor_ids=predecessors,
+                        successor_ids=successors,
+                    ),
+                )
+            )
+    return tuple(rows)
+
+
 def _legal_rows(
     legal: Sequence[LegalAssociation],
     *,
@@ -697,6 +776,7 @@ def build_observer_institutions_publication(
     dispute_rows: object | None = None,
     formal_rule_rows: object | None = None,
     diplomacy_rows: object | None = None,
+    organization_lineage_snapshot: OrganizationLineageSnapshot | None = None,
     committed_events: Sequence[object] = (),
 ) -> InstitutionsPublication:
     """Build one immutable projection from exact native evidence."""
@@ -728,6 +808,15 @@ def build_observer_institutions_publication(
             owner_rows,
             owner_concept_map=maps.owner_concept_map,
             boundary=boundary,
+        ),
+        *(
+            _capture_lineage_rows(
+                organization_lineage_snapshot,
+                owner_concept_map=maps.owner_concept_map,
+                boundary=boundary,
+            )
+            if organization_lineage_snapshot is not None
+            else ()
         ),
     ]
     legal: list[LegalAssociation] = []

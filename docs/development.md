@@ -1214,12 +1214,20 @@ uv run --frozen --python 3.12.14 pytest --cov --cov-report=term -q \
   tests/architecture
 "${GODOT_BIN}" --headless --editor --path clients/godot-observer --quit
 "${GODOT_BIN}" --headless --path clients/godot-observer --script res://tests/run_protocol.gd
+PALIMPSEST_TEST_DATABASE_URL=postgresql+asyncpg://.../palimpsest_test \
+  uv run --frozen --python 3.12.14 pytest -m integration -q \
+  tests/integration/test_observer_institutions_publication.py
 docker build --target observer-export --output type=local,dest=/tmp/opencode/v4-61-observer-web .
+PALIMPSEST_API_IMAGE=palimpsest-api:v461 PALIMPSEST_V3_ACCEPTANCE_REQUIRED=1 \
+  uv run --frozen --python 3.12.14 pytest -m compose -q \
+  tests/compose/test_observer_institutions_browser.py
 ```
 
 The headless suite registers `test_institutions_models.gd`,
 `test_institutions_source.gd`, `test_institutions_view.gd`, and
-`test_institutions_panel.gd`. The pinned `4.7.2-stable` editor import, full
-headless suite, Web export and Compose/Playwright lane require their respective
-binaries and images; record a missing prerequisite as unexecuted rather than
-passed. The Python unit and architecture lanes below do not require Docker.
+`test_institutions_panel.gd`. Executed 2026-12-04: the pinned `4.7.2-stable`
+editor import was clean, the full headless suite reported
+`godot_protocol_tests failed=0`, the Web export produced 10 files (41,544,138
+bytes), and the durable PostgreSQL lane passed 6 tests against a disposable
+`palimpsest_test` database. Compose/Playwright requires a published image and
+Chromium; record a missing prerequisite as unexecuted rather than passed.

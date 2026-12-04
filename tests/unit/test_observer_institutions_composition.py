@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -417,6 +417,41 @@ def test_split_lineage_is_one_junction_with_all_endpoints() -> None:
     assert lineage[0].transition_kind == "split"
     assert lineage[0].predecessor_ids == (_ORG_ONE,)
     assert set(lineage[0].successor_ids) == {_ORG_TWO, _ORG_STUB}
+
+
+def test_played_capture_lineage_is_projected(
+    organization_lineage_played_snapshot: Any,
+) -> None:
+    snapshot = organization_lineage_played_snapshot
+    concept_map = {
+        (node.owner_agent_id, node.organization_id): _ORG_ONE
+        for node in snapshot.nodes
+    }
+    publication = build_observer_institutions_publication(
+        run_id=snapshot.run_id,
+        boundary=snapshot.last_covered_boundary,
+        predecessor_publication_hash=None,
+        organization_snapshot=replace(_snapshot(), run_id=snapshot.run_id),
+        contributor_maps=ContributorMaps(
+            owner_concept_map=concept_map,
+            owner_party_map=concept_map,
+            owner_default_org={},
+        ),
+        organization_lineage_snapshot=snapshot,
+    )
+    lineage = [
+        row.data
+        for row in publication.rows
+        if row.kind == "lineage"
+        and type(row.data) is InstitutionLineageData
+    ]
+    assert any(
+        item.provenance == "declaration"
+        and item.transition_kind == "create_successor"
+        and item.predecessor_ids
+        and item.successor_ids
+        for item in lineage
+    )
 
 
 def test_unlinked_disputes_stay_partial() -> None:

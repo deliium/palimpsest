@@ -92,6 +92,7 @@ class GenerationalStack:
     models_root: Path | None = None
     diffusion_root: Path | None = None
     theories_root: Path | None = None
+    institutions_root: Path | None = None
     compose_files: tuple[Path, ...] = (COMPOSE_FILE,)
 
 
@@ -148,6 +149,9 @@ def _generational_stack(
     theories_root = tmp_path / "theories"
     theories_root.mkdir()
     theories_root.chmod(0o777)
+    institutions_root = tmp_path / "institutions"
+    institutions_root.mkdir()
+    institutions_root.chmod(0o777)
     control = secrets.token_urlsafe(32)
     inspection = secrets.token_urlsafe(32)
     debug = secrets.token_urlsafe(32)
@@ -168,6 +172,9 @@ def _generational_stack(
             "PALIMPSEST_SCIENTIFIC_MODELS_CURSOR_KEY": secrets.token_urlsafe(32),
             "PALIMPSEST_SCIENCE_DIFFUSION_CURSOR_KEY": secrets.token_urlsafe(32),
             "PALIMPSEST_COMPETING_THEORIES_CURSOR_KEY": secrets.token_urlsafe(32),
+            "PALIMPSEST_OBSERVER_INSTITUTIONS_CURSOR_KEY": secrets.token_urlsafe(
+                32
+            ),
         }
     )
     env["PALIMPSEST_API_INSPECTION_CREDENTIAL"] = inspection
@@ -221,6 +228,9 @@ def _generational_stack(
         '      PALIMPSEST_COMPETING_THEORIES_ROOT: "/theories"',
         "      PALIMPSEST_COMPETING_THEORIES_CURSOR_KEY: "
         '"${PALIMPSEST_COMPETING_THEORIES_CURSOR_KEY}"',
+        '      PALIMPSEST_OBSERVER_INSTITUTIONS_ROOT: "/institutions"',
+        "      PALIMPSEST_OBSERVER_INSTITUTIONS_CURSOR_KEY: "
+        '"${PALIMPSEST_OBSERVER_INSTITUTIONS_CURSOR_KEY}"',
     ]
     volume_lines: list[str] = []
     if lineage_enabled:
@@ -301,6 +311,10 @@ def _generational_stack(
             f"        source: {diplomacy_conflict_root}",
             "        target: /observer-diplomacy",
             "        read_only: false",
+            "      - type: bind",
+            f"        source: {institutions_root}",
+            "        target: /institutions",
+            "        read_only: false",
         ]
     )
     if volume_lines:
@@ -360,6 +374,7 @@ def _generational_stack(
             models_root=models_root,
             diffusion_root=diffusion_root,
             theories_root=theories_root,
+            institutions_root=institutions_root,
             compose_files=tuple(compose_files),
         )
     except Exception:

@@ -52,8 +52,12 @@ signal civilization_retry_requested(layer_id: String)
 signal civilization_layer_cleared(layer_id: String, reason_code: String)
 signal civilization_credentials_help_requested
 signal civilization_timeline_seek_requested(tick: int)
-signal civilization_marker_window_requested(from_tick: int, to_tick: int, evidence_class: String, owner_id: String, layer: String)
-signal civilization_marker_load_more_requested(from_tick: int, to_tick: int, evidence_class: String, owner_id: String, layer: String)
+signal civilization_marker_window_requested(
+	from_tick: int, to_tick: int, evidence_class: String, owner_id: String, layer: String
+)
+signal civilization_marker_load_more_requested(
+	from_tick: int, to_tick: int, evidence_class: String, owner_id: String, layer: String
+)
 signal civilization_catalogue_requested(evidence_class: String, owner_id: String)
 signal civilization_catalogue_load_more_requested(evidence_class: String, owner_id: String)
 signal civilization_recorded_mode_changed(enabled: bool)
@@ -127,80 +131,77 @@ var _population_enabled := false
 
 func _ready() -> void:
 	ObserverLog.debug("view", "scene_ready layer=%s" % name)
-	$StatusBar.connect_requested.connect(func(run_id: String) -> void:
-		connect_requested.emit(run_id)
+	$StatusBar.connect_requested.connect(
+		func(run_id: String) -> void: connect_requested.emit(run_id)
 	)
-	$PerspectiveControl.perspective_requested.connect(func(agent_id: String) -> void:
-		perspective_requested.emit(agent_id)
+	$PerspectiveControl.perspective_requested.connect(
+		func(agent_id: String) -> void: perspective_requested.emit(agent_id)
 	)
 	var focus_panel = get_node_or_null("ResearchFocusPanel")
 	if focus_panel != null:
-		focus_panel.open_research_requested.connect(func() -> void: research_focus_open_requested.emit())
+		focus_panel.open_research_requested.connect(
+			func() -> void: research_focus_open_requested.emit()
+		)
 		focus_panel.back_requested.connect(func() -> void: research_focus_back_requested.emit())
 		focus_panel.share_requested.connect(func() -> void: research_focus_share_requested.emit())
 	var multiscale = get_node_or_null("MultiscalePanel")
 	if multiscale != null:
-		multiscale.lens_requested.connect(func(lens: String) -> void:
-			multiscale_lens_requested.emit(lens)
+		multiscale.lens_requested.connect(
+			func(lens: String) -> void: multiscale_lens_requested.emit(lens)
 		)
-		multiscale.scope_requested.connect(func(kind: String, scope_id: String) -> void:
-			multiscale_scope_requested.emit(kind, scope_id)
+		multiscale.scope_requested.connect(
+			func(kind: String, scope_id: String) -> void:
+				multiscale_scope_requested.emit(kind, scope_id)
 		)
-		multiscale.reframe_requested.connect(func() -> void:
-			multiscale_reframe_requested.emit()
+		multiscale.reframe_requested.connect(func() -> void: multiscale_reframe_requested.emit())
+		multiscale.research_toggled.connect(
+			func(enabled: bool) -> void: multiscale_research_toggled.emit(enabled)
 		)
-		multiscale.research_toggled.connect(func(enabled: bool) -> void:
-			multiscale_research_toggled.emit(enabled)
+		multiscale.claims_toggled.connect(
+			func(enabled: bool) -> void: multiscale_claims_toggled.emit(enabled)
 		)
-		multiscale.claims_toggled.connect(func(enabled: bool) -> void:
-			multiscale_claims_toggled.emit(enabled)
-		)
-		multiscale.retry_requested.connect(func() -> void:
-			multiscale_retry_requested.emit()
-		)
-		multiscale.institution_owner_changed.connect(func(owner_id: String) -> void:
-			multiscale_institution_owner_changed.emit(owner_id)
+		multiscale.retry_requested.connect(func() -> void: multiscale_retry_requested.emit())
+		multiscale.institution_owner_changed.connect(
+			func(owner_id: String) -> void: multiscale_institution_owner_changed.emit(owner_id)
 		)
 		multiscale.row_activated.connect(
 			func(kind: String, row_id: String, tick: int, sequence: int) -> void:
 				multiscale_row_activated.emit(kind, row_id, tick, sequence)
 		)
-		multiscale.diplomacy_conflict_toggled.connect(func(enabled: bool) -> void:
-			diplomacy_conflict_toggled.emit(enabled)
+		multiscale.diplomacy_conflict_toggled.connect(
+			func(enabled: bool) -> void: diplomacy_conflict_toggled.emit(enabled)
 		)
 	var diplomacy_panel = get_node_or_null("DiplomacyConflictPanel")
 	if diplomacy_panel != null:
-		diplomacy_panel.filter_changed.connect(func(enabled: Dictionary) -> void:
-			diplomacy_conflict_filter_changed.emit(enabled)
+		diplomacy_panel.filter_changed.connect(
+			func(enabled: Dictionary) -> void: diplomacy_conflict_filter_changed.emit(enabled)
 		)
-		diplomacy_panel.selection_changed.connect(func(family: String, row_id: String) -> void:
-			diplomacy_conflict_selection_changed.emit(family, row_id)
+		diplomacy_panel.selection_changed.connect(
+			func(family: String, row_id: String) -> void:
+				diplomacy_conflict_selection_changed.emit(family, row_id)
 		)
-		diplomacy_panel.retry_requested.connect(func() -> void:
-			diplomacy_conflict_retry_requested.emit()
+		diplomacy_panel.retry_requested.connect(
+			func() -> void: diplomacy_conflict_retry_requested.emit()
 		)
-		diplomacy_panel.more_requested.connect(func(family: String) -> void:
-			diplomacy_conflict_more_requested.emit(family)
+		diplomacy_panel.more_requested.connect(
+			func(family: String) -> void: diplomacy_conflict_more_requested.emit(family)
 		)
-		diplomacy_panel.closed.connect(func() -> void:
-			diplomacy_conflict_closed.emit()
-		)
+		diplomacy_panel.closed.connect(func() -> void: diplomacy_conflict_closed.emit())
 		diplomacy_panel.event_jump_requested.connect(
 			func(tick: int, sequence: int) -> void:
 				diplomacy_conflict_event_jump_requested.emit(tick, sequence)
 		)
 	var research_panel = get_node_or_null("ResearchModesPanel")
 	if research_panel != null:
-		research_panel.research_mode_selected.connect(func(mode: String) -> void:
-			research_mode_selected.emit(mode)
+		research_panel.research_mode_selected.connect(
+			func(mode: String) -> void: research_mode_selected.emit(mode)
 		)
 		research_panel.closed.connect(func() -> void: research_modes_closed.emit())
-		research_panel.research_more_requested.connect(func(family: String) -> void:
-			research_more_requested.emit(family)
+		research_panel.research_more_requested.connect(
+			func(family: String) -> void: research_more_requested.emit(family)
 		)
 		research_panel.research_jump_requested.connect(
-			func(row_id: String, tick: int) -> void:
-				research_jump_requested.emit(row_id, tick)
+			func(row_id: String, tick: int) -> void: research_jump_requested.emit(row_id, tick)
 		)
 		research_panel.research_history_play_requested.connect(
 			func() -> void: research_history_play_requested.emit()
@@ -208,8 +209,8 @@ func _ready() -> void:
 		research_panel.research_history_pause_requested.connect(
 			func() -> void: research_history_pause_requested.emit()
 		)
-		research_panel.research_row_selected.connect(func(row_id: String) -> void:
-			research_row_selected.emit(row_id)
+		research_panel.research_row_selected.connect(
+			func(row_id: String) -> void: research_row_selected.emit(row_id)
 		)
 	var institutions_panel = get_node_or_null("InstitutionsPanel")
 	if institutions_panel == null:
@@ -219,22 +220,19 @@ func _ready() -> void:
 			institutions_panel.name = "InstitutionsPanel"
 			add_child(institutions_panel)
 	if institutions_panel != null:
-		institutions_panel.closed.connect(func() -> void:
-			institutions_closed.emit()
-		)
-		institutions_panel.boundary_selected.connect(func(boundary: int) -> void:
-			institutions_boundary_selected.emit(boundary)
+		institutions_panel.closed.connect(func() -> void: institutions_closed.emit())
+		institutions_panel.boundary_selected.connect(
+			func(boundary: int) -> void: institutions_boundary_selected.emit(boundary)
 		)
 		institutions_panel.organization_selected.connect(
 			func(organization_id: String) -> void:
 				institutions_organization_selected.emit(organization_id)
 		)
-		institutions_panel.tab_selected.connect(func(tab: String) -> void:
-			institutions_tab_selected.emit(tab)
+		institutions_panel.tab_selected.connect(
+			func(tab: String) -> void: institutions_tab_selected.emit(tab)
 		)
 		institutions_panel.jump_requested.connect(
-			func(tick: int, sequence: int) -> void:
-				institutions_jump_requested.emit(tick, sequence)
+			func(tick: int, sequence: int) -> void: institutions_jump_requested.emit(tick, sequence)
 		)
 		var status_row = $StatusBar.get_node_or_null("Column/Row")
 		if status_row != null and status_row.get_node_or_null("InstitutionsToggle") == null:
@@ -242,71 +240,59 @@ func _ready() -> void:
 			toggle.name = "InstitutionsToggle"
 			toggle.text = "Institutions"
 			toggle.toggle_mode = true
-			toggle.pressed.connect(func() -> void:
-				institutions_toggled.emit(toggle.button_pressed)
-				if toggle.button_pressed:
-					institutions_panel.open_panel()
-				else:
-					institutions_panel.close_panel()
+			toggle.pressed.connect(
+				func() -> void:
+					institutions_toggled.emit(toggle.button_pressed)
+					if toggle.button_pressed:
+						institutions_panel.open_panel()
+					else:
+						institutions_panel.close_panel()
 			)
-			institutions_panel.closed.connect(func() -> void:
-				toggle.button_pressed = false
-			)
+			institutions_panel.closed.connect(func() -> void: toggle.button_pressed = false)
 			status_row.add_child(toggle)
+			call_deferred("_log_institutions_toggle", toggle)
 	var economy_panel = get_node_or_null("EconomyPanel")
 	if economy_panel != null:
-		economy_panel.filter_changed.connect(func(enabled: Dictionary) -> void:
-			economy_filter_changed.emit(enabled)
+		economy_panel.filter_changed.connect(
+			func(enabled: Dictionary) -> void: economy_filter_changed.emit(enabled)
 		)
-		economy_panel.window_changed.connect(func(selection: Dictionary) -> void:
-			economy_window_changed.emit(selection)
+		economy_panel.window_changed.connect(
+			func(selection: Dictionary) -> void: economy_window_changed.emit(selection)
 		)
-		economy_panel.selector_changed.connect(func(selector_key: String) -> void:
-			economy_selector_changed.emit(selector_key)
+		economy_panel.selector_changed.connect(
+			func(selector_key: String) -> void: economy_selector_changed.emit(selector_key)
 		)
-		economy_panel.retry_requested.connect(func() -> void:
-			economy_retry_requested.emit()
+		economy_panel.retry_requested.connect(func() -> void: economy_retry_requested.emit())
+		economy_panel.more_requested.connect(
+			func(family: String) -> void: economy_more_requested.emit(family)
 		)
-		economy_panel.more_requested.connect(func(family: String) -> void:
-			economy_more_requested.emit(family)
-		)
-		economy_panel.closed.connect(func() -> void:
-			economy_closed.emit()
-		)
+		economy_panel.closed.connect(func() -> void: economy_closed.emit())
 	var history_panel = get_node_or_null("HistoryMapPanel")
 	if history_panel != null:
-		history_panel.range_requested.connect(func() -> void:
-			history_range_requested.emit()
+		history_panel.range_requested.connect(func() -> void: history_range_requested.emit())
+		history_panel.entry_requested.connect(func() -> void: history_entry_requested.emit())
+		history_panel.exit_requested.connect(func() -> void: history_exit_requested.emit())
+		history_panel.refresh_requested.connect(func() -> void: history_refresh_requested.emit())
+		history_panel.tick_scrub_requested.connect(
+			func(tick: int) -> void: history_tick_scrub_requested.emit(tick)
 		)
-		history_panel.entry_requested.connect(func() -> void:
-			history_entry_requested.emit()
+		history_panel.tick_seek_requested.connect(
+			func(tick: int) -> void: history_tick_seek_requested.emit(tick)
 		)
-		history_panel.exit_requested.connect(func() -> void:
-			history_exit_requested.emit()
+		history_panel.generation_seek_requested.connect(
+			func(index: int) -> void: history_generation_seek_requested.emit(index)
 		)
-		history_panel.refresh_requested.connect(func() -> void:
-			history_refresh_requested.emit()
+		history_panel.generation_first_requested.connect(
+			func() -> void: history_generation_first_requested.emit()
 		)
-		history_panel.tick_scrub_requested.connect(func(tick: int) -> void:
-			history_tick_scrub_requested.emit(tick)
+		history_panel.generation_next_requested.connect(
+			func() -> void: history_generation_next_requested.emit()
 		)
-		history_panel.tick_seek_requested.connect(func(tick: int) -> void:
-			history_tick_seek_requested.emit(tick)
+		history_panel.generation_previous_requested.connect(
+			func() -> void: history_generation_previous_requested.emit()
 		)
-		history_panel.generation_seek_requested.connect(func(index: int) -> void:
-			history_generation_seek_requested.emit(index)
-		)
-		history_panel.generation_first_requested.connect(func() -> void:
-			history_generation_first_requested.emit()
-		)
-		history_panel.generation_next_requested.connect(func() -> void:
-			history_generation_next_requested.emit()
-		)
-		history_panel.generation_previous_requested.connect(func() -> void:
-			history_generation_previous_requested.emit()
-		)
-		history_panel.period_seek_requested.connect(func(tick: int) -> void:
-			history_period_seek_requested.emit(tick)
+		history_panel.period_seek_requested.connect(
+			func(tick: int) -> void: history_period_seek_requested.emit(tick)
 		)
 		history_panel.period_add_requested.connect(
 			func(label: String, start: int, finish: int) -> void:
@@ -316,96 +302,96 @@ func _ready() -> void:
 			func(from_label: String, to_label: String) -> void:
 				history_period_rename_requested.emit(from_label, to_label)
 		)
-		history_panel.period_remove_requested.connect(func(label: String) -> void:
-			history_period_remove_requested.emit(label)
+		history_panel.period_remove_requested.connect(
+			func(label: String) -> void: history_period_remove_requested.emit(label)
 		)
-		history_panel.snapshot_changed.connect(func(value: String) -> void:
-			history_snapshot_changed.emit(value)
+		history_panel.snapshot_changed.connect(
+			func(value: String) -> void: history_snapshot_changed.emit(value)
 		)
-		history_panel.owner_changed.connect(func(owner_id: String) -> void:
-			history_owner_changed.emit(owner_id)
+		history_panel.owner_changed.connect(
+			func(owner_id: String) -> void: history_owner_changed.emit(owner_id)
 		)
-		history_panel.marker_categories_changed.connect(func(categories: Array) -> void:
-			history_marker_categories_changed.emit(categories)
+		history_panel.marker_categories_changed.connect(
+			func(categories: Array) -> void: history_marker_categories_changed.emit(categories)
 		)
-		history_panel.marker_seek_requested.connect(func(boundary: int) -> void:
-			history_marker_seek_requested.emit(boundary)
+		history_panel.marker_seek_requested.connect(
+			func(boundary: int) -> void: history_marker_seek_requested.emit(boundary)
 		)
-		history_panel.marker_first_requested.connect(func() -> void:
-			history_marker_first_requested.emit()
+		history_panel.marker_first_requested.connect(
+			func() -> void: history_marker_first_requested.emit()
 		)
-		history_panel.marker_previous_requested.connect(func() -> void:
-			history_marker_previous_requested.emit()
+		history_panel.marker_previous_requested.connect(
+			func() -> void: history_marker_previous_requested.emit()
 		)
-		history_panel.marker_next_requested.connect(func() -> void:
-			history_marker_next_requested.emit()
+		history_panel.marker_next_requested.connect(
+			func() -> void: history_marker_next_requested.emit()
 		)
-		history_panel.layers_changed.connect(func(layers: Array) -> void:
-			history_layers_changed.emit(layers)
+		history_panel.layers_changed.connect(
+			func(layers: Array) -> void: history_layers_changed.emit(layers)
 		)
 		history_panel.pin_requested.connect(func() -> void: history_pin_requested.emit())
 		history_panel.unpin_requested.connect(func() -> void: history_unpin_requested.emit())
-	$PerspectiveControl.labels_cleared.connect(func() -> void:
-		labels_cleared.emit()
-	)
+	$PerspectiveControl.labels_cleared.connect(func() -> void: labels_cleared.emit())
 	var perspective = $PerspectiveControl
 	if perspective.has_signal("location_focus_requested"):
-		perspective.location_focus_requested.connect(func(location_id: String) -> void:
-			location_focus_requested.emit(location_id)
+		perspective.location_focus_requested.connect(
+			func(location_id: String) -> void: location_focus_requested.emit(location_id)
 		)
 	if perspective.has_signal("follow_agent_requested"):
-		perspective.follow_agent_requested.connect(func(enabled: bool) -> void:
-			follow_agent_requested.emit(enabled)
+		perspective.follow_agent_requested.connect(
+			func(enabled: bool) -> void: follow_agent_requested.emit(enabled)
 		)
 	if perspective.has_signal("follow_location_requested"):
-		perspective.follow_location_requested.connect(func(enabled: bool) -> void:
-			follow_location_requested.emit(enabled)
+		perspective.follow_location_requested.connect(
+			func(enabled: bool) -> void: follow_location_requested.emit(enabled)
 		)
 	if perspective.has_signal("focused_prev_requested"):
 		perspective.focused_prev_requested.connect(func() -> void: focused_prev_requested.emit())
 	if perspective.has_signal("focused_next_requested"):
 		perspective.focused_next_requested.connect(func() -> void: focused_next_requested.emit())
-	$OverlayLegend.overlay_toggled.connect(func(kind: String, evidence_class: String, enabled: bool) -> void:
-		overlay_toggled.emit(kind, evidence_class, enabled)
+	$OverlayLegend.overlay_toggled.connect(
+		func(kind: String, evidence_class: String, enabled: bool) -> void:
+			overlay_toggled.emit(kind, evidence_class, enabled)
 	)
 	var civilization = get_node_or_null("CivilizationPanel")
 	if civilization != null:
-		civilization.population_toggled.connect(func(enabled: bool) -> void:
-			set_population_enabled(enabled)
+		civilization.population_toggled.connect(
+			func(enabled: bool) -> void: set_population_enabled(enabled)
 		)
-		civilization.layer_toggled.connect(func(layer_id: String, enabled: bool) -> void:
-			civilization_layer_toggled.emit(layer_id, enabled)
+		civilization.layer_toggled.connect(
+			func(layer_id: String, enabled: bool) -> void:
+				civilization_layer_toggled.emit(layer_id, enabled)
 		)
 		civilization.layer_mode_selected.connect(
 			func(layer_id: String, mode: String, owner_id: String) -> void:
 				civilization_layer_mode_selected.emit(layer_id, mode, owner_id)
 		)
-		civilization.owner_changed.connect(func(owner_id: String) -> void:
-			civilization_owner_changed.emit(owner_id)
+		civilization.owner_changed.connect(
+			func(owner_id: String) -> void: civilization_owner_changed.emit(owner_id)
 		)
 		civilization.filters_changed.connect(
 			func(layer_id: String, filters: Dictionary) -> void:
 				civilization_filters_changed.emit(layer_id, filters)
 		)
-		civilization.load_more_requested.connect(func(layer_id: String) -> void:
-			civilization_load_more_requested.emit(layer_id)
+		civilization.load_more_requested.connect(
+			func(layer_id: String) -> void: civilization_load_more_requested.emit(layer_id)
 		)
-		civilization.restart_requested.connect(func(layer_id: String) -> void:
-			civilization_restart_requested.emit(layer_id)
+		civilization.restart_requested.connect(
+			func(layer_id: String) -> void: civilization_restart_requested.emit(layer_id)
 		)
-		civilization.retry_requested.connect(func(layer_id: String) -> void:
-			civilization_retry_requested.emit(layer_id)
+		civilization.retry_requested.connect(
+			func(layer_id: String) -> void: civilization_retry_requested.emit(layer_id)
 		)
 		civilization.layer_cleared.connect(
 			func(layer_id: String, reason_code: String) -> void:
 				civilization_layer_cleared.emit(layer_id, reason_code)
 		)
-		civilization.credentials_help_requested.connect(func() -> void:
-			civilization_credentials_help_requested.emit()
+		civilization.credentials_help_requested.connect(
+			func() -> void: civilization_credentials_help_requested.emit()
 		)
 		civilization.set_population_pressed_no_signal(_population_enabled)
-	$NarrativeSelector.variant_selected.connect(func(variant_id: String) -> void:
-		narrative_variant_selected.emit(variant_id)
+	$NarrativeSelector.variant_selected.connect(
+		func(variant_id: String) -> void: narrative_variant_selected.emit(variant_id)
 	)
 	$Controls/ZoomIn.pressed.connect(func() -> void: zoom_in_requested.emit())
 	$Controls/ZoomOut.pressed.connect(func() -> void: zoom_out_requested.emit())
@@ -432,27 +418,44 @@ func _ready() -> void:
 	$Playback/Speed4.pressed.connect(func() -> void: _select_speed(4.0))
 	$Playback/Speed8.pressed.connect(func() -> void: _select_speed(8.0))
 	$Playback/Speed16.pressed.connect(func() -> void: _select_speed(16.0))
-	$EventLog.seek_requested.connect(func(tick: int, sequence: int) -> void:
-		event_seek_requested.emit(tick, sequence)
+	$EventLog.seek_requested.connect(
+		func(tick: int, sequence: int) -> void: event_seek_requested.emit(tick, sequence)
 	)
-	$EventLog.explain_requested.connect(func(tick: int, sequence: int, event_id: String) -> void:
-		explain_requested.emit(tick, sequence, event_id)
+	$EventLog.explain_requested.connect(
+		func(tick: int, sequence: int, event_id: String) -> void:
+			explain_requested.emit(tick, sequence, event_id)
 	)
-	$Timeline.seek_requested.connect(func(tick: int, sequence: int) -> void:
-		timeline_seek_requested.emit(tick, sequence)
+	$Timeline.seek_requested.connect(
+		func(tick: int, sequence: int) -> void: timeline_seek_requested.emit(tick, sequence)
 	)
 	var civilization_timeline = get_node_or_null("CivilizationTimeline")
 	if civilization_timeline != null:
-		civilization_timeline.seek_requested.connect(func(tick: int) -> void:
-			civilization_timeline_seek_requested.emit(tick)
+		civilization_timeline.seek_requested.connect(
+			func(tick: int) -> void: civilization_timeline_seek_requested.emit(tick)
 		)
 		civilization_timeline.marker_window_requested.connect(
-			func(from_tick: int, to_tick: int, evidence_class: String, owner_id: String, layer: String) -> void:
-				civilization_marker_window_requested.emit(from_tick, to_tick, evidence_class, owner_id, layer)
+			func(
+				from_tick: int,
+				to_tick: int,
+				evidence_class: String,
+				owner_id: String,
+				layer: String
+			) -> void:
+				civilization_marker_window_requested.emit(
+					from_tick, to_tick, evidence_class, owner_id, layer
+				)
 		)
 		civilization_timeline.marker_load_more_requested.connect(
-			func(from_tick: int, to_tick: int, evidence_class: String, owner_id: String, layer: String) -> void:
-				civilization_marker_load_more_requested.emit(from_tick, to_tick, evidence_class, owner_id, layer)
+			func(
+				from_tick: int,
+				to_tick: int,
+				evidence_class: String,
+				owner_id: String,
+				layer: String
+			) -> void:
+				civilization_marker_load_more_requested.emit(
+					from_tick, to_tick, evidence_class, owner_id, layer
+				)
 		)
 		civilization_timeline.catalogue_requested.connect(
 			func(evidence_class: String, owner_id: String) -> void:
@@ -462,13 +465,14 @@ func _ready() -> void:
 			func(evidence_class: String, owner_id: String) -> void:
 				civilization_catalogue_load_more_requested.emit(evidence_class, owner_id)
 		)
-		civilization_timeline.recorded_mode_changed.connect(func(enabled: bool) -> void:
-			civilization_recorded_mode_changed.emit(enabled)
+		civilization_timeline.recorded_mode_changed.connect(
+			func(enabled: bool) -> void: civilization_recorded_mode_changed.emit(enabled)
 		)
 	var debugger = $DebuggerPanel
 	if debugger != null and debugger.has_signal("focus_requested"):
-		debugger.focus_requested.connect(func(tick: int, sequence: int, event_id: String) -> void:
-			debugger_focus_requested.emit(tick, sequence, event_id)
+		debugger.focus_requested.connect(
+			func(tick: int, sequence: int, event_id: String) -> void:
+				debugger_focus_requested.emit(tick, sequence, event_id)
 		)
 	if debugger != null and debugger.has_signal("provenance_requested"):
 		debugger.provenance_requested.connect(
@@ -483,7 +487,9 @@ func _ready() -> void:
 			func(child_run_id: String, fork_tick: int) -> void:
 				open_child_branch_requested.emit(child_run_id, fork_tick)
 		)
-		branch.load_more_children_requested.connect(func() -> void: load_more_branches_requested.emit())
+		branch.load_more_children_requested.connect(
+			func() -> void: load_more_branches_requested.emit()
+		)
 	var generational = get_node_or_null("GenerationalPanel")
 	if generational != null:
 		generational.population_toggled.connect(
@@ -506,27 +512,27 @@ func _ready() -> void:
 			func(kind: String, native_kind: String, ref_id: String) -> void:
 				lineage_entry_selected.emit(kind, native_kind, ref_id)
 		)
-		generational.back_requested.connect(
-			func() -> void: lineage_back_requested.emit()
-		)
+		generational.back_requested.connect(func() -> void: lineage_back_requested.emit())
 	var credentials = get_node_or_null("CredentialsPanel")
 	if credentials != null:
 		credentials.apply_requested.connect(
 			func(inspection_token: String, debug_token: String) -> void:
 				credentials_apply_requested.emit(inspection_token, debug_token)
 		)
-		credentials.forget_requested.connect(
-			func() -> void: credentials_forget_requested.emit()
-		)
+		credentials.forget_requested.connect(func() -> void: credentials_forget_requested.emit())
 	var bookmarks = $BookmarksPanel
 	if bookmarks != null:
-		bookmarks.add_requested.connect(func(note: String) -> void: bookmark_add_requested.emit(note))
-		bookmarks.jump_requested.connect(func(tick: int, sequence: Variant) -> void:
-			bookmark_jump_requested.emit(tick, sequence)
+		bookmarks.add_requested.connect(
+			func(note: String) -> void: bookmark_add_requested.emit(note)
 		)
-		bookmarks.delete_requested.connect(func(index: int) -> void: bookmark_delete_requested.emit(index))
-		bookmarks.edit_requested.connect(func(index: int, note: String) -> void:
-			bookmark_edit_requested.emit(index, note)
+		bookmarks.jump_requested.connect(
+			func(tick: int, sequence: Variant) -> void: bookmark_jump_requested.emit(tick, sequence)
+		)
+		bookmarks.delete_requested.connect(
+			func(index: int) -> void: bookmark_delete_requested.emit(index)
+		)
+		bookmarks.edit_requested.connect(
+			func(index: int, note: String) -> void: bookmark_edit_requested.emit(index, note)
 		)
 	call_deferred("_log_acceptance_controls")
 
@@ -546,11 +552,21 @@ func _log_acceptance_controls() -> void:
 	]:
 		var control: Control = entry[1]
 		var rect := control.get_global_rect()
-		ObserverLog.debug(
-			"acceptance",
-			"control id=%s x=%s y=%s w=%s h=%s" % [
-				entry[0], rect.position.x, rect.position.y, rect.size.x, rect.size.y,
-			],
+		(
+			ObserverLog
+			. debug(
+				"acceptance",
+				(
+					"control id=%s x=%s y=%s w=%s h=%s"
+					% [
+						entry[0],
+						rect.position.x,
+						rect.position.y,
+						rect.size.x,
+						rect.size.y,
+					]
+				),
+			)
 		)
 
 
@@ -1176,3 +1192,19 @@ func set_institutions_visible(enabled: bool) -> void:
 	var toggle := get_node_or_null("StatusBar/Column/Row/InstitutionsToggle")
 	if toggle is Button:
 		toggle.button_pressed = enabled
+
+
+func _log_institutions_toggle(toggle: Button) -> void:
+	if toggle == null or not is_instance_valid(toggle) or not toggle.visible:
+		return
+	var rect: Rect2 = toggle.get_global_rect()
+	(
+		ObserverLog
+		. debug(
+			"ui",
+			(
+				"control id=institutions_toggle x=%s y=%s w=%s h=%s"
+				% [rect.position.x, rect.position.y, rect.size.x, rect.size.y]
+			),
+		)
+	)

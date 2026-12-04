@@ -333,6 +333,7 @@ func _on_states(states: Dictionary) -> void:
 	if states.has(timeline_key):
 		_apply_rows("Timeline", states[timeline_key])
 	_refresh_coverage()
+	_log_acceptance_state()
 
 
 func _apply_boundaries(state: Dictionary) -> void:
@@ -459,3 +460,62 @@ func _update_pin() -> void:
 
 func _on_busy(busy: bool) -> void:
 	ObserverLog.debug("ui", "institutions_busy busy=%s" % busy)
+
+
+func _log_acceptance_state() -> void:
+	var total := 0
+	var lanes := 0
+	var restricted := false
+	var availability := "unavailable"
+	for key in _states.keys():
+		var state: Dictionary = _states[key]
+		var count := (state.get("rows", []) as Array).size()
+		total += count
+		lanes += 1
+		restricted = restricted or bool(state.get("restricted", false))
+		availability = str(state.get("availability", availability))
+	(
+		ObserverLog
+		. debug(
+			"ui",
+			(
+				"institutions_state boundary=%s rows=%s lanes=%s availability=%s"
+				% [_pin_boundary, total, lanes, availability]
+			),
+		)
+	)
+	if restricted:
+		ObserverLog.debug("ui", "institutions_restricted")
+	call_deferred("_log_acceptance_controls")
+
+
+func _log_acceptance_controls() -> void:
+	if not visible:
+		return
+	var controls: Array = [
+		["institutions_boundaries", _directory],
+		["institutions_organizations", _organizations],
+		["institutions_tabs", _tabs],
+		["institutions_jump", _jump],
+	]
+	for entry in controls:
+		var control: Variant = entry[1]
+		if control == null or not (control is Control) or not control.visible:
+			continue
+		var rect: Rect2 = control.get_global_rect()
+		(
+			ObserverLog
+			. debug(
+				"ui",
+				(
+					"control id=%s x=%s y=%s w=%s h=%s"
+					% [
+						entry[0],
+						rect.position.x,
+						rect.position.y,
+						rect.size.x,
+						rect.size.y,
+					]
+				),
+			)
+		)
