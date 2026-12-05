@@ -1265,8 +1265,9 @@ uv run --frozen --python 3.12.14 lint-imports
 docker build --target observer-export --output type=local,dest=/tmp/opencode/v4-62-observer-web .
 ```
 
-Status at implementation: backend unit/architecture and durable PostgreSQL lanes
-passed. The Godot parser/source/view/panel/layer/controller files and
-`test_culture_knowledge.gd` were added but not executed because `GODOT_BIN` was
-not configured. Compose/browser qualification and the real export lane remain
-unexecuted and do not count as certification.
+Status at implementation: backend unit/architecture, durable PostgreSQL,
+headless Godot, workspace wiring, and Web export lanes passed. The pinned
+`4.7.2-stable` suite reported `godot_protocol_tests failed=0` including
+`test_culture_knowledge.gd`, and the export target produced 10 files
+(`wasm_bytes=39514754`). Compose/Playwright browser qualification remains
+unexecuted and does not count as certification.
