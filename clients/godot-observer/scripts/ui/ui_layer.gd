@@ -297,6 +297,7 @@ func _ready() -> void:
 			culture_panel.closed.connect(func() -> void: culture_toggle.button_pressed = false)
 			culture_row.add_child(culture_toggle)
 			culture_row.move_child(culture_toggle, 0)
+			call_deferred("_log_culture_toggle", culture_toggle)
 	var economy_panel = get_node_or_null("EconomyPanel")
 	if economy_panel != null:
 		economy_panel.filter_changed.connect(
@@ -1239,6 +1240,16 @@ func set_institutions_visible(enabled: bool) -> void:
 	var toggle := get_node_or_null("StatusBar/Column/Row/InstitutionsToggle")
 	if toggle is Button:
 		toggle.button_pressed = enabled
+
+
+func _log_culture_toggle(toggle: Button) -> void:
+	var rect := toggle.get_global_rect()
+	ObserverLog.info(
+		"acceptance",
+		"control id=culture_toggle x=%s y=%s w=%s h=%s" % [
+			rect.position.x, rect.position.y, rect.size.x, rect.size.y,
+		],
+	)
 
 
 func set_culture_supported(supported: bool) -> void:

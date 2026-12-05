@@ -93,6 +93,7 @@ class GenerationalStack:
     diffusion_root: Path | None = None
     theories_root: Path | None = None
     institutions_root: Path | None = None
+    culture_knowledge_root: Path | None = None
     compose_files: tuple[Path, ...] = (COMPOSE_FILE,)
 
 
@@ -152,6 +153,9 @@ def _generational_stack(
     institutions_root = tmp_path / "institutions"
     institutions_root.mkdir()
     institutions_root.chmod(0o777)
+    culture_knowledge_root = tmp_path / "culture-knowledge"
+    culture_knowledge_root.mkdir()
+    culture_knowledge_root.chmod(0o777)
     control = secrets.token_urlsafe(32)
     inspection = secrets.token_urlsafe(32)
     debug = secrets.token_urlsafe(32)
@@ -172,8 +176,9 @@ def _generational_stack(
             "PALIMPSEST_SCIENTIFIC_MODELS_CURSOR_KEY": secrets.token_urlsafe(32),
             "PALIMPSEST_SCIENCE_DIFFUSION_CURSOR_KEY": secrets.token_urlsafe(32),
             "PALIMPSEST_COMPETING_THEORIES_CURSOR_KEY": secrets.token_urlsafe(32),
-            "PALIMPSEST_OBSERVER_INSTITUTIONS_CURSOR_KEY": secrets.token_urlsafe(
-                32
+            "PALIMPSEST_OBSERVER_INSTITUTIONS_CURSOR_KEY": secrets.token_urlsafe(32),
+            "PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_CURSOR_KEY": (
+                secrets.token_urlsafe(32)
             ),
         }
     )
@@ -231,6 +236,9 @@ def _generational_stack(
         '      PALIMPSEST_OBSERVER_INSTITUTIONS_ROOT: "/institutions"',
         "      PALIMPSEST_OBSERVER_INSTITUTIONS_CURSOR_KEY: "
         '"${PALIMPSEST_OBSERVER_INSTITUTIONS_CURSOR_KEY}"',
+        '      PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_ROOT: "/culture-knowledge"',
+        "      PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_CURSOR_KEY: "
+        '"${PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_CURSOR_KEY}"',
     ]
     volume_lines: list[str] = []
     if lineage_enabled:
@@ -315,6 +323,10 @@ def _generational_stack(
             f"        source: {institutions_root}",
             "        target: /institutions",
             "        read_only: false",
+            "      - type: bind",
+            f"        source: {culture_knowledge_root}",
+            "        target: /culture-knowledge",
+            "        read_only: false",
         ]
     )
     if volume_lines:
@@ -375,6 +387,7 @@ def _generational_stack(
             diffusion_root=diffusion_root,
             theories_root=theories_root,
             institutions_root=institutions_root,
+            culture_knowledge_root=culture_knowledge_root,
             compose_files=tuple(compose_files),
         )
     except Exception:
@@ -443,6 +456,14 @@ def published_generational_capture_off(
     tmp_path: Path,
 ) -> Iterator[GenerationalStack]:
     yield from _generational_stack(tmp_path, lineage_enabled=False)
+
+
+@pytest.fixture
+def published_culture_knowledge_stack(
+    tmp_path: Path,
+) -> Iterator[GenerationalStack]:
+    """Published image with the culture-and-knowledge sidecar mounted."""
+    yield from _generational_stack(tmp_path, lineage_enabled=True)
 
 
 @pytest.fixture

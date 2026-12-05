@@ -735,6 +735,10 @@ func _input(event: InputEvent) -> void:
 		_on_institutions_toggled(not _ui.institutions_visible())
 		get_viewport().set_input_as_handled()
 		return
+	if key.keycode == KEY_K:
+		_on_culture_toggled(not _culture_enabled)
+		get_viewport().set_input_as_handled()
+		return
 	if key.keycode == KEY_R:
 		_on_research_modes_toggled(not _research_modes_enabled)
 		get_viewport().set_input_as_handled()
@@ -3539,6 +3543,14 @@ func _on_culture_changed(state: Dictionary) -> void:
 	if state.is_empty():
 		return
 	_culture_view.apply_page(state)
+	ObserverLog.debug(
+		"culture_knowledge",
+		"state section=%s rows=%s coverage=%s" % [
+			str(state.get("section", "")),
+			str((state.get("rows", []) as Array).size()),
+			str(state.get("coverage", "")),
+		],
+	)
 	_culture_revision = str(state.get("revision", _culture_revision))
 	if state.get("boundary", null) != null:
 		_culture_boundary = int(state["boundary"])
