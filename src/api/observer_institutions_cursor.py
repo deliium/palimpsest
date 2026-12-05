@@ -69,7 +69,9 @@ class ObserverInstitutionsCursorCodec:
         body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         return f"{_b64encode(body)}.{self._sign(body)}"
 
-    def decode(self, token: str, *, scope: dict[str, object]) -> str:
+    def decode_payload(self, token: str) -> dict[str, object]:
+        """Verify the signature and expiry and return the signed payload."""
+
         try:
             encoded, signature = token.split(".", 1)
             body = _b64decode(encoded)
@@ -90,18 +92,29 @@ class ObserverInstitutionsCursorCodec:
         if (
             type(payload) is not dict
             or payload.get("purpose") != OBSERVER_INSTITUTIONS_CURSOR_PURPOSE
-            or payload.get("scope") != scope
+            or type(payload.get("after_key")) is not str
         ):
             raise ObserverInstitutionsCursorError(
                 "observer_institutions_cursor_invalid"
             )
-        if int(payload.get("expires_at", 0)) <= int(self._now()):
+        try:
+            expires_at = int(payload.get("expires_at", 0))
+        except (TypeError, ValueError) as exc:
+            raise ObserverInstitutionsCursorError(
+                "observer_institutions_cursor_invalid"
+            ) from exc
+        if expires_at <= int(self._now()):
             raise ObserverInstitutionsCursorError(
                 "observer_institutions_cursor_expired"
             )
-        after_key = payload.get("after_key")
-        if type(after_key) is not str:
+        return payload
+
+    def decode(self, token: str, *, scope: dict[str, object]) -> str:
+        payload = self.decode_payload(token)
+        if payload.get("scope") != scope:
             raise ObserverInstitutionsCursorError(
-                "observer_institutions_cursor_invalid"
+                "observer_institutions_cursor_scope_mismatch"
             )
+        after_key = payload.get("after_key")
+        assert type(after_key) is str
         return after_key

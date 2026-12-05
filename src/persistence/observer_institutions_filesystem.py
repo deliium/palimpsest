@@ -195,9 +195,10 @@ def _recover_intent(
         return entries
     boundary, digest, _size = intent
     indexed = {entry.digest for entry in entries}
-    if digest in indexed:
-        _safe_unlink(run_dir / f"{digest}.json")
-    else:
+    # The intent proves that this digest was staged for one boundary.  If the
+    # index already names it, the body is the committed publication and must
+    # survive recovery.  Otherwise it is only the recovery slot's orphan.
+    if digest not in indexed:
         body = run_dir / f"{digest}.json"
         if body.exists():
             _safe_unlink(body)

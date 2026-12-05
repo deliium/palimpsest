@@ -1225,15 +1225,19 @@ PALIMPSEST_API_IMAGE=palimpsest-api:v461 PALIMPSEST_V3_ACCEPTANCE_REQUIRED=1 \
 
 The headless suite registers `test_institutions_models.gd`,
 `test_institutions_source.gd`, `test_institutions_view.gd`, and
-`test_institutions_panel.gd`. Executed 2026-12-04: the pinned `4.7.2-stable`
+`test_institutions_panel.gd`. Executed 2026-12-05: the pinned `4.7.2-stable`
 editor import was clean, the full headless suite reported
-`godot_protocol_tests failed=0`, the Web export produced 10 files (41,551,402
-bytes), and the durable PostgreSQL lane passed 6 tests against a disposable
+`godot_protocol_tests failed=0`, the Web export produced 10 files (39,514,754
+WASM bytes), and the durable PostgreSQL lane passed 6 tests against a disposable
 `palimpsest_test` database. Compose/Playwright executed against
-`palimpsest-api:v461` on 2026-12-05: all three v461 lanes passed
+`palimpsest-api:v461-fix` on 2026-12-05: all three v461 lanes passed
 (`test_v461_retained_institutions_evidence`,
 `test_v461_browser_institutions_selection`,
 `test_v461_browser_institutions_restricted`). The browser lane opens the real
-Godot canvas, presses `I`, and requires at least six populated detail lanes;
-the restricted lane proves zero privileged institution requests and unchanged
-ordinary inspection.
+Godot canvas, presses `I`, requires all stored family requests and populated
+detail lanes, and confirms opening/browsing issues no seek; headless panel tests
+also exercise selected-row details, tab rendering, the lineage/role graph model
+and exact Jump signaling. The restricted lane proves zero privileged
+institution requests and unchanged ordinary inspection. The retained-evidence lane covers resources,
+procedures, decisions, two role holders, split and merge lineage, competing
+attributed case statuses, missing-revision rejection and `no-store` on errors.

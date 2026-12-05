@@ -124,6 +124,31 @@ static func build_role_tracks(rows: Array) -> Dictionary:
 	return {"tracks": ordered, "count": ordered.size()}
 
 
+static func text_equivalent_roles(model: Dictionary) -> String:
+	var parts: Array = []
+	for track in model.get("tracks", []):
+		var points: Array = []
+		for point in track.get("points", []):
+			(
+				points
+				. append(
+					"%d %s/%s%s"
+					% [
+						int(point.get("tick", 0)),
+						str(point.get("record_kind", "")),
+						str(point.get("status", "")),
+						(
+							" " + str(point.get("occupant"))
+							if point.get("occupant", null) != null
+							else ""
+						),
+					]
+				)
+			)
+		parts.append("role %s: %s" % [str(track.get("role_ref", "")), ", ".join(points)])
+	return "\n".join(parts)
+
+
 static func text_equivalent(model: Dictionary) -> String:
 	var parts: Array = []
 	for junction in model.get("junctions", []):

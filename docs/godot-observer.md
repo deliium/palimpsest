@@ -673,14 +673,19 @@ The left column lists retained evidence boundaries and organizations. Selecting
 a boundary pins **Evidence at boundary B** independently of the accepted world
 frame. Selecting an organization opens tabs for **Membership**, **Roles**,
 **Resources**, **Procedures**, **Decisions**, **Lineage**, **Disputes & rules**,
-**Agreements**, and **Timeline**. Disputed membership stays distinct from normal
-reports; resource claims stay distinct from verified custody; decisions and
-implementations remain attributed beliefs.
+**Agreements**, and **Timeline**. Each row shows its evidence class, source,
+native tick span and closed payload fields, so disputed membership stays
+distinct from normal reports, resource claims stay distinct from verified
+custody, and decisions and implementations remain attributed beliefs. A detail
+pane repeats the selected row's metadata and payload.
 
-Lineage is a directed split/merge junction list with a keyboard-selectable text
-equivalent, plus role tracks that show occupants, vacancies, contests and gaps at
-their recorded ticks. No handover is inferred between observations. Timeline
-labels separate committed acts from claims, proposals, responses, apparently
+The boundary directory follows signed continuations until it finds the newest
+retained boundary at or before the accepted world frame, up to the bounded
+32-row directory. Lineage is a directed split/merge drawing with a
+keyboard-selectable text equivalent, plus role tracks that draw occupants,
+vacancies, contests and gaps at their recorded ticks. No handover is inferred
+between observations. Timeline rows include their native display tick and family
+and separate committed acts from claims, proposals, responses, apparently
 accepted reports and analytical transitions.
 
 Selecting a legal row requests its exact occurrence target. **Jump to event**

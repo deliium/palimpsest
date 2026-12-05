@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import dataclass, is_dataclass
 from typing import Final
 
-from api.errors import bad_request, conflict, not_found, service_unavailable
+from api.errors import (
+    ApiError,
+    bad_request,
+    conflict,
+    not_found,
+    service_unavailable,
+)
 from api.observer_institutions_cursor import (
     ObserverInstitutionsCursorCodec,
     ObserverInstitutionsCursorError,
@@ -20,6 +27,7 @@ from api.observer_institutions_schemas import (
 )
 from api.observer_service import ObserverReadService
 from simulation.observer_institutions import (
+    InstitutionBoundary,
     InstitutionCoverage,
     InstitutionReadPort,
     InstitutionRow,
@@ -159,6 +167,13 @@ class ObserverInstitutionsReadService:
             raise bad_request(
                 code="invalid_observer_institutions_query", run_id=run_id
             )
+        if (
+            query.family not in {"boundaries", "organizations"}
+            and query.revision is None
+        ):
+            raise bad_request(
+                code="invalid_observer_institutions_query", run_id=run_id
+            )
         if query.family == "boundaries":
             if (
                 query.organization_id is not None
@@ -170,7 +185,11 @@ class ObserverInstitutionsReadService:
                     code="invalid_observer_institutions_query", run_id=run_id
                 )
             return self._boundaries(run_id, query)
-        publication = self._reader.read(run_id, query.boundary)
+        if query.family != "organizations" and query.revision is None:
+            raise bad_request(
+                code="invalid_observer_institutions_query", run_id=run_id
+            )
+        publication = self._read_publication(run_id, query.boundary)
         if publication is None:
             return ObserverInstitutionsEnvelopeOut(
                 run_id=run_id,
@@ -254,13 +273,7 @@ class ObserverInstitutionsReadService:
             try:
                 after_key = self._cursor.decode(query.cursor, scope=scope)
             except ObserverInstitutionsCursorError as exc:
-                if exc.reason_code.endswith("expired"):
-                    raise bad_request(
-                        code="observer_institutions_cursor_expired", run_id=run_id
-                    ) from None
-                raise conflict(
-                    code="observer_institutions_cursor_invalid", run_id=run_id
-                ) from None
+                raise self._cursor_error(run_id, exc) from None
             keys = [_cursor_key(row, query.family) for row in ordered]
             if after_key not in keys:
                 raise bad_request(
@@ -326,7 +339,7 @@ class ObserverInstitutionsReadService:
     def _boundaries(
         self, run_id: str, query: ObserverInstitutionsQuery
     ) -> ObserverInstitutionsEnvelopeOut:
-        boundaries = self._reader.list_boundaries(run_id)
+        boundaries = self._list_boundaries(run_id)
         rows = []
         for item in boundaries:
             rows.append(
@@ -353,6 +366,7 @@ class ObserverInstitutionsReadService:
         boundary_rows = tuple(
             _BoundaryRow(**row) for row in rows  # type: ignore[arg-type]
         )
+        directory_digest = hashlib.sha256(_canonical(rows)).hexdigest()
         scope: dict[str, object] = {
             "run": run_id,
             "family": "boundaries",
@@ -361,19 +375,40 @@ class ObserverInstitutionsReadService:
             "lane": None,
             "limit": query.limit,
             "revision": None,
+            "directory": directory_digest,
         }
         if query.cursor is not None:
             try:
-                after_key = self._cursor.decode(query.cursor, scope=scope)
-            except ObserverInstitutionsCursorError:
-                raise bad_request(
-                    code="observer_institutions_cursor_invalid", run_id=run_id
-                ) from None
-            keys = [f"boundary-{item.boundary:010d}" for item in boundaries]
-            if after_key not in keys:
+                payload = self._cursor.decode_payload(query.cursor)
+            except ObserverInstitutionsCursorError as exc:
+                raise self._cursor_error(run_id, exc) from None
+            cursor_scope = payload.get("scope")
+            base = {key: value for key, value in scope.items() if key != "directory"}
+            if type(cursor_scope) is not dict:
                 raise bad_request(
                     code="observer_institutions_cursor_invalid", run_id=run_id
                 )
+            cursor_base = {
+                key: value
+                for key, value in cursor_scope.items()
+                if key != "directory"
+            }
+            if cursor_base != base:
+                raise bad_request(
+                    code="observer_institutions_cursor_invalid", run_id=run_id
+                )
+            if cursor_scope.get("directory") != directory_digest:
+                raise conflict(
+                    code="observer_institutions_directory_changed", run_id=run_id
+                )
+            after_key = payload.get("after_key")
+            if type(after_key) is not str or after_key not in [
+                f"boundary-{item.boundary:010d}" for item in boundaries
+            ]:
+                raise bad_request(
+                    code="observer_institutions_cursor_invalid", run_id=run_id
+                )
+            keys = [f"boundary-{item.boundary:010d}" for item in boundaries]
             boundary_rows = boundary_rows[keys.index(after_key) + 1 :]
         page = boundary_rows[: query.limit]
         remaining = boundary_rows[len(page) :]
@@ -392,6 +427,34 @@ class ObserverInstitutionsReadService:
             rows=page,
             next_cursor=next_cursor,
         )
+
+    @staticmethod
+    def _cursor_error(run_id: str, exc: ObserverInstitutionsCursorError) -> ApiError:
+        if exc.reason_code.endswith("expired"):
+            return bad_request(
+                code="observer_institutions_cursor_expired", run_id=run_id
+            )
+        return bad_request(
+            code="observer_institutions_cursor_invalid", run_id=run_id
+        )
+
+    def _list_boundaries(self, run_id: str) -> tuple[InstitutionBoundary, ...]:
+        try:
+            return self._reader.list_boundaries(run_id)
+        except (OSError, ValueError) as exc:
+            raise service_unavailable(
+                code="observer_institutions_source_invalid"
+            ) from exc
+
+    def _read_publication(
+        self, run_id: str, boundary: int
+    ) -> InstitutionsPublication | None:
+        try:
+            return self._reader.read(run_id, boundary)
+        except (OSError, ValueError) as exc:
+            raise service_unavailable(
+                code="observer_institutions_source_invalid"
+            ) from exc
 
     async def _verify_boundary(
         self, run_id: str, publication: InstitutionsPublication
@@ -424,7 +487,7 @@ class ObserverInstitutionsReadService:
     async def read_occurrence(
         self, run_id: str, query: ObserverInstitutionsOccurrenceQuery
     ) -> ObserverInstitutionOccurrenceOut:
-        publication = self._reader.read(run_id, query.boundary)
+        publication = self._read_publication(run_id, query.boundary)
         if publication is None:
             raise not_found(
                 code="observer_institutions_publication_not_found", run_id=run_id
@@ -438,7 +501,11 @@ class ObserverInstitutionsReadService:
             (item for item in publication.rows if item.row_id == query.row_id),
             None,
         )
-        if row is None or row.organization_id != query.organization_id:
+        if (
+            row is None
+            or row.organization_id != query.organization_id
+            or row.kind != "dispute_rule"
+        ):
             raise not_found(
                 code="observer_institutions_row_not_found", run_id=run_id
             )

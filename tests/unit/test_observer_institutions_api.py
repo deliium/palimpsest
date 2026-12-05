@@ -241,10 +241,11 @@ async def test_pagination_is_scope_bound() -> None:
                 family="membership",
                 boundary=_BOUNDARY,
                 organization_id="org-one",
+                revision=_publication().client_revision,
                 cursor=first.next_cursor,
             ),
         )
-    assert excinfo.value.status == 409
+    assert excinfo.value.status == 400
 
 
 @pytest.mark.asyncio
@@ -257,6 +258,7 @@ async def test_unknown_candidate_and_revision_mismatch() -> None:
                 family="membership",
                 boundary=_BOUNDARY,
                 organization_id="org-missing",
+                revision=_publication().client_revision,
             ),
         )
     assert excinfo.value.status == 404
@@ -319,6 +321,116 @@ async def test_boundaries_directory() -> None:
     )
     assert len(result.rows) == 1
     assert result.rows[0].data["boundary"] == _BOUNDARY
+
+
+@pytest.mark.asyncio
+async def test_detail_requires_revision() -> None:
+    with pytest.raises(ApiError) as excinfo:
+        await _service().read(
+            "run-one",
+            ObserverInstitutionsQuery(
+                family="membership",
+                boundary=_BOUNDARY,
+                organization_id="org-one",
+            ),
+        )
+    assert excinfo.value.status == 400
+
+
+class _MutableReader(_Reader):
+    def __init__(self, publication: InstitutionsPublication) -> None:
+        super().__init__(publication)
+        self.boundaries = [
+            InstitutionBoundary(
+                run_id="run-one",
+                boundary=_BOUNDARY,
+                publication_revision=publication.client_revision,
+            ),
+            InstitutionBoundary("run-one", 7, "d" * 64),
+        ]
+
+    def list_boundaries(self, run_id: str) -> tuple[InstitutionBoundary, ...]:
+        return tuple(self.boundaries)
+
+
+@pytest.mark.asyncio
+async def test_stale_directory_continuation_is_rejected() -> None:
+    reader = _MutableReader(_publication())
+    service = ObserverInstitutionsReadService(
+        reader, _Observer(), ObserverInstitutionsCursorCodec(b"k" * 32)
+    )
+    first = await service.read(
+        "run-one",
+        ObserverInstitutionsQuery(family="boundaries", boundary=0, limit=1),
+    )
+    assert first.next_cursor is not None
+    reader.boundaries.insert(
+        0,
+        InstitutionBoundary(
+            run_id="run-one", boundary=9, publication_revision="c" * 64
+        ),
+    )
+    with pytest.raises(ApiError) as excinfo:
+        await service.read(
+            "run-one",
+            ObserverInstitutionsQuery(
+                family="boundaries",
+                boundary=0,
+                limit=1,
+                cursor=first.next_cursor,
+            ),
+        )
+    assert excinfo.value.status == 409
+
+
+class _CorruptReader:
+    def list_boundaries(self, run_id: str) -> tuple[InstitutionBoundary, ...]:
+        raise ValueError("observer_institutions_index_corrupt")
+
+    def read(self, run_id: str, boundary: int) -> None:
+        del run_id, boundary
+        raise ValueError("observer_institutions_index_corrupt")
+
+
+@pytest.mark.asyncio
+async def test_corrupt_publication_is_unavailable_source() -> None:
+    service = ObserverInstitutionsReadService(
+        _CorruptReader(),  # type: ignore[arg-type]
+        _Observer(),
+        ObserverInstitutionsCursorCodec(b"k" * 32),
+    )
+    for query in (
+        ObserverInstitutionsQuery(family="organizations", boundary=_BOUNDARY),
+        ObserverInstitutionsQuery(family="boundaries", boundary=0),
+    ):
+        with pytest.raises(ApiError) as excinfo:
+            await service.read("run-one", query)
+        assert excinfo.value.status == 503
+
+
+@pytest.mark.asyncio
+async def test_institution_errors_are_not_cached() -> None:
+    from starlette.requests import Request
+
+    from api.app import _api_error_exception_handler
+    from api.errors import bad_request
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/v1/simulations/run-one/observer/institutions",
+            "headers": [],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("test", 80),
+            "client": ("test", 1),
+        }
+    )
+    response = await _api_error_exception_handler(
+        request, bad_request(code="invalid_observer_institutions_query")
+    )
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_version_only_advertises_attached_debug_feature() -> None:

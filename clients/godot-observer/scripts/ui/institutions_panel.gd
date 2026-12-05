@@ -10,6 +10,7 @@ signal jump_requested(tick: int, sequence: int)
 
 const SourceScript := preload("res://scripts/net/institutions_source.gd")
 const View := preload("res://scripts/presentation/institutions_view.gd")
+const GraphScript := preload("res://scripts/ui/institutions_lineage_graph.gd")
 const ObserverLog := preload("res://scripts/log.gd")
 
 const TABS: Array[String] = [
@@ -40,9 +41,14 @@ var _directory: ItemList
 var _organizations: ItemList
 var _tabs: TabContainer
 var _lists: Dictionary = {}
+var _details: Dictionary = {}
+var _inspect_buttons: Dictionary = {}
+var _lineage_graph: Control
+var _role_graph: Control
 var _coverage: Label
 var _pin: Label
 var _jump: Button
+var _next_tab: Button
 var _timeline_lane: OptionButton
 var _states: Dictionary = {}
 var _run_id := ""
@@ -52,9 +58,16 @@ var _pin_boundary := -1
 var _revision := ""
 var _selected_org := ""
 var _selected_target: Dictionary = {}
+var _boundary_rows: Array = []
+var _boundary_cursor := ""
+var _boundary_pages := 0
+var _boundary_exhausted := false
 
 
 func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	z_index = 50
 	visible = false
 	_source = SourceScript.new()
 	_source.name = "InstitutionsSource"
@@ -99,6 +112,8 @@ func set_world_boundary(boundary: int, partial: bool) -> void:
 
 
 func open_panel() -> void:
+	if get_parent() != null:
+		get_parent().move_child(self, get_parent().get_child_count() - 1)
 	visible = true
 	_source.set_enabled(true)
 	if _run_id.is_empty():
@@ -133,6 +148,11 @@ func _build() -> void:
 	close.text = "Close"
 	close.pressed.connect(close_panel)
 	header.add_child(close)
+	_next_tab = Button.new()
+	_next_tab.name = "InstitutionNextTab"
+	_next_tab.text = "Next tab"
+	_next_tab.pressed.connect(func() -> void: _cycle_tab(1))
+	header.add_child(_next_tab)
 	_pin = Label.new()
 	_pin.name = "InstitutionsPin"
 	_pin.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -197,10 +217,36 @@ func _build() -> void:
 			func(index: int) -> void:
 				var metadata: Variant = list.get_item_metadata(index)
 				if typeof(metadata) == TYPE_DICTIONARY:
+					_show_detail(tab, metadata)
 					_on_row_selected(metadata)
 		)
 		page.add_child(list)
 		_lists[tab] = list
+		var detail := Label.new()
+		detail.name = "InstitutionDetail_%s" % tab.replace(" ", "")
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.custom_minimum_size = Vector2(0, 48)
+		page.add_child(detail)
+		_details[tab] = detail
+		var inspect := Button.new()
+		inspect.name = "InstitutionInspect_%s" % tab.replace(" ", "")
+		inspect.text = "Show first row"
+		inspect.pressed.connect(func() -> void: _inspect_first(tab))
+		page.add_child(inspect)
+		_inspect_buttons[tab] = inspect
+		if tab == "Lineage" or tab == "Roles":
+			var graph: Control = GraphScript.new()
+			graph.name = (
+				"InstitutionLineageGraph"
+				if tab == "Lineage"
+				else "InstitutionRoleTracks"
+			)
+			graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			page.add_child(graph)
+			if tab == "Lineage":
+				_lineage_graph = graph
+			else:
+				_role_graph = graph
 		if tab == "Timeline":
 			_jump = Button.new()
 			_jump.name = "InstitutionJump"
@@ -211,7 +257,12 @@ func _build() -> void:
 	_update_pin()
 
 
-func _request_boundaries() -> void:
+func _request_boundaries(reset: bool = true) -> void:
+	if reset:
+		_boundary_rows = []
+		_boundary_cursor = ""
+		_boundary_pages = 0
+		_boundary_exhausted = false
 	(
 		_source
 		. request_page(
@@ -222,9 +273,51 @@ func _request_boundaries() -> void:
 				"lane": null,
 				"revision": null,
 				"limit": 25,
+				"cursor": _boundary_cursor,
 			}
 		)
 	)
+
+
+func _show_detail(tab: String, row: Dictionary) -> void:
+	var label: Label = _details.get(tab, null)
+	if label == null:
+		return
+	var data: Dictionary = row.get("data", {})
+	var lines: Array = [
+		"%s · %s · %s · ticks %s..%s · recorded %s"
+		% [
+			str(row.get("kind", "")),
+			str(row.get("evidence_class", "")),
+			str(row.get("source", "")),
+			str(row.get("first_tick", 0)),
+			str(row.get("last_tick", 0)),
+			str(row.get("recorded_boundary", 0)),
+		]
+	]
+	if row.get("display_tick", null) != null:
+		lines.append("display_tick=%s family=%s" % [
+			str(row.get("display_tick")),
+			str(row.get("family")),
+		])
+	for key in data.keys():
+		var value: Variant = data[key]
+		if value == null:
+			continue
+		lines.append("%s=%s" % [str(key), _stringify_value(value)])
+	label.text = "\n".join(lines)
+
+
+func _stringify_value(value: Variant) -> String:
+	if typeof(value) == TYPE_ARRAY:
+		var parts: Array = []
+		for item in value:
+			parts.append(str(item))
+		return ",".join(parts)
+	if typeof(value) == TYPE_DICTIONARY:
+		return JSON.stringify(value, "", false)
+	var text := str(value)
+	return text.left(120)
 
 
 func _on_boundary_selected(index: int) -> void:
@@ -288,15 +381,52 @@ func _request_lane(lane: String, sub_lane: String) -> void:
 func _on_tab_changed(index: int) -> void:
 	var tab := _tabs.get_tab_title(index)
 	tab_selected.emit(tab)
+	call_deferred("_log_acceptance_controls")
+
+
+func _inspect_first(tab: String) -> void:
+	var list: ItemList = _lists.get(tab, null)
+	if list == null or list.item_count == 0:
+		return
+	list.select(0)
+	var metadata: Variant = list.get_item_metadata(0)
+	if typeof(metadata) == TYPE_DICTIONARY:
+		_show_detail(tab, metadata)
+		_on_row_selected(metadata)
+
+
+func _cycle_tab(delta: int) -> void:
+	var count := _tabs.get_tab_count()
+	if count == 0:
+		return
+	_tabs.current_tab = posmod(_tabs.current_tab + delta, count)
 
 
 func _on_row_selected(row: Dictionary) -> void:
 	if _pin_boundary < 0 or _selected_org == "":
 		return
+	var data: Dictionary = row.get("data", {})
+	(
+		ObserverLog
+		. debug(
+			"ui",
+			(
+				"institutions_selected kind=%s status=%s currentness=%s"
+				% [
+					str(row.get("kind", "")),
+					str(data.get("status", "")),
+					str(data.get("currentness", "")),
+				]
+			),
+		)
+	)
 	if str(row.get("kind", "")) != "dispute_rule":
+		_jump.disabled = true
+		_jump.visible = false
 		return
 	_selected_target = {}
 	_jump.disabled = true
+	_jump.visible = false
 	(
 		_source
 		. request_occurrence(
@@ -344,9 +474,18 @@ func _on_states(states: Dictionary) -> void:
 
 
 func _apply_boundaries(state: Dictionary) -> void:
+	var next := str(state.get("next_cursor", ""))
+	if next == "<null>":
+		next = ""
+	var incoming: Array = state.get("rows", [])
+	if _boundary_pages == 0 or next != _boundary_cursor:
+		_boundary_rows.append_array(incoming)
+		_boundary_pages += 1
+		_boundary_cursor = next
+	_boundary_exhausted = _boundary_cursor == ""
 	var selected := _pin_boundary
 	_directory.clear()
-	for row in state.get("rows", []):
+	for row in _boundary_rows:
 		var data: Dictionary = row.get("data", {})
 		var boundary := int(data.get("boundary", 0))
 		_directory.add_item("Boundary %d" % boundary)
@@ -355,6 +494,10 @@ func _apply_boundaries(state: Dictionary) -> void:
 		if boundary <= _world_boundary and not partial and selected < 0:
 			_directory.select(_directory.item_count - 1)
 			call_deferred("_on_boundary_selected", _directory.item_count - 1)
+			return
+	if selected < 0 and not _boundary_exhausted and _boundary_cursor != "":
+		if _boundary_pages < 2:
+			_request_boundaries(false)
 
 
 func _apply_organizations(state: Dictionary) -> void:
@@ -373,25 +516,57 @@ func _apply_rows(tab: String, state: Dictionary) -> void:
 	var list: ItemList = _lists[tab]
 	list.clear()
 	for row in state.get("rows", []):
-		var label := str(row.get("kind", ""))
-		if row.get("family", null) != null:
-			label = "%s/%s" % [str(row["family"]), label]
+		var label := _format_row(row)
 		list.add_item(label)
 		list.set_item_metadata(list.item_count - 1, row)
 	var lineage := View.build_lineage(state.get("rows", []))
-	if tab == "Lineage" and not lineage.get("junctions", []).is_empty():
-		list.add_item(View.text_equivalent(lineage))
 	var tracks := View.build_role_tracks(state.get("rows", []))
-	if tab == "Roles" and int(tracks.get("count", 0)) > 0:
-		list.add_item("role tracks: %d" % int(tracks["count"]))
+	if tab == "Lineage" and _lineage_graph != null:
+		_lineage_graph.set_models(lineage, tracks)
+		if not lineage.get("junctions", []).is_empty():
+			list.add_item(View.text_equivalent(lineage))
+	if tab == "Roles" and _role_graph != null:
+		_role_graph.set_models(lineage, tracks)
+		if int(tracks.get("count", 0)) > 0:
+			list.add_item(View.text_equivalent_roles(tracks))
+
+
+func _format_row(row: Dictionary) -> String:
+	var kind := str(row.get("kind", ""))
+	var family: Variant = row.get("family", null)
+	var label := kind if family == null else "%s/%s" % [str(family), kind]
+	label += (
+		" · %s · %s · %s..%s"
+		% [
+			str(row.get("evidence_class", "")),
+			str(row.get("source", "")),
+			str(row.get("first_tick", 0)),
+			str(row.get("last_tick", 0)),
+		]
+	)
+	if row.get("display_tick", null) != null:
+		label += " · window %s" % str(row.get("display_tick"))
+	var data: Dictionary = row.get("data", {})
+	var parts: Array = []
+	for key in data.keys():
+		var value: Variant = data[key]
+		if value == null:
+			continue
+		parts.append("%s=%s" % [str(key), _stringify_value(value)])
+	if not parts.is_empty():
+		label += " · " + ", ".join(parts)
+	return label.left(360)
 
 
 func _apply_occurrence(key: String, state: Dictionary) -> void:
 	if str(state.get("availability", "")) != "available":
 		_jump.disabled = true
+		_jump.visible = false
+		ObserverLog.debug("ui", "institutions_jump enabled=false")
 		return
 	_selected_target = state.get("target", {})
 	_jump.disabled = _selected_target.is_empty()
+	_jump.visible = not _selected_target.is_empty()
 	(
 		ObserverLog
 		. debug(
@@ -405,20 +580,32 @@ func _apply_occurrence(key: String, state: Dictionary) -> void:
 			),
 		)
 	)
+	ObserverLog.debug("ui", "institutions_jump enabled=%s" % str(not _jump.disabled))
 
 
 func _clear_tabs() -> void:
 	for list in _lists.values():
 		list.clear()
+	for label in _details.values():
+		label.text = ""
+	if _lineage_graph != null:
+		_lineage_graph.set_models({}, {})
+	if _role_graph != null:
+		_role_graph.set_models({}, {})
 	_selected_target = {}
 	if _jump != null:
 		_jump.disabled = true
+		_jump.visible = false
 
 
 func _clear_selection() -> void:
 	_pin_boundary = -1
 	_selected_org = ""
 	_revision = ""
+	_boundary_rows = []
+	_boundary_cursor = ""
+	_boundary_pages = 0
+	_boundary_exhausted = false
 	_directory.clear()
 	_organizations.clear()
 	_clear_tabs()
@@ -509,25 +696,58 @@ func _log_acceptance_controls() -> void:
 		["institutions_organizations", _organizations],
 		["institutions_tabs", _tabs],
 		["institutions_jump", _jump],
+		["institutions_next_tab", _next_tab],
+		["institutions_inspect", _inspect_buttons.get(_tabs.get_tab_title(_tabs.current_tab), null)],
+		["institutions_lineage_graph", _lineage_graph],
+		["institutions_role_tracks", _role_graph],
 	]
 	for entry in controls:
 		var control: Variant = entry[1]
 		if control == null or not (control is Control) or not control.visible:
 			continue
 		var rect: Rect2 = control.get_global_rect()
-		(
-			ObserverLog
-			. debug(
-				"ui",
-				(
-					"control id=%s x=%s y=%s w=%s h=%s"
-					% [
-						entry[0],
-						rect.position.x,
-						rect.position.y,
-						rect.size.x,
-						rect.size.y,
-					]
-				),
-			)
+		_log_control_rect(str(entry[0]), rect)
+	var tab_index := _tabs.current_tab
+	var tab_x := 0.0
+	for index in range(_tabs.get_tab_count()):
+		var tab_rect: Rect2 = _tabs.get_tab_bar().get_tab_rect(index)
+		_log_control_rect(
+			"institutions_tab_%s" % str(index),
+			Rect2(
+				_tabs.get_tab_bar().get_global_rect().position
+				+ Vector2(tab_x, tab_rect.position.y),
+				tab_rect.size,
+			),
 		)
+		tab_x += tab_rect.size.x
+	var current := _tabs.get_tab_title(tab_index)
+	var list: ItemList = _lists.get(current, null)
+	if list != null:
+		for index in range(mini(list.item_count, 8)):
+			if list.get_item_metadata(index) == null:
+				continue
+			var item_rect: Rect2 = list.get_item_rect(index)
+			_log_control_rect(
+				"institutions_row_%s_%s" % [current.replace(" ", ""), str(index)],
+				Rect2(list.get_global_rect().position + item_rect.position, item_rect.size),
+			)
+	ObserverLog.debug("ui", "institutions_jump enabled=%s" % str(not _jump.disabled))
+
+
+func _log_control_rect(control_id: String, rect: Rect2) -> void:
+	(
+		ObserverLog
+		. debug(
+			"ui",
+			(
+				"control id=%s x=%s y=%s w=%s h=%s"
+				% [
+					control_id,
+					rect.position.x,
+					rect.position.y,
+					rect.size.x,
+					rect.size.y,
+				]
+			),
+		)
+	)

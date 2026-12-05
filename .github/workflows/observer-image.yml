@@ -185,6 +185,7 @@ jobs:
             tests/compose/test_observer_browser.py \
             tests/compose/test_observer_generational_browser.py \
             tests/compose/test_observer_civilization_browser.py \
+            tests/compose/test_observer_institutions_browser.py \
             tests/compose/test_generational_research_ui_browser.py \
             tests/compose/test_research_ui_wiring.py \
             tests/compose/test_v3_benchmark_release.py
@@ -200,6 +201,7 @@ jobs:
               "test_observer_browser",
               "test_observer_generational_browser",
               "test_observer_civilization_browser",
+              "test_observer_institutions_browser",
               "test_generational_research_ui_browser",
               "test_research_ui_wiring",
               "test_v3_benchmark_release",

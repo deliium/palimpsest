@@ -467,8 +467,11 @@ The first accepts `family=boundaries|organizations|membership|roles|resources|pr
 `boundary` and optional `revision`. Every other family requires `boundary`,
 `organization_id`, and `revision`; `timeline` optionally accepts `lane` from the
 eight stored families. Pages hold at most 25 rows and 256 KiB and return a signed
-purpose-bound `next_cursor`. Both routes require `SUBJECTIVE_DEBUG`, use only
-header credentials, and send `Cache-Control: no-store`.
+purpose-bound `next_cursor`. Boundary continuations pin a digest of the public
+boundary rows, so an old continuation after a new boundary is published returns
+`409 observer_institutions_directory_stale`; malformed, expired or cross-scope
+cursors return 400. Both routes require `SUBJECTIVE_DEBUG`, use only header
+credentials, and send `Cache-Control: no-store` on success and error responses.
 
 Evidence is produced only by the explicit programmatic
 `research_runner.observer_institutions_composition.publish_observer_institutions`.
@@ -483,7 +486,9 @@ observer endpoints never publish this sidecar.
 
 The verified boundary must match `ObserverReadService.resolve_v4_history`'s full
 proof, including the predecessor commit hash. Uncaptured boundaries return
-`unavailable/not_captured`; an unreachable or mismatched boundary is a 409.
+`unavailable/not_captured`; an unreachable or mismatched boundary is a 409, and
+a corrupt or unreadable backing store is
+`503 observer_institutions_source_invalid`.
 Organization membership, roles, resources, procedures and decisions come from
 the candidate's native publication. Analytical lineage keeps split/merge
 junctions; owner-declared lineage is labeled separately. Disputes, rule

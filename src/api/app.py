@@ -506,6 +506,7 @@ async def _api_error_exception_handler(
         or "/observer/representations/" in request.url.path
         or "/observer/diplomacy-conflict" in request.url.path
         or "/observer/research-modes" in request.url.path
+        or "/observer/institutions" in request.url.path
     ):
         response.headers["Cache-Control"] = "no-store"
     return response

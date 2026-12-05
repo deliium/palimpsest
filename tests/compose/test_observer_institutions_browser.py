@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -237,7 +237,62 @@ def test_v461_retained_institutions_evidence(
         revision=revision,
     )
     assert roles.status_code == 200, roles.json()
-    assert roles.json()["rows"]
+    assert len(roles.json()["rows"]) >= 2, "two role holders are required"
+
+    resources = _page(
+        stack,
+        run_id,
+        "resources",
+        boundary=boundary,
+        organization_id=organization,
+        revision=revision,
+    )
+    assert resources.status_code == 200, resources.json()
+    assert resources.json()["rows"]
+
+    procedures = _page(
+        stack,
+        run_id,
+        "procedures",
+        boundary=boundary,
+        organization_id=organization,
+        revision=revision,
+    )
+    assert procedures.status_code == 200, procedures.json()
+    assert procedures.json()["rows"]
+
+    decisions = _page(
+        stack,
+        run_id,
+        "decisions",
+        boundary=boundary,
+        organization_id=organization,
+        revision=revision,
+    )
+    assert decisions.status_code == 200, decisions.json()
+    assert decisions.json()["rows"]
+    role_rows = roles.json()["rows"]
+    assert {row["data"]["role_ref"] for row in role_rows} == {"office-keeper"}
+    assert {row["data"]["occupant_token"] for row in role_rows} >= {
+        "agent-b",
+        "agent-c",
+    }
+
+    for family, expected_kind in (
+        ("resources", "resource"),
+        ("procedures", "procedure"),
+        ("decisions", "decision"),
+    ):
+        page = _page(
+            stack,
+            run_id,
+            family,
+            boundary=boundary,
+            organization_id=organization,
+            revision=revision,
+        )
+        assert page.status_code == 200, page.json()
+        assert any(row["kind"] == expected_kind for row in page.json()["rows"])
 
     lineage = _page(
         stack,
@@ -248,10 +303,16 @@ def test_v461_retained_institutions_evidence(
         revision=revision,
     )
     assert lineage.status_code == 200, lineage.json()
-    transitions = [
+    transitions = {
+        row["data"]["transition_kind"] for row in lineage.json()["rows"]
+    }
+    assert {"split", "merge"} <= transitions
+    assert seed["transition_id"] in {
         row["data"]["transition_id"] for row in lineage.json()["rows"]
-    ]
-    assert seed["transition_id"] in transitions
+    }
+    assert {"split", "merge"} <= {
+        row["data"].get("transition_kind") for row in lineage.json()["rows"]
+    }
 
     disputes = _page(
         stack,
@@ -268,7 +329,12 @@ def test_v461_retained_institutions_evidence(
         if row["data"].get("record_kind") == "case"
     ]
     assert any(row["id"] == seed["case_row_id"] for row in cases)
-    assert any(row["data"].get("currentness") == "current" for row in cases)
+    assert {"current", "not_current"} <= {
+        row["data"].get("currentness") for row in cases
+    }
+    assert {"open", "apparently_resolved"} <= {
+        row["data"].get("status") for row in cases
+    }
 
     agreements = _page(
         stack,
@@ -303,6 +369,9 @@ def test_v461_retained_institutions_evidence(
         organizations,
         membership,
         roles,
+        resources,
+        procedures,
+        decisions,
         lineage,
         disputes,
         agreements,
@@ -310,6 +379,16 @@ def test_v461_retained_institutions_evidence(
     ):
         assert response.headers["cache-control"] == "no-store"
         _assert_no_payload_leak(response.json(), stack)
+
+    missing_revision = _page(
+        stack,
+        run_id,
+        "membership",
+        boundary=boundary,
+        organization_id=organization,
+    )
+    assert missing_revision.status_code == 400, missing_revision.json()
+    assert missing_revision.headers["cache-control"] == "no-store"
 
     wrong_revision = _page(
         stack,
@@ -320,6 +399,7 @@ def test_v461_retained_institutions_evidence(
         revision="0" * 64,
     )
     assert wrong_revision.status_code == 409, wrong_revision.json()
+    assert wrong_revision.headers["cache-control"] == "no-store"
 
     occurrence = httpx.get(
         f"{stack.base_url}/v1/simulations/{run_id}/observer/institutions/"
@@ -485,13 +565,38 @@ def test_v461_browser_institutions_selection(
                 lambda text: any(
                     "institutions_state" in line
                     and _state_metric(line, "rows") >= 6
-                    and _state_metric(line, "lanes") >= 6
+                    and _state_metric(line, "lanes") >= 9
                     for line in text.splitlines()
                 ),
             )
-            assert any(
-                "/observer/institutions" in item["path"] for item in requests
-            )
+            opened = [
+                item
+                for item in requests
+                if item["path"].endswith("/observer/institutions")
+            ]
+            families = {
+                parse_qs(item["query"]).get("family", [""])[0]
+                for item in opened
+            }
+            assert {
+                "boundaries",
+                "organizations",
+                "membership",
+                "roles",
+                "resources",
+                "procedures",
+                "decisions",
+                "lineage",
+                "disputes_rules",
+                "agreements",
+                "timeline",
+            } <= families, families
+
+            assert not any(
+                "through_sequence" in item["query"]
+                for item in requests
+                if "/observer/state" in item["path"]
+            ), "opening and browsing must not seek"
             browser.close()
     except Exception:
         pytest.fail(redact_secrets("\n".join(console[-2000:])))

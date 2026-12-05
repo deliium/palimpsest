@@ -165,3 +165,22 @@ No lane remains unexecuted for this bundle. M8 stays open.
 The full `tests/unit` run currently reports 16 pre-existing failures unrelated to
 this bundle (runner v68 pin guards, stale baseline doc assertions, and unrelated
 runner/event tests).
+
+## Remediation Verification (2026-12-05)
+
+- Store recovery now keeps an indexed body and removes only the intent orphan;
+  new interruption tests cover index replacement and staged-body cleanup.
+- Boundary continuations pin a digest of public directory rows and return 409
+  when the directory changed; malformed/expired/cross-scope cursors return 400.
+  Detail families require `revision`, corrupt backing stores return 503, and all
+  institution error responses use `Cache-Control: no-store`.
+- Godot rows now render evidence class, source, tick spans, status/currentness
+  and closed payload fields; Lineage and Roles mount bounded graph/role-track
+  drawings with keyboard-selectable text equivalents, and the boundary directory
+  follows continuations up to its 32-row limit.
+- Compose fixture covers resources, procedures, decisions, two role holders,
+  split and merge lineage, competing attributed case statuses, missing-revision
+  rejection and error `no-store`; the release workflow registers the new lane.
+- Revalidated: 894 targeted unit/architecture passed (1 skipped), 6 integration
+  passed, 3 Compose/Playwright lanes passed on `palimpsest-api:v461-fix`, and
+  pinned Godot `4.7.2-stable` reported `godot_protocol_tests failed=0`.

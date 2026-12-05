@@ -131,6 +131,8 @@ def _page_query(values: dict[str, str]) -> ObserverInstitutionsQuery:
     else:
         if organization_id is None or _ROW_RE.fullmatch(organization_id) is None:
             raise bad_request(code="invalid_observer_institutions_query")
+        if revision is None:
+            raise bad_request(code="invalid_observer_institutions_query")
         if family != "timeline" and lane is not None:
             raise bad_request(code="invalid_observer_institutions_query")
     assert boundary is not None

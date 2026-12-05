@@ -47,8 +47,10 @@ from simulation.organization_models import (
 _ORG_ONE = "org-" + "1" * 16
 _ORG_TWO = "org-" + "2" * 16
 _ORG_STUB = "org-" + "3" * 16
+_ORG_FOUR = "org-" + "4" * 16
 _DIGEST = "a" * 64
 _CASE_REF = "c" * 64
+_CASE_REF_TWO = "d" * 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +156,15 @@ def _snapshot(run_id: str, boundary: int) -> OrganizationSnapshot:
         temporal_scope="ongoing",
         self_identified=False,
     )
+    fourth = OrganizationCandidateRecord(
+        organization_id=_ORG_FOUR,
+        creation_tick=5,
+        first_tick=min(5, boundary),
+        last_tick=min(7, boundary),
+        status="recognized",
+        temporal_scope="ongoing",
+        self_identified=False,
+    )
     return OrganizationSnapshot(
         schema_version=ORGANIZATION_SNAPSHOT_SCHEMA_VERSION,
         policy_version=ORGANIZATION_SNAPSHOT_POLICY_VERSION,
@@ -161,8 +172,8 @@ def _snapshot(run_id: str, boundary: int) -> OrganizationSnapshot:
         input_revision="rev-one",
         generated_tick=boundary,
         publication_id="org-edge-" + "a" * 16,
-        coverage=OrganizationCoverage(observed=3, expected=3, ratio=1.0),
-        candidates=(candidate, second, third),
+        coverage=OrganizationCoverage(observed=4, expected=4, ratio=1.0),
+        candidates=(candidate, second, third, fourth),
         edges=(
             OrganizationLineageEdgeRecord(
                 kind="split", tick=min(5, boundary), from_id=_ORG_ONE, to_id=_ORG_TWO
@@ -172,6 +183,18 @@ def _snapshot(run_id: str, boundary: int) -> OrganizationSnapshot:
                 tick=min(5, boundary),
                 from_id=_ORG_ONE,
                 to_id=_ORG_STUB,
+            ),
+            OrganizationLineageEdgeRecord(
+                kind="merge",
+                tick=min(6, boundary),
+                from_id=_ORG_TWO,
+                to_id=_ORG_ONE,
+            ),
+            OrganizationLineageEdgeRecord(
+                kind="merge",
+                tick=min(6, boundary),
+                from_id=_ORG_FOUR,
+                to_id=_ORG_ONE,
             ),
         ),
     )
@@ -186,11 +209,24 @@ def _dispute_rows() -> SimpleNamespace:
         last_tick=6,
         party_ids=("agent-a", "agent-b"),
     )
+    competing = SimpleNamespace(
+        owner_id="agent-b",
+        case_ref=_CASE_REF,
+        status="apparently_resolved",
+        first_tick=3,
+        last_tick=6,
+        party_ids=("agent-a", "agent-b"),
+    )
     return SimpleNamespace(
-        cases=(case,),
+        cases=(case, competing),
         authority_references=(
             SimpleNamespace(
                 owner_id="agent-a",
+                case_ref=_CASE_REF,
+                reference_id="orgc-one",
+            ),
+            SimpleNamespace(
+                owner_id="agent-b",
                 case_ref=_CASE_REF,
                 reference_id="orgc-one",
             ),
@@ -225,7 +261,7 @@ def _owner_rows() -> tuple[Any, ...]:
         owner_id="agent-a",
         organization_id="orgc-one",
         office_id="office-keeper",
-        occupant_ids=("agent-b",),
+        occupant_ids=("agent-b", "agent-c"),
         status="observed",
         first_tick=2,
         last_tick=6,
@@ -272,12 +308,13 @@ def _maps() -> ContributorMaps:
         owner_concept_map={
             ("agent-a", "orgc-one"): _ORG_ONE,
             ("agent-a", "office-keeper"): _ORG_ONE,
+            ("agent-b", "orgc-one"): _ORG_ONE,
         },
         owner_party_map={
             ("agent-a", "orgc-one"): _ORG_ONE,
             ("agent-a", "office-keeper"): _ORG_ONE,
         },
-        owner_default_org={"agent-a": _ORG_ONE},
+        owner_default_org={"agent-a": _ORG_ONE, "agent-b": _ORG_ONE},
     )
 
 
