@@ -195,7 +195,19 @@ func _controller_requests_and_advances(failures: Array) -> void:
 	_expect(failures, requested == [32], "first sample requested")
 	controller.acknowledge(1, true)
 	_expect(failures, requested == [32, 64], "second sample requested")
+	controller.acknowledge(2, true)
+	_expect(failures, requested == [32, 64, 96], "terminal sample requested")
+	controller.acknowledge(3, true)
+	_expect(failures, requested == [32, 64, 96], "no loop after final sample")
 	controller.pause()
+	controller.configure(32, [32, 64], REV)
+	controller.start()
+	controller.acknowledge(1, true)
+	controller.pause()
+	_expect(failures, requested.size() == 4, "pause stops requests")
+	controller.resume()
+	_expect(failures, requested.size() == 5, "resume requests stopped slot")
+	controller.cancel()
 
 
 func _layer_keeps_unplaced(failures: Array) -> void:

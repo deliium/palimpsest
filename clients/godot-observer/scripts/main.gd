@@ -18,6 +18,7 @@ const ResearchModesView := preload("res://scripts/presentation/research_modes_vi
 const ResearchModesSource := preload("res://scripts/net/research_modes_source.gd")
 const CultureKnowledgeSource := preload("res://scripts/net/culture_knowledge_source.gd")
 const CultureKnowledgeView := preload("res://scripts/presentation/culture_knowledge_view.gd")
+const CultureHistoryController := preload("res://scripts/presentation/culture_history_controller.gd")
 const ResearchOccurrencesSource := preload("res://scripts/net/research_occurrences_source.gd")
 const V4ObjectiveSource := preload("res://scripts/net/v4_objective_source.gd")
 const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
@@ -85,6 +86,8 @@ var _culture_family := "technology_diffusion"
 var _culture_view_name := "researcher"
 var _culture_owner := ""
 var _culture_trait := ""
+var _culture_slots: Array = []
+var _culture_controller: RefCounted
 var _research_history_timer: Timer
 var _research_history_playing := false
 var _research_history_wait_started := 0
@@ -392,6 +395,9 @@ func _ready() -> void:
 		Origin.resolve(), func(capability: String) -> String: return _session._token_for(capability)
 	)
 	_culture_source.state_changed.connect(_on_culture_changed)
+	_culture_controller = CultureHistoryController.new()
+	_culture_controller.step_requested.connect(_request_culture_history_step)
+	_session.culture_history_intent_finished.connect(_on_culture_history_finished)
 	_culture_source.set_credentials(
 		_session._token_for("debug") != "", _session._token_for("inspection") != ""
 	)
@@ -3477,12 +3483,39 @@ func _on_culture_retry() -> void:
 
 func _on_culture_play(running: bool) -> void:
 	if not running:
+		_culture_controller.cancel()
 		_ui.set_culture_playing(false)
 		return
-	if not _session.history_mode_changed.get_connections().is_empty():
-		# Playback remains explicit; the controller requests exact boundaries.
-		pass
+	if _culture_slots.is_empty():
+		_ui.set_culture_playing(false)
+		return
+	var first := int(_culture_slots[0])
+	_culture_controller.configure(first, _culture_slots, _culture_revision)
 	_ui.set_culture_playing(true)
+	_culture_controller.start()
+
+
+func _request_culture_history_step(boundary: int, request_id: int) -> void:
+	var mode := str(_session.history_runtime_snapshot().get("mode", "off"))
+	if mode != "history":
+		_session.enter_history()
+	var outcome: String = str(_session.request_culture_history_tick(
+		boundary, "culture-%d" % request_id
+	))
+	if outcome in ["already_displayed", "queued"]:
+		return
+	_culture_controller.acknowledge(request_id, false)
+
+
+func _on_culture_history_finished(intent_id: String, boundary: int, outcome: String) -> void:
+	if not intent_id.begins_with("culture-"):
+		return
+	var request_id := int(intent_id.trim_prefix("culture-"))
+	var accepted := outcome == "accepted"
+	_culture_controller.acknowledge(request_id, accepted)
+	if accepted:
+		_culture_boundary = boundary
+		_request_culture("distribution")
 
 
 func _request_culture(section: String) -> void:
@@ -3509,7 +3542,12 @@ func _on_culture_changed(state: Dictionary) -> void:
 	_culture_revision = str(state.get("revision", _culture_revision))
 	if state.get("boundary", null) != null:
 		_culture_boundary = int(state["boundary"])
-	if str(state.get("section", "")) == "traits":
+	if str(state.get("section", "")) == "boundaries":
+		_culture_slots = []
+		for row in _culture_view.rows():
+			if typeof(row) == TYPE_DICTIONARY and row.has("boundary"):
+				_culture_slots.append(int(row["boundary"]))
+	elif str(state.get("section", "")) == "traits":
 		_ui.apply_culture_traits(_culture_view.rows(), str(state.get("coverage", "")))
 	elif str(state.get("section", "")) == "lineage":
 		var rows: Array = _culture_view.lineage_rows()
