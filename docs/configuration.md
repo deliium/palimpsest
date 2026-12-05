@@ -815,3 +815,20 @@ them. `/version` advertises `observer-institutions-v1` only while the service is
 attached and debug is enabled. Setting the root and key does not create
 evidence; publish with
 `research_runner.observer_institutions_composition.publish_observer_institutions`.
+
+## Culture and knowledge reader (V4-62)
+
+Optional V4-62 culture-and-knowledge evidence is read from an explicit
+finished-boundary publication. Runtime execution never writes it implicitly.
+
+| Variable | Purpose |
+| --- | --- |
+| `PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_ROOT` | Reader-only root for `observer-culture-publication-v1` bodies and their validated index. Absent leaves the culture-and-knowledge route unavailable. |
+| `PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_CURSOR_KEY` | Signing key of at least 32 UTF-8 bytes for `observer-culture-page-v1` continuations. Required with the root. |
+
+The objective view requires `OBJECTIVE_INSPECTION`; researcher and selected-agent
+views require `SUBJECTIVE_DEBUG`. `/version` advertises
+`observer-culture-knowledge-v1` whenever the service is attached, independent of
+debug, so objective discovery remains available. Setting the root and key does
+not create evidence; publish with
+`research_runner.observer_culture_knowledge_composition.run_and_publish_observer_culture_knowledge`.

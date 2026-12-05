@@ -263,6 +263,11 @@ func _ready() -> void:
 			culture_panel = culture_script.new()
 			culture_panel.name = "CultureKnowledgePanel"
 			add_child(culture_panel)
+			culture_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+			culture_panel.offset_left = -500.0
+			culture_panel.offset_top = 40.0
+			culture_panel.offset_right = -20.0
+			culture_panel.offset_bottom = 700.0
 	if culture_panel != null:
 		_culture_panel = culture_panel
 		culture_panel.closed.connect(func() -> void: culture_knowledge_closed.emit())
@@ -1288,6 +1293,21 @@ func set_culture_playing(playing: bool) -> void:
 func clear_culture_knowledge() -> void:
 	if _culture_panel != null:
 		_culture_panel.clear()
+
+
+func set_culture_perspective(active: bool, owner_id: String) -> void:
+	if _culture_panel != null:
+		_culture_panel.set_perspective(active, owner_id)
+
+
+func set_culture_status(text: String) -> void:
+	if _culture_panel != null:
+		_culture_panel.set_status(text)
+
+
+func select_culture_family(family: String) -> void:
+	if _culture_panel != null:
+		_culture_panel.select_family(family)
 
 
 func _log_institutions_toggle(toggle: Button) -> void:

@@ -12,6 +12,7 @@ signal section_changed(section: String)
 signal play_toggled(running: bool)
 signal retry_requested
 
+const ObserverLog := preload("res://scripts/log.gd")
 const FAMILIES: Array[String] = [
 	"technology_diffusion", "scientific_models", "cultural_narratives",
 	"vocabulary", "ideology_like_clusters", "religion_like_clusters",
@@ -28,6 +29,7 @@ var _traits: ItemList
 var _detail: Label
 var _coverage: Label
 var _play: Button
+var _lineage: Button
 var _badge: Label
 var _status: Label
 
@@ -45,6 +47,7 @@ func open(init_view: String = "researcher", init_owner: String = "") -> void:
 	_owner.set_block_signals(false)
 	_owner.editable = init_view == "agent"
 	_status.text = ""
+	call_deferred("_log_controls")
 
 
 func close() -> void:
@@ -70,15 +73,64 @@ func apply_traits(rows: Array, coverage: String) -> void:
 		var badge := "ANALYTICAL" if str(row.get("evidence_class", "")) == "ANALYTICAL" else str(row.get("evidence_class", ""))
 		var index := _traits.add_item("%s  [%s]" % [str(row.get("label", "")), badge])
 		_traits.set_item_metadata(index, str(row.get("id", "")))
+	if _traits.item_count > 0:
+		call_deferred("_log_trait_control")
 
 
 func apply_detail(text: String, badge: String) -> void:
 	_detail.text = text
 	_badge.text = badge
+	ObserverLog.info(
+		"acceptance",
+		"culture_detail badge=%s" % (badge if badge != "" else "-"),
+	)
 
 
 func set_playing(running: bool) -> void:
 	_play.text = "Pause" if running else "Play"
+
+
+func select_family(value: String) -> void:
+	_select_option(_family, value)
+
+
+func set_status(text: String) -> void:
+	_status.text = text
+	ObserverLog.info(
+		"acceptance",
+		"culture_status code=%s" % (text.replace(" ", "_") if text != "" else "-"),
+	)
+
+
+func current_view() -> String:
+	return str(_view.get_item_metadata(_view.selected))
+
+
+func owner_text() -> String:
+	return _owner.text.strip_edges()
+
+
+func researcher_enabled() -> bool:
+	for index in _view.item_count:
+		if str(_view.get_item_metadata(index)) == "researcher":
+			return not _view.is_item_disabled(index)
+	return false
+
+
+func set_perspective(active: bool, owner_id: String) -> void:
+	for index in _view.item_count:
+		if str(_view.get_item_metadata(index)) == "researcher":
+			_view.set_item_disabled(index, active)
+	if active:
+		_select_option(_view, "agent")
+		_owner.set_block_signals(true)
+		_owner.text = owner_id
+		_owner.set_block_signals(false)
+		_owner.editable = false
+	else:
+		_select_option(_view, "researcher")
+		_owner.text = ""
+		_owner.editable = false
 
 
 func _build() -> void:
@@ -140,6 +192,11 @@ func _build() -> void:
 		play_toggled.emit(_play.text == "Play")
 	)
 	sections.add_child(_play)
+	_lineage = Button.new()
+	_lineage.name = "CultureLineage"
+	_lineage.text = "Lineage"
+	_lineage.pressed.connect(func() -> void: section_changed.emit("lineage"))
+	sections.add_child(_lineage)
 	var retry := Button.new()
 	retry.name = "CultureRetry"
 	retry.text = "Retry"
@@ -171,6 +228,41 @@ func _build() -> void:
 func _emit_view() -> void:
 	var index := _view.selected
 	view_changed.emit(str(_view.get_item_metadata(index)), _owner.text.strip_edges())
+
+
+func _log_trait_control() -> void:
+	if _traits.item_count == 0:
+		return
+	var item_rect := _traits.get_item_rect(0)
+	var base := _traits.get_global_rect().position
+	_log_control(
+		"culture_trait_0",
+		Rect2(
+			base + item_rect.position,
+			Vector2(item_rect.size.x, maxf(item_rect.size.y, 24.0)),
+		),
+	)
+
+
+func _log_controls() -> void:
+	for pair in [
+		["culture_play", _play],
+		["culture_lineage", _lineage],
+	]:
+		_log_control(str(pair[0]), (pair[1] as Control).get_global_rect())
+
+
+func _log_control(control_id: String, rect: Rect2) -> void:
+	ObserverLog.info(
+		"acceptance",
+		"control id=%s x=%s y=%s w=%s h=%s" % [
+			control_id,
+			rect.position.x,
+			rect.position.y,
+			rect.size.x,
+			rect.size.y,
+		],
+	)
 
 
 func _select_option(option: OptionButton, value: String) -> void:

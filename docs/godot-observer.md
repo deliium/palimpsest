@@ -714,7 +714,8 @@ guessed onto a body or location.
 Selecting a trait never seeks. Play starts at the first published sample and
 requests only exact full boundaries through the session history wrapper. Same
 tick requests that are already displayed complete locally; unrelated seeks are
-reported busy and are not overwritten. A scheduled evidence gap paints no
+reported busy and are not overwritten. Each accepted frame waits for its scoped
+evidence page and then dwells for 750 ms. A scheduled evidence gap paints no
 markers, shows its closed reason, and dwells before continuing. Transport,
 revision, or frame failures stop playback until explicit retry.
 
@@ -723,3 +724,5 @@ disables researcher-only macro families until perspective exits. Credential,
 run, source, layout, revision, and perspective changes clear rows, markers,
 selection, and continuations synchronously; late responses are ignored. The
 objective base frame is always separate from the attached culture evidence.
+While the panel is open, `F` cycles the family, `T` selects the first listed
+trait, `P` toggles historical Play, and `L` opens the lineage inspector.

@@ -131,6 +131,18 @@ async def test_objective_requires_inspection_and_disabled_fails_closed() -> None
 
 
 @pytest.mark.asyncio
+async def test_version_discovers_culture_without_debug() -> None:
+    settings = _settings(api_auth_required=False, api_debug_enabled=False)
+    app = _app(settings)
+    async with _client(app) as client:
+        app.state.observer_culture_knowledge_service = _Service()
+        body = (await client.get("/version")).json()
+    assert body["observer_culture_knowledge_protocol"] == (
+        "observer-culture-knowledge-v1"
+    )
+
+
+@pytest.mark.asyncio
 async def test_researcher_and_agent_require_debug() -> None:
     settings = _settings(
         api_auth_required=True,

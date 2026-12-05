@@ -198,7 +198,7 @@ def version_payload(
 
     payload["observer_culture_knowledge_protocol"] = (
         CULTURE_KNOWLEDGE_PROTOCOL
-        if observer_culture_knowledge_attached and settings.api_debug_enabled
+        if observer_culture_knowledge_attached
         else ""
     )
     return payload

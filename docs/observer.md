@@ -512,8 +512,8 @@ default-closed: it attaches only when
 `PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_ROOT` and
 `PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_CURSOR_KEY` (at least 32 UTF-8 bytes)
 are configured and `ObserverReadService` is available. `/version` advertises
-`observer-culture-knowledge-v1` only when the service is attached and debug is
-enabled.
+`observer-culture-knowledge-v1` whenever the service is attached, so objective
+discovery works without debug credentials.
 
 The seven closed families are `technology_diffusion`, `scientific_models`,
 `cultural_narratives`, `vocabulary`, `ideology_like_clusters`,

@@ -65,6 +65,10 @@ func next() -> void:
 		_emit()
 		if _running:
 			_request_current()
+		return
+	_running = false
+	_pending = -1
+	_emit()
 
 
 func previous() -> void:
@@ -87,10 +91,19 @@ func acknowledge(request_id: int, accepted: bool) -> void:
 	_pending = -1
 	if not accepted:
 		_running = false
-		_emit()
+	_emit()
+
+
+func advance() -> void:
+	"""Advance one slot after the caller has finished its dwell."""
+
+	if not _running or _pending >= 0:
 		return
-	if _running:
-		next()
+	next()
+
+
+func is_running() -> bool:
+	return _running
 
 
 func on_full_frame(boundary: int) -> void:

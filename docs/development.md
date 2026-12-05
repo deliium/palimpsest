@@ -1265,12 +1265,19 @@ uv run --frozen --python 3.12.14 lint-imports
 docker build --target observer-export --output type=local,dest=/tmp/opencode/v4-62-observer-web .
 ```
 
-Status at implementation: backend unit/architecture, durable PostgreSQL,
-headless Godot, workspace wiring, and Web export lanes passed. The pinned
-`4.7.2-stable` suite reported `godot_protocol_tests failed=0` including
-`test_culture_knowledge.gd`, and the export target produced 10 files
-(`wasm_bytes=39514754`). The published-image Compose lane executed both
-culture lanes against `palimpsest-api:v462`: the authenticated canvas lane
-opened the culture workspace and received a scoped boundary page, and the
-restricted inspection-only lane sent no culture request. All required browser
-interaction lanes passed.
+Status at the 2026-12-05 revision: the acceptance seeder runs one real native
+capture and seeds native practical-knowledge, scientific-model and religion
+study prerequisites through their public constructors; no hand-written wire DTO
+satisfies the positive lane. On a disposable `palimpsest_test` database it
+published boundary `96` with positive researcher rows for all seven families
+and 28 scopes (seven researcher, seven objective, fourteen selected agent). The
+focused Python unit/architecture lanes, `mypy`, `ruff`, `import-linter`, and the
+durable publication integration test pass. The pinned `4.7.2-stable` headless
+suite reported `godot_protocol_tests failed=0`; the Web export produced 10 files
+(`wasm_bytes=39514754`). The published-image Compose lane passed both culture
+tests against `palimpsest-api:v462`: the authenticated canvas opened the
+workspace, selected a trait, rendered geographic/social distribution, played a
+historical sample, inspected lineage, and returned to live mode; the restricted
+inspection-only lane sent no culture request. Real-canvas perspective entry
+with in-flight responses is still exercised by the headless source/panel tests
+rather than the browser lane.

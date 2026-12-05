@@ -5991,23 +5991,23 @@ class SimulationRunner:
                 boundary_tick,
             )
         ledgers: dict[str, tuple[object, ...]] = {}
-        for source, export in (
+        for source_name, export in (
             ("scientific_models", self.export_scientific_model_ledgers),
             ("social_norms", self.export_social_norm_ledgers),
             ("social_conventions", self.export_social_convention_ledgers),
             ("formal_rules", self.export_formal_rule_ledgers),
         ):
             try:
-                ledgers[source] = tuple(export())
+                ledgers[source_name] = tuple(export())
             except Exception:
-                ledgers[source] = ()
-                unavailable.append(source)
+                ledgers[source_name] = ()
+                unavailable.append(source_name)
                 _LOG.warning(
                     "observer_culture_source_unavailable run_id=%s boundary=%s "
                     "source=%s reason=capture_failed",
                     self._run_id.value,
                     boundary_tick,
-                    source,
+                    source_name,
                 )
         source = build_observer_culture_source(
             run_id=self._run_id.value,

@@ -82,12 +82,18 @@ var _culture_supported := false
 var _culture_enabled := false
 var _culture_boundary := 0
 var _culture_revision := ""
-var _culture_family := "technology_diffusion"
+var _culture_family := "cultural_narratives"
 var _culture_view_name := "researcher"
 var _culture_owner := ""
 var _culture_trait := ""
+var _culture_trait_ids: Array = []
 var _culture_slots: Array = []
 var _culture_controller: RefCounted
+var _culture_step_timer: Timer
+var _culture_evidence_pending := false
+var _culture_perspective_generation := 0
+var _culture_perspective_owner := ""
+var _culture_play_pending := false
 var _research_history_timer: Timer
 var _research_history_playing := false
 var _research_history_wait_started := 0
@@ -397,6 +403,15 @@ func _ready() -> void:
 	_culture_source.state_changed.connect(_on_culture_changed)
 	_culture_controller = CultureHistoryController.new()
 	_culture_controller.step_requested.connect(_request_culture_history_step)
+	_culture_controller.state_changed.connect(_on_culture_playback_state)
+	_culture_step_timer = Timer.new()
+	_culture_step_timer.name = "CultureStepTimer"
+	_culture_step_timer.one_shot = true
+	_culture_step_timer.wait_time = 0.75
+	_culture_step_timer.timeout.connect(_on_culture_step_timeout)
+	add_child(_culture_step_timer)
+	_culture_source.request_finished.connect(_on_culture_request_finished)
+	_session.history_state_changed.connect(_on_culture_history_state)
 	_session.culture_history_intent_finished.connect(_on_culture_history_finished)
 	_culture_source.set_credentials(
 		_session._token_for("debug") != "", _session._token_for("inspection") != ""
@@ -493,6 +508,15 @@ func _on_source_cleared() -> void:
 	_ui.clear_for_source_switch()
 	_lineage_history.clear()
 	_selected_agent_id = ""
+	if _culture_source != null:
+		_culture_source.clear("source_replaced")
+		_culture_play_pending = false
+		_culture_evidence_pending = false
+		if _culture_step_timer != null:
+			_culture_step_timer.stop()
+		if _culture_controller != null:
+			_culture_controller.cancel()
+		_world.clear_culture_knowledge_layout()
 	ObserverLog.debug("main", "source_cleared")
 
 
@@ -739,6 +763,25 @@ func _input(event: InputEvent) -> void:
 		_on_culture_toggled(not _culture_enabled)
 		get_viewport().set_input_as_handled()
 		return
+	if _culture_enabled and key.keycode == KEY_F:
+		var family := str(_culture_view.next_family())
+		_on_culture_family(family)
+		_ui.select_culture_family(family)
+		get_viewport().set_input_as_handled()
+		return
+	if _culture_enabled and key.keycode == KEY_T:
+		if not _culture_trait_ids.is_empty():
+			_on_culture_trait(str(_culture_trait_ids[0]))
+		get_viewport().set_input_as_handled()
+		return
+	if _culture_enabled and key.keycode == KEY_P:
+		_on_culture_play(not _culture_controller.is_running())
+		get_viewport().set_input_as_handled()
+		return
+	if _culture_enabled and key.keycode == KEY_L:
+		_on_culture_section("lineage")
+		get_viewport().set_input_as_handled()
+		return
 	if key.keycode == KEY_R:
 		_on_research_modes_toggled(not _research_modes_enabled)
 		get_viewport().set_input_as_handled()
@@ -848,6 +891,7 @@ func _on_perspective(agent_id: String) -> void:
 		_on_research_modes_toggled(false)
 		if _session != null:
 			_session.clear_research_modes("perspective")
+	_apply_culture_perspective(agent_id)
 	_ui.set_institutions_visible(false)
 	ObserverLog.info("main", "perspective_entered agent_id=%s" % agent_id)
 	_session.request_label_overlay(agent_id)
@@ -861,6 +905,7 @@ func _on_perspective(agent_id: String) -> void:
 
 func _on_labels_cleared() -> void:
 	ObserverLog.info("main", "perspective_cleared")
+	_clear_culture_perspective()
 	_research_history_playing = false
 	if _research_history_timer != null:
 		_research_history_timer.stop()
@@ -1211,6 +1256,14 @@ func _on_v4_credentials_changed(_inspection_present: bool, _debug_present: bool)
 	_v4_panel.set_credentials(Origin.resolve(), _session.inspection_token())
 	if _economy_source != null:
 		_economy_source.set_credentials(_debug_present)
+	if _culture_source != null:
+		_culture_source.set_credentials(
+			_session._token_for("debug") != "", _session._token_for("inspection") != ""
+		)
+		_culture_source.clear("credential_changed")
+		_world.clear_culture_knowledge_layout()
+		if _culture_enabled:
+			_request_culture("boundaries")
 
 
 func _on_credentials_error(reason_code: String) -> void:
@@ -3437,8 +3490,13 @@ func _on_culture_toggled(enabled: bool) -> void:
 	ObserverLog.info("culture_knowledge", "toggle enabled=%s" % enabled)
 	_culture_enabled = enabled
 	if not enabled:
+		_culture_play_pending = false
+		if _culture_step_timer != null:
+			_culture_step_timer.stop()
+		_culture_controller.cancel()
 		_culture_source.clear("closed")
 		_ui.set_culture_visible(false)
+		_world.clear_culture_knowledge_layout()
 		return
 	if not _culture_supported:
 		# /version may precede the status-bar capability callback. The source
@@ -3452,7 +3510,17 @@ func _on_culture_toggled(enabled: bool) -> void:
 	_culture_source.set_credentials(
 		_session._token_for("debug") != "", _session._token_for("inspection") != ""
 	)
+	_culture_source.set_perspective(
+		_culture_perspective_owner != "", _culture_perspective_generation
+	)
+	if _culture_perspective_owner != "":
+		_culture_view_name = "agent"
+		_culture_owner = _culture_perspective_owner
+		_ui.set_culture_perspective(true, _culture_perspective_owner)
+	_culture_source.set_scope(_culture_scope())
 	_ui.set_culture_visible(true)
+	_ui.select_culture_family(_culture_family)
+	_culture_view.select_family(_culture_family)
 	_request_culture("boundaries")
 
 
@@ -3460,28 +3528,42 @@ func _on_culture_family(family: String) -> void:
 	_culture_family = family
 	_culture_view.select_family(family)
 	_culture_trait = ""
-	_request_culture("traits")
+	_world.clear_culture_knowledge_layout()
+	if _culture_boundary > 0:
+		_request_culture("traits")
+	else:
+		_request_culture("boundaries")
 
 
 func _on_culture_view_changed(view: String, owner_id: String) -> void:
+	if _culture_perspective_owner != "":
+		view = "agent"
+		owner_id = _culture_perspective_owner
+	elif view == "agent" and owner_id.is_empty():
+		_ui.set_culture_status("select an owner")
+		return
 	_culture_view_name = view
 	_culture_owner = owner_id
 	_culture_view.select_view(view)
-	_culture_view.select_owner(owner_id)
-	_culture_source.set_scope({
-		"view": view, "family": _culture_family,
-		"owner_id": owner_id if view == "agent" else null,
-	})
+	_culture_view.select_owner(owner_id if view == "agent" else "")
+	_culture_trait = ""
+	_world.clear_culture_knowledge_layout()
+	_culture_source.set_scope(_culture_scope())
 	_request_culture("traits")
 
 
 func _on_culture_section(section: String) -> void:
+	if section in ["distribution", "lineage"] and _culture_trait.is_empty():
+		_ui.set_culture_status("select a trait")
+		return
 	_request_culture(section)
 
 
 func _on_culture_trait(trait_id: String) -> void:
 	_culture_trait = trait_id
-	_request_culture("distribution")
+	ObserverLog.info("acceptance", "culture_trait_selected")
+	if _culture_boundary > 0:
+		_request_culture("distribution")
 
 
 func _on_culture_retry() -> void:
@@ -3490,26 +3572,60 @@ func _on_culture_retry() -> void:
 
 func _on_culture_play(running: bool) -> void:
 	if not running:
+		_culture_play_pending = false
+		if _culture_step_timer != null:
+			_culture_step_timer.stop()
 		_culture_controller.cancel()
 		_ui.set_culture_playing(false)
 		return
+	if _culture_trait.is_empty():
+		_ui.set_culture_playing(false)
+		_ui.set_culture_status("select a trait")
+		return
 	if _culture_slots.is_empty():
 		_ui.set_culture_playing(false)
+		_ui.set_culture_status("unavailable")
 		return
 	var first := int(_culture_slots[0])
 	_culture_controller.configure(first, _culture_slots, _culture_revision)
+	if str(_session.history_runtime_snapshot().get("mode", "off")) != "history":
+		_culture_play_pending = true
+		_ui.set_culture_status("loading history")
+		_session.enter_history()
+		return
+	_begin_culture_play()
+
+
+func _begin_culture_play() -> void:
+	_culture_play_pending = false
 	_ui.set_culture_playing(true)
+	ObserverLog.info("acceptance", "culture_play_started")
 	_culture_controller.start()
 
 
+func _on_culture_history_state(state: Dictionary) -> void:
+	if not _culture_play_pending:
+		return
+	var status := str(state.get("state", ""))
+	if status == "ready":
+		_begin_culture_play()
+	elif status == "unavailable":
+		_culture_play_pending = false
+		_ui.set_culture_playing(false)
+		_ui.set_culture_status(str(state.get("reason_code", "unavailable")))
+
+
 func _request_culture_history_step(boundary: int, request_id: int) -> void:
-	var mode := str(_session.history_runtime_snapshot().get("mode", "off"))
-	if mode != "history":
-		_session.enter_history()
 	var outcome: String = str(_session.request_culture_history_tick(
 		boundary, "culture-%d" % request_id
 	))
-	if outcome in ["already_displayed", "queued"]:
+	if outcome == "already_displayed":
+		_culture_controller.acknowledge(request_id, true)
+		_culture_boundary = boundary
+		_culture_evidence_pending = true
+		_request_culture("distribution")
+		return
+	if outcome == "queued":
 		return
 	_culture_controller.acknowledge(request_id, false)
 
@@ -3520,9 +3636,105 @@ func _on_culture_history_finished(intent_id: String, boundary: int, outcome: Str
 	var request_id := int(intent_id.trim_prefix("culture-"))
 	var accepted := outcome == "accepted"
 	_culture_controller.acknowledge(request_id, accepted)
-	if accepted:
-		_culture_boundary = boundary
-		_request_culture("distribution")
+	if not accepted:
+		_culture_play_pending = false
+		_ui.set_culture_playing(false)
+		_ui.set_culture_status(outcome)
+		return
+	_culture_boundary = boundary
+	_culture_evidence_pending = true
+	ObserverLog.info("acceptance", "culture_play_accepted")
+	_request_culture("distribution")
+
+
+func _on_culture_request_finished(request: Dictionary) -> void:
+	if str(request.get("outcome", "")) != "rejected":
+		return
+	if not _culture_evidence_pending:
+		return
+	_culture_evidence_pending = false
+	if _culture_step_timer != null:
+		_culture_step_timer.stop()
+	_culture_controller.cancel()
+	_ui.set_culture_playing(false)
+	_ui.set_culture_status(str(request.get("message", "invalid_response")))
+
+
+func _on_culture_step_timeout() -> void:
+	if not _culture_controller.is_running():
+		_ui.set_culture_playing(false)
+		_ui.set_culture_status("end of samples")
+		return
+	ObserverLog.info("acceptance", "culture_play_step")
+	_culture_controller.advance()
+	if not _culture_controller.is_running():
+		_ui.set_culture_playing(false)
+		_ui.set_culture_status("end of samples")
+
+
+func _on_culture_playback_state(state: Dictionary) -> void:
+	if bool(state.get("running", false)) or not _culture_enabled:
+		return
+	_ui.set_culture_playing(false)
+
+
+func _culture_scope() -> Dictionary:
+	return {
+		"view": _culture_view_name,
+		"family": _culture_family,
+		"owner_id": _culture_owner if _culture_view_name == "agent" else null,
+	}
+
+
+func _apply_culture_perspective(agent_id: String) -> void:
+	_culture_perspective_generation += 1
+	_culture_perspective_owner = agent_id
+	_culture_view_name = "agent"
+	_culture_owner = agent_id
+	_culture_trait = ""
+	_culture_boundary = 0
+	_culture_revision = ""
+	_culture_play_pending = false
+	if _culture_step_timer != null:
+		_culture_step_timer.stop()
+	if _culture_controller != null:
+		_culture_controller.cancel()
+	_culture_source.set_perspective(true, _culture_perspective_generation)
+	_culture_source.set_scope(_culture_scope())
+	_culture_view.select_view("agent")
+	_culture_view.select_owner(agent_id)
+	_ui.set_culture_perspective(true, agent_id)
+	_ui.clear_culture_knowledge()
+	ObserverLog.info("acceptance", "culture_perspective")
+	_world.clear_culture_knowledge_layout()
+	if _culture_enabled:
+		_request_culture("boundaries")
+
+
+func _clear_culture_perspective() -> void:
+	if _culture_perspective_owner == "":
+		return
+	_culture_perspective_generation += 1
+	_culture_perspective_owner = ""
+	_culture_view_name = "researcher"
+	_culture_owner = ""
+	_culture_trait = ""
+	_culture_boundary = 0
+	_culture_revision = ""
+	_culture_play_pending = false
+	if _culture_step_timer != null:
+		_culture_step_timer.stop()
+	if _culture_controller != null:
+		_culture_controller.cancel()
+	_culture_source.set_perspective(false, _culture_perspective_generation)
+	_culture_source.set_scope(_culture_scope())
+	_culture_view.select_view("researcher")
+	_culture_view.select_owner("")
+	_ui.set_culture_perspective(false, "")
+	_ui.clear_culture_knowledge()
+	_world.clear_culture_knowledge_layout()
+	if _culture_enabled:
+		_request_culture("boundaries")
 
 
 func _request_culture(section: String) -> void:
@@ -3536,6 +3748,7 @@ func _request_culture(section: String) -> void:
 		"boundary": _culture_boundary if _culture_boundary > 0 else null,
 		"revision": _culture_revision if _culture_revision != "" else null,
 		"limit": 25,
+		"perspective_owner_id": _culture_perspective_owner,
 	}
 	if _culture_trait != "" and section in ["distribution", "lineage"]:
 		intent["trait_id"] = _culture_trait
@@ -3557,18 +3770,90 @@ func _on_culture_changed(state: Dictionary) -> void:
 	_culture_revision = str(state.get("revision", _culture_revision))
 	if state.get("boundary", null) != null:
 		_culture_boundary = int(state["boundary"])
-	if str(state.get("section", "")) == "boundaries":
+	var section := str(state.get("section", ""))
+	var coverage := str(state.get("coverage", ""))
+	if section == "boundaries":
 		_culture_slots = []
 		for row in _culture_view.rows():
 			if typeof(row) == TYPE_DICTIONARY and row.has("boundary"):
 				_culture_slots.append(int(row["boundary"]))
-	elif str(state.get("section", "")) == "traits":
-		_ui.apply_culture_traits(_culture_view.rows(), str(state.get("coverage", "")))
-	elif str(state.get("section", "")) == "lineage":
-		var rows: Array = _culture_view.lineage_rows()
-		if not rows.is_empty():
-			var detail: Dictionary = _culture_view.inspect_lineage(rows[0])
+		if _culture_boundary <= 0 and not _culture_slots.is_empty():
+			_culture_boundary = int(_culture_slots[-1])
+		if _culture_boundary > 0 and not _culture_controller.is_running():
+			_request_culture("traits")
+	elif section == "traits":
+		_culture_trait_ids = []
+		for row in _culture_view.rows():
+			if typeof(row) == TYPE_DICTIONARY:
+				_culture_trait_ids.append(str(row.get("id", "")))
+		_ui.apply_culture_traits(_culture_view.rows(), coverage)
+		_world.clear_culture_knowledge_layout()
+	elif section == "distribution":
+		_render_culture_distribution(state, coverage)
+	elif section == "lineage":
+		_render_culture_lineage()
+		_world.clear_culture_knowledge_layout()
+
+
+func _render_culture_distribution(state: Dictionary, coverage: String) -> void:
+	var accepted_tick := int(_session._current_displayed_tick())
+	var frame_matches := accepted_tick == _culture_boundary
+	if coverage == "unavailable":
+		_world.clear_culture_knowledge_layout()
+		_ui.set_culture_status(str(state.get("reason", "sample_unavailable")))
+	elif not frame_matches:
+		_world.clear_culture_knowledge_layout()
+		_ui.set_culture_status("map frame differs")
+	else:
+		var placed: Dictionary = _culture_view.place(_world.centers_snapshot())
+		_world.set_culture_knowledge_layout({
+			"run_id": _session.run_id,
+			"layout_id": str(state.get("layout_id", _culture_boundary)),
+			"boundary": _culture_boundary,
+			"scope": _culture_scope(),
+			"placed": placed.get("placed", []),
+			"unplaced": placed.get("unplaced", 0),
+		})
+		var social: Array = _culture_view.social_rows()
+		if social.is_empty():
+			_ui.apply_culture_detail("", "")
+		else:
+			var row: Dictionary = social[0]
 			_ui.apply_culture_detail(
-				str(detail.get("target", "")), str(detail.get("badge", ""))
+				"%s × %s" % [str(row.get("relation", "")), str(row.get("count", ""))],
+				_culture_view.badge(row),
 			)
+		ObserverLog.info(
+			"acceptance",
+			"culture_distribution coverage=%s placed=%s unplaced=%s" % [
+				coverage,
+				(placed.get("placed", []) as Array).size(),
+				int(placed.get("unplaced", 0)),
+			],
+		)
+	if _culture_evidence_pending:
+		_culture_evidence_pending = false
+		if _culture_step_timer != null:
+			_culture_step_timer.start()
+
+
+func _render_culture_lineage() -> void:
+	var rows: Array = _culture_view.lineage_rows()
+	if rows.is_empty():
+		_ui.apply_culture_detail("", "")
+		return
+	var detail: Dictionary = _culture_view.inspect_lineage(rows[0])
+	var source := str(detail.get("source", ""))
+	var target := str(detail.get("target", ""))
+	var native_tick: Variant = detail.get("native_tick", null)
+	ObserverLog.info("acceptance", "culture_lineage")
+	_ui.apply_culture_detail(
+		"%s → %s [%s] %s" % [
+			source if source != "<null>" else "unknown",
+			target,
+			str(detail.get("relation", "")),
+			("tick %s" % native_tick) if native_tick != null else "sample %s" % detail.get("observed_boundary", ""),
+		],
+		str(detail.get("badge", "")),
+	)
 

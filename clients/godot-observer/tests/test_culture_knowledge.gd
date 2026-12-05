@@ -22,8 +22,12 @@ func run() -> Array:
 	_source_clears_on_scope_change(failures)
 	_view_badges_and_unplaced(failures)
 	_panel_opens_and_applies(failures)
+	_panel_perspective_forces_agent(failures)
+	_source_perspective_clears(failures)
+	_source_perspective_filters(failures)
 	_controller_requests_and_advances(failures)
 	_layer_keeps_unplaced(failures)
+	_layer_clears_on_frame_change(failures)
 	return failures
 
 
@@ -186,6 +190,59 @@ func _panel_opens_and_applies(failures: Array) -> void:
 	panel.free()
 
 
+func _panel_perspective_forces_agent(failures: Array) -> void:
+	var panel: Control = CulturePanel.new()
+	panel._ready()
+	panel.open("researcher", "")
+	panel.set_perspective(true, "agent-a")
+	_expect(failures, panel.current_view() == "agent", "perspective forces agent")
+	_expect(failures, panel.owner_text() == "agent-a", "perspective forces owner")
+	_expect(failures, not panel.researcher_enabled(), "perspective disables researcher")
+	panel.set_perspective(false, "")
+	_expect(failures, panel.current_view() == "researcher", "perspective exit restores researcher")
+	_expect(failures, panel.researcher_enabled(), "perspective exit enables researcher")
+	panel.free()
+
+
+func _source_perspective_clears(failures: Array) -> void:
+	var source: Node = Source.new()
+	source.set_enabled(true)
+	source.set_supported(true)
+	source.set_context(RUN, 1, 1)
+	source.set_scope({"view": "researcher", "family": "technology_diffusion", "owner_id": null, "revision": REV})
+	source.set_perspective(true, 2)
+	_expect(failures, source.state_snapshot().is_empty(), "perspective clears source")
+	source.free()
+
+
+func _source_perspective_filters(failures: Array) -> void:
+	var source: Node = Source.new()
+	source.configure("http://test", func(_capability: String) -> String: return "token")
+	source.set_enabled(true)
+	source.set_supported(true)
+	source.set_context(RUN, 1, 1)
+	source.set_credentials(true, true)
+	var sent: Array = []
+	source.set_transport(func(_route: String, _path: String, _query: Dictionary, _serial: int) -> void:
+		sent.append(true)
+	)
+	source.set_scope({"view": "agent", "family": "technology_diffusion", "owner_id": "agent-a", "revision": REV})
+	source.set_perspective(true, 1)
+	source.request_page({
+		"section": "traits", "family": "technology_diffusion", "view": "agent",
+		"owner_id": "agent-b", "revision": REV, "boundary": 32, "limit": 25,
+		"perspective_owner_id": "agent-a",
+	})
+	_expect(failures, sent.is_empty(), "wrong owner blocked while scoped")
+	source.request_page({
+		"section": "traits", "family": "technology_diffusion", "view": "agent",
+		"owner_id": "agent-a", "revision": REV, "boundary": 32, "limit": 25,
+		"perspective_owner_id": "agent-a",
+	})
+	_expect(failures, sent.size() == 1, "matching owner allowed while scoped")
+	source.free()
+
+
 func _controller_requests_and_advances(failures: Array) -> void:
 	var controller: RefCounted = Controller.new()
 	var requested: Array = []
@@ -194,11 +251,16 @@ func _controller_requests_and_advances(failures: Array) -> void:
 	controller.start()
 	_expect(failures, requested == [32], "first sample requested")
 	controller.acknowledge(1, true)
+	_expect(failures, requested == [32], "acknowledgment waits for dwell")
+	controller.advance()
 	_expect(failures, requested == [32, 64], "second sample requested")
 	controller.acknowledge(2, true)
+	controller.advance()
 	_expect(failures, requested == [32, 64, 96], "terminal sample requested")
 	controller.acknowledge(3, true)
+	controller.advance()
 	_expect(failures, requested == [32, 64, 96], "no loop after final sample")
+	_expect(failures, not controller.is_running(), "playback ends")
 	controller.pause()
 	controller.configure(32, [32, 64], REV)
 	controller.start()
@@ -216,4 +278,13 @@ func _layer_keeps_unplaced(failures: Array) -> void:
 	layer.set_data([{"position": Vector2(4, 5), "count": 1, "badge": "ANALYTICAL"}], 2)
 	_expect(failures, layer.unplaced_count() == 2, "layer unplaced")
 	layer.clear()
+	layer.free()
+
+
+func _layer_clears_on_frame_change(failures: Array) -> void:
+	var layer: Node2D = Layer.new()
+	layer.set_frame(RUN, "layout", 32)
+	layer.set_data([{"position": Vector2(4, 5), "count": 1, "badge": "ANALYTICAL"}], 2)
+	layer.set_frame(RUN, "layout", 64)
+	_expect(failures, layer.unplaced_count() == 0, "frame change clears layer")
 	layer.free()

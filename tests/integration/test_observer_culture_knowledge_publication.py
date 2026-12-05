@@ -106,7 +106,19 @@ async def test_durable_culture_publication_and_restart_read(
     families = {
         scope.family.value for scope in scopes if scope.view.value == "researcher"
     }
-    assert {"cultural_narratives", "vocabulary", "institutional_norms"} <= families
+    assert families == {
+        "technology_diffusion",
+        "scientific_models",
+        "cultural_narratives",
+        "vocabulary",
+        "ideology_like_clusters",
+        "religion_like_clusters",
+        "institutional_norms",
+    }
+    objective = {
+        scope.family.value for scope in scopes if scope.view.value == "objective"
+    }
+    assert objective == families
     assert stored.manifest_digest == outcome["internal_digest"]
 
     restarted = create_culture_knowledge_reader(root)

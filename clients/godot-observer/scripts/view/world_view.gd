@@ -14,6 +14,7 @@ const HistoryMapLayer := preload("res://scripts/view/history_map_layer.gd")
 const DiplomacyConflictLayer := preload("res://scripts/view/diplomacy_conflict_layer.gd")
 const EconomyLayer := preload("res://scripts/view/economy_layer.gd")
 const ResearchModesLayer := preload("res://scripts/view/research_modes_layer.gd")
+const CultureKnowledgeLayer := preload("res://scripts/view/culture_knowledge_layer.gd")
 
 var playback_speed := 1.0
 var navigation_lens := "location"
@@ -33,6 +34,7 @@ var _history_map: Node2D = null
 var _diplomacy_conflict: Node2D = null
 var _economy: Node2D = null
 var _research_modes: Node2D = null
+var _culture_knowledge: Node2D = null
 
 @onready var _locations: Node2D = $LocationLayer
 @onready var _claims: Node2D = $ClaimOverlay
@@ -111,6 +113,9 @@ func _ready() -> void:
 	_research_modes = ResearchModesLayer.new()
 	_research_modes.name = "ResearchModesLayer"
 	add_child(_research_modes)
+	_culture_knowledge = CultureKnowledgeLayer.new()
+	_culture_knowledge.name = "CultureKnowledgeLayer"
+	add_child(_culture_knowledge)
 	for kind in BORDER_OVERLAY_KINDS:
 		var node_name := "BorderOverlay_%s" % kind
 		var overlay: Node2D = get_node_or_null(node_name)
@@ -295,6 +300,26 @@ func set_research_modes_layout(layout: Dictionary) -> void:
 func clear_research_modes_layout() -> void:
 	if _research_modes != null:
 		_research_modes.clear()
+
+
+func set_culture_knowledge_layout(layout: Dictionary) -> void:
+	if _culture_knowledge == null:
+		return
+	_culture_knowledge.set_frame(
+		str(layout.get("run_id", "")),
+		str(layout.get("layout_id", "")),
+		int(layout.get("boundary", -1)),
+	)
+	_culture_knowledge.set_scope(layout.get("scope", {}))
+	_culture_knowledge.set_data(
+		layout.get("placed", []),
+		int(layout.get("unplaced", 0)),
+	)
+
+
+func clear_culture_knowledge_layout() -> void:
+	if _culture_knowledge != null:
+		_culture_knowledge.clear("cleared")
 
 
 func centers_snapshot() -> Dictionary:

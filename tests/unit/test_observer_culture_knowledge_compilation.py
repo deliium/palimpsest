@@ -12,14 +12,19 @@ from experiments.observer_culture_knowledge_capture import CultureKnowledgeCaptu
 from experiments.observer_culture_knowledge_publication import (
     CultureObjectiveExecution,
     compile_culture_knowledge,
+    extract_objective_executions,
 )
 from simulation.observer_culture_knowledge import (
     CultureBoundaryAnchor,
+    CultureKnowledgeCoverage,
     CultureKnowledgeEvidenceClass,
     CultureKnowledgeFamily,
+    CultureKnowledgeReason,
     CultureKnowledgeView,
 )
 from simulation.observer_culture_source import ObserverCultureSourceSet
+from world.events import ExperimentResolved
+from world.identifiers import EntityId
 
 pytestmark = pytest.mark.unit
 _RUN = "run-culture-compile"
@@ -321,6 +326,99 @@ def test_all_seven_families_compile_with_positive_researcher_rows(
     assert all(
         row.evidence_class is CultureKnowledgeEvidenceClass.ANALYTICAL
         for row in macro_rows
+    )
+
+
+def test_unsupported_objective_and_agent_scopes_are_researcher_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        publication,
+        "_macro_report",
+        lambda capture: (_ideology_report(), _religion_report()),
+    )
+    compiled = compile_culture_knowledge(
+        _capture(_source()),
+        anchors=(_anchor(),),
+    )
+
+    objective = [
+        item
+        for item in compiled.projections
+        if item.view is CultureKnowledgeView.OBJECTIVE
+    ]
+    assert {item.family for item in objective} == set(CultureKnowledgeFamily)
+    for item in objective:
+        if item.family is CultureKnowledgeFamily.TECHNOLOGY_DIFFUSION:
+            continue
+        assert item.traits == item.distribution == item.lineage == ()
+        assert all(
+            row.coverage is CultureKnowledgeCoverage.UNAVAILABLE
+            and row.reason is CultureKnowledgeReason.RESEARCHER_ONLY
+            for row in item.boundaries
+        )
+
+    agent = [
+        item
+        for item in compiled.projections
+        if item.view is CultureKnowledgeView.AGENT
+        and item.family
+        in {
+            CultureKnowledgeFamily.IDEOLOGY_LIKE_CLUSTERS,
+            CultureKnowledgeFamily.RELIGION_LIKE_CLUSTERS,
+        }
+    ]
+    assert agent
+    for item in agent:
+        assert item.traits == item.distribution == item.lineage == ()
+        assert all(
+            row.coverage is CultureKnowledgeCoverage.UNAVAILABLE
+            and row.reason is CultureKnowledgeReason.RESEARCHER_ONLY
+            for row in item.boundaries
+        )
+
+
+def test_objective_extraction_keeps_only_experiment_resolved_witnesses() -> None:
+    resolved = SimpleNamespace(
+        details=ExperimentResolved(
+            operator="vary_process",
+            operand_a_id=EntityId("item-1"),
+            process_token="harvest",
+            outcome_class="failure",
+            delta="none",
+            discovery_mode="deliberate",
+        ),
+        tick=7,
+        event_id=SimpleNamespace(value="event-1"),
+        sequence=2,
+    )
+    ignored = SimpleNamespace(
+        details=SimpleNamespace(value="not-an-experiment"),
+        tick=8,
+        event_id=SimpleNamespace(value="event-2"),
+        sequence=0,
+    )
+    rows = extract_objective_executions((resolved, ignored), 32)
+    assert len(rows) == 1
+    assert rows[0].operator == "vary_process"
+    assert rows[0].process_token == "harvest"
+    assert rows[0].tick == 7
+
+    compiled = compile_culture_knowledge(
+        _capture(_source()),
+        anchors=(_anchor(),),
+        objective_executions=rows,
+    )
+    objective = next(
+        item
+        for item in compiled.projections
+        if item.view is CultureKnowledgeView.OBJECTIVE
+        and item.family is CultureKnowledgeFamily.TECHNOLOGY_DIFFUSION
+    )
+    assert objective.traits
+    assert all(
+        row.evidence_class is CultureKnowledgeEvidenceClass.OBJECTIVE
+        for row in objective.traits + objective.distribution
     )
 
 

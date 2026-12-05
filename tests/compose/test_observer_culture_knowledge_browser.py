@@ -110,10 +110,11 @@ def _page(
         params["trait_id"] = trait_id
     if revision is not None:
         params["revision"] = revision
+    token = stack.inspection_token if view == "objective" else stack.debug_token
     return httpx.get(
         f"{stack.base_url}/v1/simulations/{run_id}/observer/culture-knowledge",
         params=params,
-        headers={"x-palimpsest-token": stack.debug_token},
+        headers={"x-palimpsest-token": token},
         timeout=30.0,
     )
 
@@ -152,14 +153,50 @@ def test_v462_browser_culture_knowledge(
         )
         assert page.status_code == 200, page.json()
         assert page.json()["coverage"] in {"complete", "partial", "unavailable"}
-    macro = _page(
+        traits = _page(
+            stack,
+            str(seed["run_id"]),
+            family=family,
+            section="traits",
+            boundary=boundary,
+        )
+        assert traits.status_code == 200, traits.json()
+        assert traits.json()["rows"], (family, traits.json())
+        if family in {"ideology_like_clusters", "religion_like_clusters"}:
+            assert all(
+                row["evidence_class"] == "ANALYTICAL"
+                for row in traits.json()["rows"]
+            ), family
+    objective = _page(
         stack,
         str(seed["run_id"]),
-        family="ideology_like_clusters",
+        family="technology_diffusion",
         section="traits",
+        view="objective",
         boundary=boundary,
     )
-    assert macro.status_code == 200, macro.json()
+    assert objective.status_code == 200, objective.json()
+    assert all(
+        row["evidence_class"] == "OBJECTIVE" for row in objective.json()["rows"]
+    )
+    limit = _page(
+        stack,
+        str(seed["run_id"]),
+        family="scientific_models",
+        section="traits",
+        view="objective",
+        boundary=boundary,
+    )
+    assert limit.status_code == 200, limit.json()
+    assert limit.json()["coverage"] == "unavailable"
+    assert limit.json()["reason"] == "researcher_only"
+    assert limit.json()["rows"] == []
+    state = httpx.get(
+        f"{stack.base_url}/v1/simulations/{seed['run_id']}/observer/state",
+        headers={"x-palimpsest-token": stack.inspection_token},
+        timeout=30.0,
+    )
+    assert state.status_code == 200, state.text + "\n" + stack_api_logs(stack)
 
     sync_playwright = playwright_api()
     console: list[str] = []
@@ -231,6 +268,60 @@ def test_v462_browser_culture_knowledge(
         assert {
             parse_qs(item["query"]).get("family", [""])[0] for item in opened
         } <= set(families)
+
+        _wait_for(
+            console,
+            page,
+            lambda text: "state section=traits" in text,
+            timeout=30.0,
+        )
+        page.keyboard.press("T")
+        _wait_for(
+            console,
+            page,
+            lambda text: "culture_trait_selected" in text
+            and "culture_distribution coverage=" in text,
+            timeout=30.0,
+        )
+        page.keyboard.press("P")
+        _wait_for(
+            console,
+            page,
+            lambda text: "culture_play_started" in text,
+            timeout=30.0,
+        )
+        _wait_for(
+            console,
+            page,
+            lambda text: "culture_play_accepted" in text,
+            timeout=60.0,
+        )
+        page.keyboard.press("P")
+        mark = len(console)
+        page.keyboard.press("T")
+        _wait_for(
+            console,
+            page,
+            lambda text: "culture_trait_selected" in "\n".join(console[mark:])
+            and "culture_distribution coverage=" in "\n".join(console[mark:]),
+            timeout=30.0,
+        )
+        mark = len(console)
+        page.keyboard.press("L")
+        _wait_for(
+            console,
+            page,
+            lambda text: "culture_lineage" in "\n".join(console[mark:]),
+            timeout=30.0,
+        )
+
+        _click(page, console, "history_mode")
+        _wait_for(
+            console,
+            page,
+            lambda text: "history_exited" in text,
+            timeout=30.0,
+        )
         browser.close()
 
 
@@ -243,7 +334,6 @@ def test_v462_browser_culture_knowledge_restricted(
         control_token=stack.control_token,
         inspection_token=stack.inspection_token,
     )
-    seed = _seed(stack, expectation.run_id)
     sync_playwright = playwright_api()
     console: list[str] = []
     requests: list[str] = []
@@ -267,7 +357,7 @@ def test_v462_browser_culture_knowledge_restricted(
             ),
         )
         page.goto(
-            f"{stack.base_url}/?run_id={seed['run_id']}",
+            f"{stack.base_url}/?run_id={expectation.run_id}",
             wait_until="domcontentloaded",
         )
         _authenticate(page, console, stack, debug=False)

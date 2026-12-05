@@ -33,6 +33,11 @@ func select_family(value: String) -> void:
 		clear()
 
 
+func next_family() -> String:
+	var index := MODELS.FAMILIES.find(family)
+	return MODELS.FAMILIES[(index + 1) % MODELS.FAMILIES.size()]
+
+
 func select_view(value: String) -> void:
 	if value in MODELS.VIEWS and value != view:
 		view = value

@@ -92,6 +92,18 @@ _RESEARCHER_FAMILIES: Final[tuple[CultureKnowledgeFamily, ...]] = (
 )
 
 
+def _scope_supported(
+    view: CultureKnowledgeView, family: CultureKnowledgeFamily
+) -> bool:
+    """Return whether a family can carry rows in one view."""
+
+    if view is CultureKnowledgeView.OBJECTIVE:
+        return family is CultureKnowledgeFamily.TECHNOLOGY_DIFFUSION
+    if view is CultureKnowledgeView.AGENT:
+        return family in _NATIVE_AGENT_FAMILIES
+    return True
+
+
 @dataclass(frozen=True, slots=True)
 class CultureObjectiveExecution:
     """Neutral objective execution receipt admitted from a verified prefix."""
@@ -1328,23 +1340,23 @@ def compile_culture_knowledge(
                 )
             )
             for owner in owners:
-                if family in _NATIVE_AGENT_FAMILIES:
-                    builders.append(
-                        _Builder(
-                            view=CultureKnowledgeView.AGENT,
-                            owner_id=owner,
-                            family=family,
-                            run_id=capture.run_id,
-                        )
+                builders.append(
+                    _Builder(
+                        view=CultureKnowledgeView.AGENT,
+                        owner_id=owner,
+                        family=family,
+                        run_id=capture.run_id,
                     )
-    builders.append(
-        _Builder(
-            view=CultureKnowledgeView.OBJECTIVE,
-            owner_id=None,
-            family=CultureKnowledgeFamily.TECHNOLOGY_DIFFUSION,
-            run_id=capture.run_id,
+                )
+    for family in _RESEARCHER_FAMILIES:
+        builders.append(
+            _Builder(
+                view=CultureKnowledgeView.OBJECTIVE,
+                owner_id=None,
+                family=family,
+                run_id=capture.run_id,
+            )
         )
-    )
     for builder in builders:
         builder.anchors = tuple(
             anchor for anchor in anchors if anchor.boundary in expected
@@ -1358,11 +1370,16 @@ def compile_culture_knowledge(
                 owner=builder.owner_id,
                 failed=boundary in failed,
             )
-            if boundary not in anchor_set:
+            supported = _scope_supported(builder.view, builder.family)
+            if not supported:
+                coverage = CultureKnowledgeCoverage.UNAVAILABLE
+                reason = CultureKnowledgeReason.RESEARCHER_ONLY
+            elif boundary not in anchor_set:
                 coverage = CultureKnowledgeCoverage.UNAVAILABLE
                 reason = CultureKnowledgeReason.CAPTURE_GAP
             if (
-                builder.family
+                supported
+                and builder.family
                 in {
                     CultureKnowledgeFamily.IDEOLOGY_LIKE_CLUSTERS,
                     CultureKnowledgeFamily.RELIGION_LIKE_CLUSTERS,
@@ -1416,9 +1433,6 @@ def compile_culture_knowledge(
                 _macro_religion_lineage(builder, religion_report)
     projections: list[CultureKnowledgeProjection] = []
     for builder in builders:
-        if not builder.traits and not builder.distribution and not builder.lineage:
-            if builder.view is CultureKnowledgeView.OBJECTIVE:
-                continue
         try:
             projections.append(builder.projection())
         except CultureKnowledgeError:
