@@ -114,6 +114,8 @@ static func _build(origin: String, path: String, query: Dictionary, method: Stri
 		"include_restricted",
 		"role",
 		"section",
+		"view",
+		"trait_id",
 		"after_agent_id",
 		"after_group_key",
 		"after_generation_index",

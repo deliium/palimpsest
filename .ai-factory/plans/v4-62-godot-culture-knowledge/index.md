@@ -115,8 +115,8 @@ Authority: The original request controls scope. `AGENTS.md`, `.ai-factory/RULES.
 
 ### Phase 4: Durable and real-browser qualification
 
-- [ ] Task 10: Qualify real native evidence and perspective switching ([details](phase-04-qualification.md#task-10-qualify-real-native-evidence-and-perspective-switching)) (depends on 3, 6, 9)
-- [ ] Task 11: Document and prove compatibility ([details](phase-04-qualification.md#task-11-document-and-prove-compatibility)) (depends on 10)
+- [x] Task 10: Qualify real native evidence and perspective switching ([details](phase-04-qualification.md#task-10-qualify-real-native-evidence-and-perspective-switching)) (depends on 3, 6, 9)
+- [x] Task 11: Document and prove compatibility ([details](phase-04-qualification.md#task-11-document-and-prove-compatibility)) (depends on 10)
 
 ## Commit Plan
 

@@ -91,7 +91,7 @@ static func parse_page(body: Variant, expected: Dictionary) -> Dictionary:
 		return _fail("owner_mismatch")
 	if not _is_revision(body.get("revision", null)):
 		return _fail("revision_required")
-	if str(body.get("revision", "")) != str(expected.get("revision", "")):
+	if expected.get("revision", null) != null and str(body.get("revision", "")) != str(expected.get("revision", "")):
 		return _fail("revision_mismatch")
 	var boundary: Variant = body.get("boundary", null)
 	var trait_id: Variant = body.get("trait_id", null)
@@ -280,7 +280,8 @@ static func _descriptor(value: Variant, family: String) -> bool:
 static func _scope(expected: Dictionary) -> Dictionary:
 	if typeof(expected) != TYPE_DICTIONARY:
 		return _fail("invalid_scope")
-	if not _is_revision(expected.get("revision", null)):
+	var revision: Variant = expected.get("revision", null)
+	if revision != null and not _is_revision(revision):
 		return _fail("invalid_scope")
 	return {"ok": true, "error": ""}
 
@@ -295,7 +296,11 @@ static func _exact_keys(value: Dictionary, keys: Array) -> bool:
 
 
 static func _nonneg_int(value: Variant) -> bool:
-	return typeof(value) == TYPE_INT and int(value) >= 0 and int(value) <= MAX_SEQUENCE
+	if typeof(value) == TYPE_INT:
+		return int(value) >= 0 and int(value) <= MAX_SEQUENCE
+	if typeof(value) == TYPE_FLOAT:
+		return is_finite(value) and value >= 0.0 and value <= float(MAX_SEQUENCE) and value == floor(value)
+	return false
 
 
 static func _token(value: Variant) -> bool:

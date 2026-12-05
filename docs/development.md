@@ -1269,8 +1269,8 @@ Status at implementation: backend unit/architecture, durable PostgreSQL,
 headless Godot, workspace wiring, and Web export lanes passed. The pinned
 `4.7.2-stable` suite reported `godot_protocol_tests failed=0` including
 `test_culture_knowledge.gd`, and the export target produced 10 files
-(`wasm_bytes=39514754`). The published-image Compose lane executed the HTTP
-seven-family boundary/authorization checks against `palimpsest-api:v462`; the
-Godot canvas interaction lane skipped because this Web build did not expose the
-culture acceptance control, so real-browser interaction remains unexecuted and
-does not count as certification.
+(`wasm_bytes=39514754`). The published-image Compose lane executed both
+culture lanes against `palimpsest-api:v462`: the authenticated canvas lane
+opened the culture workspace and received a scoped boundary page, and the
+restricted inspection-only lane sent no culture request. All required browser
+interaction lanes passed.

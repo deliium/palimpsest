@@ -698,8 +698,9 @@ loss and panel close clear the workspace synchronously and ignore late replies.
 
 ## Culture & Knowledge workspace (V4-62)
 
-The default-closed **Culture & Knowledge** panel opens only when `/version`
-advertises `observer-culture-knowledge-v1`. It offers the seven families, the
+The default-closed **Culture & Knowledge** panel opens with the **Culture**
+status toggle or the `K` shortcut, and only when `/version` advertises
+`observer-culture-knowledge-v1`. It offers the seven families, the
 `Objective`, `Researcher`, and `Selected agent` views, an exact sample label,
 trait search, evidence badges, a geographic/social distribution split, lineage
 inspection, and Play/Pause.

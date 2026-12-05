@@ -94,10 +94,10 @@ def _query(values: dict[str, str]) -> ObserverCultureQuery:
         view = CultureKnowledgeView(values["view"])
     except (KeyError, ValueError):
         raise bad_request(code="invalid_observer_culture_query") from None
-    owner_id = values.get("owner_id")
-    trait_id = values.get("trait_id")
-    revision = values.get("revision")
-    cursor = values.get("cursor")
+    owner_id = values.get("owner_id") or None
+    trait_id = values.get("trait_id") or None
+    revision = values.get("revision") or None
+    cursor = values.get("cursor") or None
     if (view is CultureKnowledgeView.AGENT) != (owner_id is not None):
         raise bad_request(code="invalid_observer_culture_query")
     if owner_id is not None and (not owner_id or len(owner_id) > 512):

@@ -197,22 +197,30 @@ def test_v462_browser_culture_knowledge(
         _wait_for(console, page, lambda text: "version_loaded" in text)
         if "control id=culture_toggle" in "\n".join(console):
             _click(page, console, "culture_toggle")
-        else:
-            page.keyboard.press("K")
+        page.wait_for_timeout(300)
+        page.keyboard.press("K")
         try:
             _wait_for(
                 console,
                 page,
-                lambda text: "culture_knowledge state" in text,
+                lambda text: "[observer.culture_knowledge] state" in text,
                 timeout=15.0,
             )
         except BaseException:
             text = "\n".join(console)
-            pytest.skip(
-                "Godot culture acceptance controls are not exposed by this "
-                "Web build; browser interaction unexecuted "
-                f"control={'control id=culture_toggle' in text} "
-                f"culture_lines={sum('culture_knowledge' in line for line in text.splitlines())}"
+            culture = [
+                line for line in text.splitlines() if "culture_knowledge" in line
+            ]
+            culture_requests = [
+                item
+                for item in requests
+                if item["path"].endswith("/observer/culture-knowledge")
+            ]
+            pytest.fail(
+                "culture browser state missing; lines="
+                + repr(culture[-8:])
+                + " requests="
+                + repr(culture_requests[-3:])
             )
         opened = [
             item

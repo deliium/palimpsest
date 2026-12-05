@@ -145,6 +145,15 @@ func _start(intent: Dictionary) -> void:
 		query["revision"] = str(intent["revision"])
 	if intent.get("cursor", null) != null:
 		query["cursor"] = str(intent["cursor"])
+	ObserverLog.debug(
+		"culture_knowledge",
+		"request section=%s family=%s view=%s owner=%s boundary=%s revision=%s trait=%s" % [
+			str(query.get("section", "")), str(query.get("family", "")),
+			str(query.get("view", "")), str(query.get("owner_id", "")),
+			str(query.get("boundary", "")), str(query.get("revision", "")) != "",
+			str(query.get("trait_id", "")) != "",
+		],
+	)
 	var path := "/v1/simulations/%s/observer/culture-knowledge" % str(_run_id).uri_encode()
 	_dispatch(path, query, serial)
 
@@ -194,6 +203,10 @@ func _on_completed(
 		return
 	var parsed := Models.parse_page(body, _expected(request["intent"]))
 	if not bool(parsed.get("ok", false)):
+		ObserverLog.debug(
+			"culture_knowledge",
+			"parse_failed reason=%s" % str(parsed.get("error", "invalid_response")),
+		)
 		_finish_failed(serial, str(parsed.get("error", "invalid_response")))
 		return
 	if int(request.get("generation", -1)) != _generation:
@@ -210,7 +223,7 @@ func _on_completed(
 func _expected(intent: Dictionary) -> Dictionary:
 	return {
 		"run_id": _run_id,
-		"revision": str(intent.get("revision", "")),
+		"revision": intent.get("revision", null),
 		"family": str(intent.get("family", "")),
 		"view": str(intent.get("view", "")),
 		"owner_id": intent.get("owner_id", null),

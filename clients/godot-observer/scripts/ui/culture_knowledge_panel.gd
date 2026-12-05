@@ -40,7 +40,9 @@ func _ready() -> void:
 func open(init_view: String = "researcher", init_owner: String = "") -> void:
 	visible = true
 	_select_option(_view, init_view)
+	_owner.set_block_signals(true)
 	_owner.text = init_owner
+	_owner.set_block_signals(false)
 	_owner.editable = init_view == "agent"
 	_status.text = ""
 
