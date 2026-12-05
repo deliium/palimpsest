@@ -254,13 +254,13 @@ class Settings(BaseSettings):
         default=None, repr=False
     )
     observer_institutions_root: Path | None = None
-    observer_institutions_cursor_key: SecretStr | None = Field(
+    observer_institutions_cursor_key: SecretStr | None = Field(default=None, repr=False)
+    observer_culture_knowledge_root: Path | None = None
+    observer_culture_knowledge_cursor_key: SecretStr | None = Field(
         default=None, repr=False
     )
     observer_economy_root: Path | None = None
-    observer_economy_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    observer_economy_cursor_key: SecretStr | None = Field(default=None, repr=False)
     inter_society_relations_root: Path | None = None
     inter_society_relations_cursor_key: SecretStr | None = Field(
         default=None, repr=False
@@ -274,57 +274,35 @@ class Settings(BaseSettings):
     supply_chains_root: Path | None = None
     supply_chains_cursor_key: SecretStr | None = Field(default=None, repr=False)
     market_institutions_root: Path | None = None
-    market_institutions_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    market_institutions_cursor_key: SecretStr | None = Field(default=None, repr=False)
     emergent_prices_root: Path | None = None
-    emergent_prices_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    emergent_prices_cursor_key: SecretStr | None = Field(default=None, repr=False)
     credit_relationships_root: Path | None = None
-    credit_relationships_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    credit_relationships_cursor_key: SecretStr | None = Field(default=None, repr=False)
     accounting_ledgers_root: Path | None = None
-    accounting_ledgers_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    accounting_ledgers_cursor_key: SecretStr | None = Field(default=None, repr=False)
     economic_inequality_root: Path | None = None
-    economic_inequality_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    economic_inequality_cursor_key: SecretStr | None = Field(default=None, repr=False)
     social_mobility_root: Path | None = None
-    social_mobility_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    social_mobility_cursor_key: SecretStr | None = Field(default=None, repr=False)
     economic_cascades_root: Path | None = None
-    economic_cascades_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    economic_cascades_cursor_key: SecretStr | None = Field(default=None, repr=False)
     scientific_hypotheses_root: Path | None = None
-    scientific_hypotheses_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    scientific_hypotheses_cursor_key: SecretStr | None = Field(default=None, repr=False)
     scientific_replication_root: Path | None = None
     scientific_replication_cursor_key: SecretStr | None = Field(
         default=None, repr=False
     )
     scientific_models_root: Path | None = None
-    scientific_models_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    scientific_models_cursor_key: SecretStr | None = Field(default=None, repr=False)
     competing_theories_root: Path | None = None
-    competing_theories_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    competing_theories_cursor_key: SecretStr | None = Field(default=None, repr=False)
     scientific_institutions_root: Path | None = None
     scientific_institutions_cursor_key: SecretStr | None = Field(
         default=None, repr=False
     )
     science_diffusion_root: Path | None = None
-    science_diffusion_cursor_key: SecretStr | None = Field(
-        default=None, repr=False
-    )
+    science_diffusion_cursor_key: SecretStr | None = Field(default=None, repr=False)
     revision: str = ""
 
     @field_validator(
@@ -512,6 +490,17 @@ class Settings(BaseSettings):
             )
         return value
 
+    @field_validator("observer_culture_knowledge_cursor_key")
+    @classmethod
+    def validate_observer_culture_knowledge_cursor_key(
+        cls, value: SecretStr | None
+    ) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError(
+                "observer culture knowledge cursor key must be at least 32 UTF-8 bytes"
+            )
+        return value
+
     @field_validator("observer_economy_cursor_key")
     @classmethod
     def validate_observer_economy_cursor_key(
@@ -562,9 +551,7 @@ class Settings(BaseSettings):
         cls, value: SecretStr | None
     ) -> SecretStr | None:
         if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
-            raise ValueError(
-                "supply_chains cursor key must be at least 32 UTF-8 bytes"
-            )
+            raise ValueError("supply_chains cursor key must be at least 32 UTF-8 bytes")
         return value
 
     @field_validator("market_institutions_cursor_key")
@@ -1074,8 +1061,7 @@ class Settings(BaseSettings):
             "has_borders_root": self.borders_root is not None,
             "has_borders_cursor_key": self.borders_cursor_key is not None,
             "borders_enabled": (
-                self.borders_root is not None
-                and self.borders_cursor_key is not None
+                self.borders_root is not None and self.borders_cursor_key is not None
             ),
             "borders_cursor_enabled": self.borders_cursor_key is not None,
             "has_migration_displacement_root": (
@@ -1143,19 +1129,13 @@ class Settings(BaseSettings):
                 self.trade_networks_cursor_key is not None
             ),
             "has_supply_chains_root": self.supply_chains_root is not None,
-            "has_supply_chains_cursor_key": (
-                self.supply_chains_cursor_key is not None
-            ),
+            "has_supply_chains_cursor_key": (self.supply_chains_cursor_key is not None),
             "supply_chains_enabled": (
                 self.supply_chains_root is not None
                 and self.supply_chains_cursor_key is not None
             ),
-            "supply_chains_cursor_enabled": (
-                self.supply_chains_cursor_key is not None
-            ),
-            "has_market_institutions_root": (
-                self.market_institutions_root is not None
-            ),
+            "supply_chains_cursor_enabled": (self.supply_chains_cursor_key is not None),
+            "has_market_institutions_root": (self.market_institutions_root is not None),
             "has_market_institutions_cursor_key": (
                 self.market_institutions_cursor_key is not None
             ),
@@ -1190,9 +1170,7 @@ class Settings(BaseSettings):
             "credit_relationships_cursor_enabled": (
                 self.credit_relationships_cursor_key is not None
             ),
-            "has_accounting_ledgers_root": (
-                self.accounting_ledgers_root is not None
-            ),
+            "has_accounting_ledgers_root": (self.accounting_ledgers_root is not None),
             "has_accounting_ledgers_cursor_key": (
                 self.accounting_ledgers_cursor_key is not None
             ),
@@ -1203,9 +1181,7 @@ class Settings(BaseSettings):
             "accounting_ledgers_cursor_enabled": (
                 self.accounting_ledgers_cursor_key is not None
             ),
-            "has_economic_inequality_root": (
-                self.economic_inequality_root is not None
-            ),
+            "has_economic_inequality_root": (self.economic_inequality_root is not None),
             "has_economic_inequality_cursor_key": (
                 self.economic_inequality_cursor_key is not None
             ),
@@ -1216,9 +1192,7 @@ class Settings(BaseSettings):
             "economic_inequality_cursor_enabled": (
                 self.economic_inequality_cursor_key is not None
             ),
-            "has_economic_cascades_root": (
-                self.economic_cascades_root is not None
-            ),
+            "has_economic_cascades_root": (self.economic_cascades_root is not None),
             "has_economic_cascades_cursor_key": (
                 self.economic_cascades_cursor_key is not None
             ),
@@ -1255,9 +1229,7 @@ class Settings(BaseSettings):
             "scientific_replication_cursor_enabled": (
                 self.scientific_replication_cursor_key is not None
             ),
-            "has_social_mobility_root": (
-                self.social_mobility_root is not None
-            ),
+            "has_social_mobility_root": (self.social_mobility_root is not None),
             "has_social_mobility_cursor_key": (
                 self.social_mobility_cursor_key is not None
             ),

@@ -129,7 +129,10 @@ def _optional_text(value: object) -> str | None:
 
 
 def version_payload(
-    settings: Settings, *, observer_institutions_attached: bool = False
+    settings: Settings,
+    *,
+    observer_institutions_attached: bool = False,
+    observer_culture_knowledge_attached: bool = False,
 ) -> dict[str, str | bool | list[str] | None]:
     from api.research_static import research_ui_configured
 
@@ -185,12 +188,17 @@ def version_payload(
         str, observer_diplomacy_conflict_payload()["protocol"]
     )
     payload["observer_economy_protocol"] = OBSERVER_ECONOMY_PROTOCOL
-    payload["observer_research_modes_protocol"] = (
-        OBSERVER_RESEARCH_MODES_PROTOCOL
-    )
+    payload["observer_research_modes_protocol"] = OBSERVER_RESEARCH_MODES_PROTOCOL
     payload["observer_institutions_protocol"] = (
         OBSERVER_INSTITUTIONS_PROTOCOL
         if observer_institutions_attached and settings.api_debug_enabled
+        else ""
+    )
+    from simulation.observer_culture_knowledge import CULTURE_KNOWLEDGE_PROTOCOL
+
+    payload["observer_culture_knowledge_protocol"] = (
+        CULTURE_KNOWLEDGE_PROTOCOL
+        if observer_culture_knowledge_attached and settings.api_debug_enabled
         else ""
     )
     return payload

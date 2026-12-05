@@ -51,6 +51,7 @@ from api.routes import (
     macro_society_router,
     market_institutions_router,
     migration_displacement_router,
+    observer_culture_router,
     observer_diplomacy_conflict_router,
     observer_economy_router,
     observer_institutions_router,
@@ -200,25 +201,35 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
     active_settings = settings
     if active_settings is None:
         active_settings = getattr(app.state, "settings", None)
-    if active_settings is not None and getattr(
-        app.state, "observer_v4_service", None
-    ) is None:
+    if (
+        active_settings is not None
+        and getattr(app.state, "observer_v4_service", None) is None
+    ):
         _attach_observer_v4_service(app, active_settings)
-    if active_settings is not None and getattr(
-        app.state, "observer_diplomacy_conflict_service", None
-    ) is None:
+    if (
+        active_settings is not None
+        and getattr(app.state, "observer_diplomacy_conflict_service", None) is None
+    ):
         _attach_observer_diplomacy_conflict_service(app, active_settings)
-    if active_settings is not None and getattr(
-        app.state, "observer_economy_service", None
-    ) is None:
+    if (
+        active_settings is not None
+        and getattr(app.state, "observer_economy_service", None) is None
+    ):
         _attach_observer_economy_service(app, active_settings)
-    if active_settings is not None and getattr(
-        app.state, "observer_institutions_service", None
-    ) is None:
+    if (
+        active_settings is not None
+        and getattr(app.state, "observer_institutions_service", None) is None
+    ):
         _attach_observer_institutions_service(app, active_settings)
-    if active_settings is not None and getattr(
-        app.state, "observer_research_modes_service", None
-    ) is None:
+    if (
+        active_settings is not None
+        and getattr(app.state, "observer_culture_knowledge_service", None) is None
+    ):
+        _attach_observer_culture_knowledge_service(app, active_settings)
+    if (
+        active_settings is not None
+        and getattr(app.state, "observer_research_modes_service", None) is None
+    ):
         _attach_observer_research_modes_service(app, active_settings)
     if getattr(app.state, "observer_admission", None) is None:
         active_settings = settings
@@ -227,9 +238,7 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
         if active_settings is not None:
             app.state.observer_admission = ObserverAdmission(
                 max_sessions=active_settings.observer_max_stream_sessions,
-                max_concurrent_reads=(
-                    active_settings.observer_max_concurrent_reads
-                ),
+                max_concurrent_reads=(active_settings.observer_max_concurrent_reads),
             )
     if getattr(app.state, "debugger_service", None) is None:
 
@@ -267,9 +276,7 @@ def _attach_observer_v4_service(app: FastAPI, settings: Settings) -> None:
         )
         return
     readers = {
-        ObserverV4Family.ORGANIZATIONS: getattr(
-            app.state, "organization_reader", None
-        ),
+        ObserverV4Family.ORGANIZATIONS: getattr(app.state, "organization_reader", None),
         ObserverV4Family.REPRESENTATIVES: getattr(
             app.state, "representation_reader", None
         ),
@@ -344,12 +351,8 @@ def _attach_observer_diplomacy_conflict_service(
             organized_conflict_reader=getattr(
                 app.state, "organized_conflict_reader", None
             ),
-            migration_reader=getattr(
-                app.state, "migration_displacement_reader", None
-            ),
-            representation_reader=getattr(
-                app.state, "representation_reader", None
-            ),
+            migration_reader=getattr(app.state, "migration_displacement_reader", None),
+            representation_reader=getattr(app.state, "representation_reader", None),
             evidence_reader=evidence_reader,
             cursor_codec=cursor_codec,
             max_page_size=settings.api_max_page_size,
@@ -362,9 +365,7 @@ def _attach_observer_diplomacy_conflict_service(
     )
 
 
-def _attach_observer_institutions_service(
-    app: FastAPI, settings: Settings
-) -> None:
+def _attach_observer_institutions_service(app: FastAPI, settings: Settings) -> None:
     from api.observer_institutions_cursor import ObserverInstitutionsCursorCodec
     from api.observer_institutions_service import ObserverInstitutionsReadService
     from persistence.observer_institutions_filesystem import (
@@ -393,6 +394,41 @@ def _attach_observer_institutions_service(
         reader, observer, cursor
     )
     _LOGGER.info("observer_institutions_service_attached")
+
+
+def _attach_observer_culture_knowledge_service(
+    app: FastAPI, settings: Settings
+) -> None:
+    from api.observer_culture_cursor import ObserverCultureCursorCodec
+    from api.observer_culture_service import ObserverCultureReadService
+    from persistence.observer_culture_knowledge_filesystem import (
+        create_culture_knowledge_reader,
+    )
+
+    observer = getattr(app.state, "observer_service", None)
+    if observer is None or not hasattr(observer, "resolve_v4_history"):
+        app.state.observer_culture_knowledge_service = None
+        _LOGGER.warning(
+            "observer_culture_knowledge_service_attach_failed",
+            reason_code="observer_unavailable",
+        )
+        return
+    if (
+        settings.observer_culture_knowledge_root is None
+        or settings.observer_culture_knowledge_cursor_key is None
+    ):
+        app.state.observer_culture_knowledge_service = None
+        return
+    reader = create_culture_knowledge_reader(settings.observer_culture_knowledge_root)
+    cursor = ObserverCultureCursorCodec(
+        settings.observer_culture_knowledge_cursor_key.get_secret_value().encode(
+            "utf-8"
+        )
+    )
+    app.state.observer_culture_knowledge_service = ObserverCultureReadService(
+        reader, observer, cursor
+    )
+    _LOGGER.info("observer_culture_knowledge_service_attached")
 
 
 def _attach_observer_economy_service(app: FastAPI, settings: Settings) -> None:
@@ -430,9 +466,7 @@ def _attach_observer_economy_service(app: FastAPI, settings: Settings) -> None:
     _LOGGER.info("observer_economy_service_attached")
 
 
-def _attach_observer_research_modes_service(
-    app: FastAPI, settings: Settings
-) -> None:
+def _attach_observer_research_modes_service(app: FastAPI, settings: Settings) -> None:
     from api.observer_research_modes import ObserverResearchModesReadService
     from api.observer_research_science import ObserverResearchScience
     from simulation.observer_research_modes import ObserverResearchFamily
@@ -460,25 +494,17 @@ def _attach_observer_research_modes_service(
         ),
     }
     science = ObserverResearchScience(
-        hypotheses_reader=science_readers[
-            ObserverResearchFamily.SCIENCE_HYPOTHESES
-        ],
+        hypotheses_reader=science_readers[ObserverResearchFamily.SCIENCE_HYPOTHESES],
         models_reader=science_readers[ObserverResearchFamily.SCIENCE_MODELS],
-        diffusion_reader=science_readers[
-            ObserverResearchFamily.SCIENCE_DIFFUSION
-        ],
+        diffusion_reader=science_readers[ObserverResearchFamily.SCIENCE_DIFFUSION],
         theories_reader=science_readers[ObserverResearchFamily.SCIENCE_THEORIES],
         anchor_roots={
             ObserverResearchFamily.SCIENCE_HYPOTHESES: (
                 settings.scientific_hypotheses_root
             ),
             ObserverResearchFamily.SCIENCE_MODELS: settings.scientific_models_root,
-            ObserverResearchFamily.SCIENCE_DIFFUSION: (
-                settings.science_diffusion_root
-            ),
-            ObserverResearchFamily.SCIENCE_THEORIES: (
-                settings.competing_theories_root
-            ),
+            ObserverResearchFamily.SCIENCE_DIFFUSION: (settings.science_diffusion_root),
+            ObserverResearchFamily.SCIENCE_THEORIES: (settings.competing_theories_root),
         },
     )
     app.state.observer_research_modes_service = ObserverResearchModesReadService(
@@ -507,6 +533,7 @@ async def _api_error_exception_handler(
         or "/observer/diplomacy-conflict" in request.url.path
         or "/observer/research-modes" in request.url.path
         or "/observer/institutions" in request.url.path
+        or "/observer/culture-knowledge" in request.url.path
     ):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -759,9 +786,7 @@ def _attach_migration_displacement_reader(app: FastAPI) -> None:
         app.state.migration_displacement_reader = None
         return
     secret = (
-        settings.migration_displacement_cursor_key.get_secret_value().encode(
-            "utf-8"
-        )
+        settings.migration_displacement_cursor_key.get_secret_value().encode("utf-8")
         if settings.migration_displacement_cursor_key is not None
         else None
     )
@@ -789,9 +814,7 @@ def _attach_inter_society_relations_reader(app: FastAPI) -> None:
         app.state.inter_society_relations_reader = None
         return
     secret = (
-        settings.inter_society_relations_cursor_key.get_secret_value().encode(
-            "utf-8"
-        )
+        settings.inter_society_relations_cursor_key.get_secret_value().encode("utf-8")
         if settings.inter_society_relations_cursor_key is not None
         else None
     )
@@ -838,9 +861,7 @@ def _attach_trade_networks_reader(app: FastAPI) -> None:
         app.state.trade_networks_reader = None
         _LOGGER.info("trade_networks_attach enabled=false")
         return
-    app.state.trade_networks_cursor_codec = TradeNetworksCursorCodec.from_secret(
-        secret
-    )
+    app.state.trade_networks_cursor_codec = TradeNetworksCursorCodec.from_secret(secret)
     app.state.trade_networks_reader = create_trade_networks_reader(
         settings.trade_networks_root
     )
@@ -924,8 +945,8 @@ def _attach_emergent_prices_reader(app: FastAPI) -> None:
         app.state.emergent_prices_reader = None
         _LOGGER.info("emergent_prices_attach enabled=false")
         return
-    app.state.emergent_prices_cursor_codec = (
-        EmergentPricesCursorCodec.from_secret(secret)
+    app.state.emergent_prices_cursor_codec = EmergentPricesCursorCodec.from_secret(
+        secret
     )
     app.state.emergent_prices_reader = create_emergent_prices_reader(
         settings.emergent_prices_root
@@ -1014,8 +1035,8 @@ def _attach_economic_cascades_reader(app: FastAPI) -> None:
         app.state.economic_cascades_reader = None
         _LOGGER.info("economic_cascades_attach enabled=false")
         return
-    app.state.economic_cascades_cursor_codec = (
-        EconomicCascadesCursorCodec.from_secret(secret)
+    app.state.economic_cascades_cursor_codec = EconomicCascadesCursorCodec.from_secret(
+        secret
     )
     app.state.economic_cascades_reader = economic_cascades_store_reader(
         settings.economic_cascades_root
@@ -1043,8 +1064,8 @@ def _attach_scientific_replication_reader(app: FastAPI) -> None:
         app.state.scientific_replication_reader = None
         _LOGGER.info("scientific_replication_attach enabled=false")
         return
-    app.state.scientific_replication_cursor_codec = (
-        ReplicationCursorCodec.from_secret(secret)
+    app.state.scientific_replication_cursor_codec = ReplicationCursorCodec.from_secret(
+        secret
     )
     app.state.scientific_replication_reader = replication_store_reader(
         settings.scientific_replication_root,
@@ -1075,8 +1096,8 @@ def _attach_scientific_models_reader(app: FastAPI) -> None:
         app.state.scientific_models_reader = None
         _LOGGER.info("scientific_models_attach enabled=false")
         return
-    app.state.scientific_models_cursor_codec = (
-        ScientificModelsCursorCodec.from_secret(secret)
+    app.state.scientific_models_cursor_codec = ScientificModelsCursorCodec.from_secret(
+        secret
     )
     app.state.scientific_models_reader = scientific_models_store_reader(
         settings.scientific_models_root,
@@ -1129,9 +1150,7 @@ def _attach_scientific_institutions_reader(app: FastAPI) -> None:
         app.state.scientific_institutions_reader = None
         return
     secret = (
-        settings.scientific_institutions_cursor_key.get_secret_value().encode(
-            "utf-8"
-        )
+        settings.scientific_institutions_cursor_key.get_secret_value().encode("utf-8")
         if settings.scientific_institutions_cursor_key is not None
         else None
     )
@@ -1143,10 +1162,8 @@ def _attach_scientific_institutions_reader(app: FastAPI) -> None:
     app.state.scientific_institutions_cursor_codec = (
         ScientificInstitutionsCursorCodec.from_secret(secret)
     )
-    app.state.scientific_institutions_reader = (
-        FilesystemScientificInstitutionsStore(
-            settings.scientific_institutions_root
-        )
+    app.state.scientific_institutions_reader = FilesystemScientificInstitutionsStore(
+        settings.scientific_institutions_root
     )
     _LOGGER.info("scientific_institutions_reader_attached enabled=true")
 
@@ -1172,8 +1189,8 @@ def _attach_science_diffusion_reader(app: FastAPI) -> None:
         app.state.science_diffusion_reader = None
         _LOGGER.info("science_diffusion_attach enabled=false")
         return
-    app.state.science_diffusion_cursor_codec = (
-        ScienceDiffusionCursorCodec.from_secret(secret)
+    app.state.science_diffusion_cursor_codec = ScienceDiffusionCursorCodec.from_secret(
+        secret
     )
     app.state.science_diffusion_reader = FilesystemScienceDiffusionStore(
         settings.science_diffusion_root
@@ -1234,8 +1251,8 @@ def _attach_social_mobility_reader(app: FastAPI) -> None:
         app.state.social_mobility_reader = None
         _LOGGER.info("social_mobility_attach enabled=false")
         return
-    app.state.social_mobility_cursor_codec = (
-        SocialMobilityCursorCodec.from_secret(secret)
+    app.state.social_mobility_cursor_codec = SocialMobilityCursorCodec.from_secret(
+        secret
     )
     app.state.social_mobility_reader = create_social_mobility_reader(
         settings.social_mobility_root
@@ -1285,9 +1302,7 @@ def _attach_infrastructure_networks_reader(app: FastAPI) -> None:
         app.state.infrastructure_networks_reader = None
         return
     secret = (
-        settings.infrastructure_networks_cursor_key.get_secret_value().encode(
-            "utf-8"
-        )
+        settings.infrastructure_networks_cursor_key.get_secret_value().encode("utf-8")
         if settings.infrastructure_networks_cursor_key is not None
         else None
     )
@@ -1516,6 +1531,7 @@ def create_app(
     app.include_router(observer_diplomacy_conflict_router)
     app.include_router(observer_economy_router)
     app.include_router(observer_institutions_router)
+    app.include_router(observer_culture_router)
     app.include_router(observer_research_modes_router)
     app.include_router(civilization_router)
     app.include_router(observer_stream_router)
