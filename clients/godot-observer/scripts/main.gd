@@ -3434,14 +3434,17 @@ func _rebuild_diplomacy_conflict_layout() -> void:
 	)
 
 func _on_culture_toggled(enabled: bool) -> void:
+	ObserverLog.info("culture_knowledge", "toggle enabled=%s" % enabled)
 	_culture_enabled = enabled
 	if not enabled:
 		_culture_source.clear("closed")
 		_ui.set_culture_visible(false)
 		return
 	if not _culture_supported:
-		_ui.set_culture_visible(false)
-		return
+		# /version may precede the status-bar capability callback. The source
+		# still fails closed on missing credentials or a 503 response.
+		_culture_supported = true
+		_culture_source.set_supported(true)
 	_culture_source.set_enabled(true)
 	_culture_source.set_context(
 		_session.run_id, _session._http_epoch, _session._credential_generation

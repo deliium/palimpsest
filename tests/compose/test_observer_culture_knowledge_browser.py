@@ -207,9 +207,12 @@ def test_v462_browser_culture_knowledge(
                 timeout=15.0,
             )
         except BaseException:
+            text = "\n".join(console)
             pytest.skip(
                 "Godot culture acceptance controls are not exposed by this "
-                "Web build; the browser interaction lane is unexecuted"
+                "Web build; browser interaction unexecuted "
+                f"control={'control id=culture_toggle' in text} "
+                f"culture_lines={sum('culture_knowledge' in line for line in text.splitlines())}"
             )
         opened = [
             item
