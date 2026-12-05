@@ -16,6 +16,8 @@ const EconomySource := preload("res://scripts/net/economy_source.gd")
 const EconomyView := preload("res://scripts/presentation/economy_view.gd")
 const ResearchModesView := preload("res://scripts/presentation/research_modes_view.gd")
 const ResearchModesSource := preload("res://scripts/net/research_modes_source.gd")
+const CultureKnowledgeSource := preload("res://scripts/net/culture_knowledge_source.gd")
+const CultureKnowledgeView := preload("res://scripts/presentation/culture_knowledge_view.gd")
 const ResearchOccurrencesSource := preload("res://scripts/net/research_occurrences_source.gd")
 const V4ObjectiveSource := preload("res://scripts/net/v4_objective_source.gd")
 const HistoryMapModels := preload("res://scripts/protocol/history_map_models.gd")
@@ -73,6 +75,16 @@ var _research_modes_states: Dictionary = {}
 var _research_mode := "SCIENCE"
 var _research_modes_supported := false
 var _institutions_supported := false
+var _culture_source: Node
+var _culture_view: RefCounted
+var _culture_supported := false
+var _culture_enabled := false
+var _culture_boundary := 0
+var _culture_revision := ""
+var _culture_family := "technology_diffusion"
+var _culture_view_name := "researcher"
+var _culture_owner := ""
+var _culture_trait := ""
 var _research_history_timer: Timer
 var _research_history_playing := false
 var _research_history_wait_started := 0
@@ -275,6 +287,15 @@ func _ready() -> void:
 					if not supported and _research_modes_enabled:
 						_on_research_modes_toggled(false)
 			)
+		if status_bar.has_signal("culture_knowledge_changed"):
+			status_bar.culture_knowledge_changed.connect(
+				func(supported: bool) -> void:
+					_culture_supported = supported
+					_culture_source.set_supported(supported)
+					_ui.set_culture_supported(supported)
+					if not supported and _culture_enabled:
+						_on_culture_toggled(false)
+			)
 		if status_bar.has_signal("institutions_changed"):
 			status_bar.institutions_changed.connect(
 				func(supported: bool) -> void:
@@ -363,6 +384,25 @@ func _ready() -> void:
 	_ui.research_jump_requested.connect(_on_research_jump_requested)
 	_ui.institutions_jump_requested.connect(_on_institutions_jump_requested)
 	_ui.institutions_toggled.connect(_on_institutions_toggled)
+	_culture_view = CultureKnowledgeView.new()
+	_culture_source = CultureKnowledgeSource.new()
+	_culture_source.name = "CultureKnowledgeSource"
+	add_child(_culture_source)
+	_culture_source.configure(
+		Origin.resolve(), func(capability: String) -> String: return _session._token_for(capability)
+	)
+	_culture_source.state_changed.connect(_on_culture_changed)
+	_culture_source.set_credentials(
+		_session._token_for("debug") != "", _session._token_for("inspection") != ""
+	)
+	_ui.culture_knowledge_toggled.connect(_on_culture_toggled)
+	_ui.culture_family_changed.connect(_on_culture_family)
+	_ui.culture_view_changed.connect(_on_culture_view_changed)
+	_ui.culture_trait_selected.connect(_on_culture_trait)
+	_ui.culture_section_changed.connect(_on_culture_section)
+	_ui.culture_play_toggled.connect(_on_culture_play)
+	_ui.culture_retry_requested.connect(_on_culture_retry)
+	_ui.culture_knowledge_closed.connect(func() -> void: _on_culture_toggled(false))
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(
 		func() -> void: ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
@@ -3382,3 +3422,100 @@ func _rebuild_diplomacy_conflict_layout() -> void:
 			}
 		)
 	)
+
+func _on_culture_toggled(enabled: bool) -> void:
+	_culture_enabled = enabled
+	if not enabled:
+		_culture_source.clear("closed")
+		_ui.set_culture_visible(false)
+		return
+	if not _culture_supported:
+		_ui.set_culture_visible(false)
+		return
+	_culture_source.set_enabled(true)
+	_culture_source.set_context(
+		_session.run_id, _session._http_epoch, _session._credential_generation
+	)
+	_culture_source.set_credentials(
+		_session._token_for("debug") != "", _session._token_for("inspection") != ""
+	)
+	_ui.set_culture_visible(true)
+	_request_culture("boundaries")
+
+
+func _on_culture_family(family: String) -> void:
+	_culture_family = family
+	_culture_view.select_family(family)
+	_culture_trait = ""
+	_request_culture("traits")
+
+
+func _on_culture_view_changed(view: String, owner_id: String) -> void:
+	_culture_view_name = view
+	_culture_owner = owner_id
+	_culture_view.select_view(view)
+	_culture_view.select_owner(owner_id)
+	_culture_source.set_scope({
+		"view": view, "family": _culture_family,
+		"owner_id": owner_id if view == "agent" else null,
+	})
+	_request_culture("traits")
+
+
+func _on_culture_section(section: String) -> void:
+	_request_culture(section)
+
+
+func _on_culture_trait(trait_id: String) -> void:
+	_culture_trait = trait_id
+	_request_culture("distribution")
+
+
+func _on_culture_retry() -> void:
+	_request_culture("traits")
+
+
+func _on_culture_play(running: bool) -> void:
+	if not running:
+		_ui.set_culture_playing(false)
+		return
+	if not _session.history_mode_changed.get_connections().is_empty():
+		# Playback remains explicit; the controller requests exact boundaries.
+		pass
+	_ui.set_culture_playing(true)
+
+
+func _request_culture(section: String) -> void:
+	if not _culture_enabled:
+		return
+	var intent := {
+		"section": section,
+		"family": _culture_family,
+		"view": _culture_view_name,
+		"owner_id": _culture_owner if _culture_view_name == "agent" else null,
+		"boundary": _culture_boundary if _culture_boundary > 0 else null,
+		"revision": _culture_revision if _culture_revision != "" else null,
+		"limit": 25,
+	}
+	if _culture_trait != "" and section in ["distribution", "lineage"]:
+		intent["trait_id"] = _culture_trait
+	_culture_source.request_page(intent)
+
+
+func _on_culture_changed(state: Dictionary) -> void:
+	if state.is_empty():
+		return
+	_culture_view.apply_page(state)
+	_culture_revision = str(state.get("revision", _culture_revision))
+	if state.get("boundary", null) != null:
+		_culture_boundary = int(state["boundary"])
+	if str(state.get("section", "")) == "traits":
+		_ui.apply_culture_traits(_culture_view.rows(), str(state.get("coverage", "")))
+	elif str(state.get("section", "")) == "lineage":
+		var rows: Array = _culture_view.lineage_rows()
+		if not rows.is_empty():
+			var detail: Dictionary = _culture_view.inspect_lineage(rows[0])
+			_ui.apply_culture_detail(
+				str(detail.get("target", "")), str(detail.get("badge", ""))
+			)
+

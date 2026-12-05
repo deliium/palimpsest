@@ -5,6 +5,7 @@ signal v4_representations_changed(supported: bool)
 signal diplomacy_conflict_changed(supported: bool)
 signal research_modes_changed(supported: bool)
 signal institutions_changed(supported: bool)
+signal culture_knowledge_changed(supported: bool)
 
 const ObserverLog := preload("res://scripts/log.gd")
 const Origin := preload("res://scripts/net/origin.gd")
@@ -201,6 +202,11 @@ func _emit_v4_support(lines: Dictionary) -> void:
 		== "observer-institutions-v1"
 	)
 	institutions_changed.emit(institutions)
+	var culture := (
+		str(lines.get("observer_culture_knowledge_protocol", ""))
+		== "observer-culture-knowledge-v1"
+	)
+	culture_knowledge_changed.emit(culture)
 
 
 func _count(lines: Dictionary, key: String) -> int:

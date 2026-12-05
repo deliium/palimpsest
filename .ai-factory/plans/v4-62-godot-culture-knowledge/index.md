@@ -109,8 +109,8 @@ Authority: The original request controls scope. `AGENTS.md`, `.ai-factory/RULES.
 
 ### Phase 3: Godot culture and knowledge workspace
 
-- [ ] Task 7: Implement strict scoped transport and clearing ([details](phase-03-godot-explorer.md#task-7-implement-strict-scoped-transport-and-clearing)) (depends on 6)
-- [ ] Task 8: Build trait selection distribution and lineage views ([details](phase-03-godot-explorer.md#task-8-build-trait-selection-distribution-and-lineage-views)) (depends on 7)
+- [x] Task 7: Implement strict scoped transport and clearing ([details](phase-03-godot-explorer.md#task-7-implement-strict-scoped-transport-and-clearing)) (depends on 6)
+- [x] Task 8: Build trait selection distribution and lineage views ([details](phase-03-godot-explorer.md#task-8-build-trait-selection-distribution-and-lineage-views)) (depends on 7)
 - [ ] Task 9: Play exact historical diffusion samples ([details](phase-03-godot-explorer.md#task-9-play-exact-historical-diffusion-samples)) (depends on 8)
 
 ### Phase 4: Durable and real-browser qualification

@@ -8,7 +8,6 @@ signal request_finished(request: Dictionary)
 
 const Models := preload("res://scripts/protocol/culture_knowledge_models.gd")
 const HttpClient := preload("res://scripts/net/http_client.gd")
-const ObserverUrls := preload("res://scripts/net/urls.gd")
 const ObserverLog := preload("res://scripts/log.gd")
 
 const MAX_BODY := 262144

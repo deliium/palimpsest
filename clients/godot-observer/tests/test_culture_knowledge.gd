@@ -2,6 +2,10 @@ extends RefCounted
 
 const Models := preload("res://scripts/protocol/culture_knowledge_models.gd")
 const Source := preload("res://scripts/net/culture_knowledge_source.gd")
+const ViewModel := preload("res://scripts/presentation/culture_knowledge_view.gd")
+const CulturePanel := preload("res://scripts/ui/culture_knowledge_panel.gd")
+const Layer := preload("res://scripts/view/culture_knowledge_layer.gd")
+const Controller := preload("res://scripts/presentation/culture_history_controller.gd")
 
 const RUN := "run-v462"
 const REV := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -16,6 +20,10 @@ func run() -> Array:
 	_rejects_future_trait(failures)
 	_rejects_bad_macro_class(failures)
 	_source_clears_on_scope_change(failures)
+	_view_badges_and_unplaced(failures)
+	_panel_opens_and_applies(failures)
+	_controller_requests_and_advances(failures)
+	_layer_keeps_unplaced(failures)
 	return failures
 
 
@@ -120,7 +128,80 @@ func _source_clears_on_scope_change(failures: Array) -> void:
 	source.set_context(RUN, 1, 1)
 	source.set_credentials(true, true)
 	source.set_scope({"view": "researcher", "family": "technology_diffusion", "owner_id": null, "revision": REV})
-	var first := source.state_snapshot()
+	var first: Dictionary = source.state_snapshot()
 	source.set_scope({"view": "researcher", "family": "vocabulary", "owner_id": null, "revision": REV})
 	_expect(failures, first.is_empty() and source.state_snapshot().is_empty(), "scope clear")
 	source.free()
+
+
+func _view_badges_and_unplaced(failures: Array) -> void:
+	var view: RefCounted = ViewModel.new()
+	view.apply_page({
+		"family": "technology_diffusion", "view": "researcher",
+		"boundary": 32, "revision": REV, "section": "distribution",
+		"coverage": "complete", "trait_id": TRAIT,
+		"rows": [{
+			"id": "distribution:technology_diffusion:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+			"evidence_class": "ANALYTICAL", "axis": "geographic",
+			"anchor_kind": "location", "anchor_id": "loc-a", "count": 2,
+			"relation": "present", "trait_id": TRAIT,
+		}],
+	})
+	var placed: Dictionary = view.place({"loc-a": Vector2(10, 20)})
+	_expect(failures, (placed["placed"] as Array).size() == 1, "placed culture marker")
+	_expect(failures, int(placed["unplaced"]) == 0, "no unplaced")
+	view.select_family("ideology_like_clusters")
+	view.apply_page({
+		"family": "ideology_like_clusters", "view": "researcher",
+		"boundary": 32, "revision": REV, "section": "traits",
+		"coverage": "complete", "trait_id": null,
+		"rows": [{"id": TRAIT, "evidence_class": "ANALYTICAL", "label": "cluster", "first_boundary": 32, "descriptor": null}],
+	})
+	var row: Dictionary = (view.rows() as Array)[0]
+	_expect(failures, view.badge(row) == "ANALYTICAL", "macro badge")
+	view.select_family("technology_diffusion")
+	view.apply_page({
+		"family": "technology_diffusion", "view": "researcher",
+		"boundary": 32, "revision": REV, "section": "distribution",
+		"coverage": "complete", "trait_id": TRAIT,
+		"rows": [{
+			"id": "distribution:technology_diffusion:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+			"evidence_class": "ANALYTICAL", "axis": "geographic",
+			"anchor_kind": null, "anchor_id": null, "count": 3,
+			"relation": "present", "trait_id": TRAIT,
+		}],
+	})
+	_expect(failures, int(view.place({})["unplaced"]) == 3, "unplaced preserved")
+
+
+func _panel_opens_and_applies(failures: Array) -> void:
+	var panel: Control = CulturePanel.new()
+	panel._ready()
+	panel.open("researcher", "")
+	panel.apply_traits([{"id": TRAIT, "label": "grain", "evidence_class": "ANALYTICAL"}], "complete")
+	panel.apply_detail("grain", "ANALYTICAL")
+	_expect(failures, panel.visible, "panel opens")
+	panel.clear()
+	_expect(failures, panel.visible, "clear keeps panel open")
+	panel.free()
+
+
+func _controller_requests_and_advances(failures: Array) -> void:
+	var controller: RefCounted = Controller.new()
+	var requested: Array = []
+	controller.step_requested.connect(func(boundary: int, _id: int) -> void: requested.append(boundary))
+	controller.configure(32, [32, 64, 96], REV)
+	controller.start()
+	_expect(failures, requested == [32], "first sample requested")
+	controller.acknowledge(1, true)
+	_expect(failures, requested == [32, 64], "second sample requested")
+	controller.pause()
+
+
+func _layer_keeps_unplaced(failures: Array) -> void:
+	var layer: Node2D = Layer.new()
+	layer.set_frame(RUN, "layout", 32)
+	layer.set_data([{"position": Vector2(4, 5), "count": 1, "badge": "ANALYTICAL"}], 2)
+	_expect(failures, layer.unplaced_count() == 2, "layer unplaced")
+	layer.clear()
+	layer.free()

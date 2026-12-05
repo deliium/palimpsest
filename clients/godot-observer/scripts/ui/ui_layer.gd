@@ -123,11 +123,21 @@ signal institutions_organization_selected(organization_id: String)
 signal institutions_tab_selected(tab: String)
 signal institutions_jump_requested(tick: int, sequence: int)
 signal institutions_closed
+signal culture_knowledge_toggled(enabled: bool)
+signal culture_family_changed(family: String)
+signal culture_view_changed(view: String, owner_id: String)
+signal culture_trait_selected(trait_id: String)
+signal culture_section_changed(section: String)
+signal culture_play_toggled(running: bool)
+signal culture_retry_requested
+signal culture_knowledge_closed
 
 var _live_tick := 0
 var _selected_id := ""
 var _population_enabled := false
 var _institutions_supported := false
+var _culture_supported := false
+var _culture_panel: Control
 
 
 func _ready() -> void:
@@ -246,6 +256,47 @@ func _ready() -> void:
 			status_row.add_child(toggle)
 			status_row.move_child(toggle, 0)
 			call_deferred("_log_institutions_toggle", toggle)
+	var culture_panel = get_node_or_null("CultureKnowledgePanel")
+	if culture_panel == null:
+		var culture_script: Script = load("res://scripts/ui/culture_knowledge_panel.gd")
+		if culture_script != null:
+			culture_panel = culture_script.new()
+			culture_panel.name = "CultureKnowledgePanel"
+			add_child(culture_panel)
+	if culture_panel != null:
+		_culture_panel = culture_panel
+		culture_panel.closed.connect(func() -> void: culture_knowledge_closed.emit())
+		culture_panel.family_changed.connect(
+			func(family: String) -> void: culture_family_changed.emit(family)
+		)
+		culture_panel.view_changed.connect(
+			func(view: String, owner_id: String) -> void:
+				culture_view_changed.emit(view, owner_id)
+		)
+		culture_panel.trait_selected.connect(
+			func(trait_id: String) -> void: culture_trait_selected.emit(trait_id)
+		)
+		culture_panel.section_changed.connect(
+			func(section: String) -> void: culture_section_changed.emit(section)
+		)
+		culture_panel.play_toggled.connect(
+			func(running: bool) -> void: culture_play_toggled.emit(running)
+		)
+		culture_panel.retry_requested.connect(
+			func() -> void: culture_retry_requested.emit()
+		)
+		var culture_row = $StatusBar.get_node_or_null("Column/Row")
+		if culture_row != null and culture_row.get_node_or_null("CultureKnowledgeToggle") == null:
+			var culture_toggle := Button.new()
+			culture_toggle.name = "CultureKnowledgeToggle"
+			culture_toggle.text = "Culture"
+			culture_toggle.toggle_mode = true
+			culture_toggle.pressed.connect(
+				func() -> void: culture_knowledge_toggled.emit(culture_toggle.button_pressed)
+			)
+			culture_panel.closed.connect(func() -> void: culture_toggle.button_pressed = false)
+			culture_row.add_child(culture_toggle)
+			culture_row.move_child(culture_toggle, 0)
 	var economy_panel = get_node_or_null("EconomyPanel")
 	if economy_panel != null:
 		economy_panel.filter_changed.connect(
@@ -1188,6 +1239,44 @@ func set_institutions_visible(enabled: bool) -> void:
 	var toggle := get_node_or_null("StatusBar/Column/Row/InstitutionsToggle")
 	if toggle is Button:
 		toggle.button_pressed = enabled
+
+
+func set_culture_supported(supported: bool) -> void:
+	_culture_supported = supported
+	if not supported and _culture_panel != null:
+		_culture_panel.visible = false
+
+
+func set_culture_visible(value: bool) -> void:
+	if _culture_panel != null:
+		if value:
+			_culture_panel.open("researcher", "")
+		else:
+			_culture_panel.close()
+
+
+func culture_visible() -> bool:
+	return _culture_panel != null and _culture_panel.visible
+
+
+func apply_culture_traits(rows: Array, coverage: String) -> void:
+	if _culture_panel != null:
+		_culture_panel.apply_traits(rows, coverage)
+
+
+func apply_culture_detail(text: String, badge: String) -> void:
+	if _culture_panel != null:
+		_culture_panel.apply_detail(text, badge)
+
+
+func set_culture_playing(playing: bool) -> void:
+	if _culture_panel != null:
+		_culture_panel.set_playing(playing)
+
+
+func clear_culture_knowledge() -> void:
+	if _culture_panel != null:
+		_culture_panel.clear()
 
 
 func _log_institutions_toggle(toggle: Button) -> void:

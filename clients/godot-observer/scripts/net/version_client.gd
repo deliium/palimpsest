@@ -78,6 +78,9 @@ static func lines_from_body(body: Variant) -> Dictionary:
 	var institutions := str(
 		body.get("observer_institutions_protocol", "")
 	).strip_edges()
+	var culture := str(
+		body.get("observer_culture_knowledge_protocol", "")
+	).strip_edges()
 	return {
 		"ok": true,
 		"application_version": application,
@@ -90,5 +93,6 @@ static func lines_from_body(body: Variant) -> Dictionary:
 		"observer_representation_protocols": representations,
 		"observer_research_modes_protocol": research_modes,
 		"observer_institutions_protocol": institutions,
+		"observer_culture_knowledge_protocol": culture,
 		"observer_layout_version": layout,
 	}

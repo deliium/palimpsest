@@ -285,7 +285,7 @@ static func _scope(expected: Dictionary) -> Dictionary:
 	return {"ok": true, "error": ""}
 
 
-static func _exact_keys(value: Dictionary, keys: Array[String]) -> bool:
+static func _exact_keys(value: Dictionary, keys: Array) -> bool:
 	if value.size() != keys.size():
 		return false
 	for key in keys:
@@ -339,10 +339,10 @@ static func _is_trait_id(value: Variant) -> bool:
 
 
 static func _is_row_id(value: String, section: String) -> bool:
-	var prefix := {
+	var prefix: String = str({
 		"boundaries": "boundary:", "traits": "trait:",
 		"distribution": "distribution:", "lineage": "lineage:",
-	}[section]
+	}[section])
 	if not value.begins_with(prefix):
 		return false
 	var parts := value.split(":")
