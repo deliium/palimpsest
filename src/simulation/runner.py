@@ -5959,6 +5959,79 @@ class SimulationRunner:
             missing_prefix_through=self._cultural_missing_prefix_through,
         )
 
+    async def export_observer_culture_boundary(self) -> object:
+        """Export one bounded, metadata-only culture source boundary.
+
+        This is a trusted experiment seam. It reads narrow owner ledgers and the
+        detached physical roster; it never exports fork state, memories,
+        prompts, commands, or events, and it never advances a tick.
+        """
+
+        from simulation.observer_culture_source import build_observer_culture_source
+
+        await self._assert_finalized_boundary_ready(allow_terminal=True)
+        boundary_tick = self._ticks_committed
+        state_revision = self._engine.revision.value
+        unavailable: list[str] = []
+        cultural = None
+        try:
+            cultural = self._build_cultural_boundary(boundary_tick)
+        except Exception:
+            unavailable.extend(
+                (
+                    "technology_diffusion",
+                    "cultural_narratives",
+                    "vocabulary",
+                )
+            )
+            _LOG.warning(
+                "observer_culture_source_unavailable run_id=%s boundary=%s "
+                "source=cultural reason=capture_failed",
+                self._run_id.value,
+                boundary_tick,
+            )
+        ledgers: dict[str, tuple[object, ...]] = {}
+        for source, export in (
+            ("scientific_models", self.export_scientific_model_ledgers),
+            ("social_norms", self.export_social_norm_ledgers),
+            ("social_conventions", self.export_social_convention_ledgers),
+            ("formal_rules", self.export_formal_rule_ledgers),
+        ):
+            try:
+                ledgers[source] = tuple(export())
+            except Exception:
+                ledgers[source] = ()
+                unavailable.append(source)
+                _LOG.warning(
+                    "observer_culture_source_unavailable run_id=%s boundary=%s "
+                    "source=%s reason=capture_failed",
+                    self._run_id.value,
+                    boundary_tick,
+                    source,
+                )
+        source = build_observer_culture_source(
+            run_id=self._run_id.value,
+            boundary_tick=boundary_tick,
+            state_revision=state_revision,
+            cultural=cultural,
+            scientific_models=ledgers["scientific_models"],
+            social_norms=ledgers["social_norms"],
+            social_conventions=ledgers["social_conventions"],
+            formal_rules=ledgers["formal_rules"],
+            registrations=tuple(self._engine.ordered_registrations),
+            bodies=tuple(self._engine.detached_bodies()),
+            unavailable=tuple(sorted(set(unavailable))),
+        )
+        _LOG.info(
+            "observer_culture_boundary_exported run_id=%s boundary=%s "
+            "owners=%s unavailable_sources=%s",
+            self._run_id.value,
+            boundary_tick,
+            len(source.placements),
+            len(set(unavailable)),
+        )
+        return source
+
     def _mark_cultural_capture_failure(self, boundary_tick: int, code: str) -> None:
         if self._cultural_capture_failed:
             return

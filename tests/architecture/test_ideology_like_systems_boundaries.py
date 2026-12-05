@@ -90,6 +90,7 @@ def test_only_trusted_experiments_import_capture() -> None:
     allowed = {
         SRC / "experiments" / "ideology_like_systems_capture.py",
         SRC / "experiments" / "__init__.py",
+        SRC / "experiments" / "observer_culture_knowledge_capture.py",
     }
     for path in SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
