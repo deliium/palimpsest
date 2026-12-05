@@ -1241,3 +1241,32 @@ and exact Jump signaling. The restricted lane proves zero privileged
 institution requests and unchanged ordinary inspection. The retained-evidence lane covers resources,
 procedures, decisions, two role holders, split and merge lineage, competing
 attributed case statuses, missing-revision rejection and `no-store` on errors.
+
+### V4-62 culture and knowledge verification
+
+```bash
+uv run --frozen --python 3.12.14 pytest -q \
+  tests/unit/test_observer_culture_knowledge_publication.py \
+  tests/unit/test_observer_culture_knowledge_capture.py \
+  tests/unit/test_observer_culture_knowledge_compilation.py \
+  tests/unit/test_observer_culture_knowledge_store.py \
+  tests/unit/test_observer_culture_knowledge_native.py \
+  tests/unit/test_observer_culture_api.py \
+  tests/unit/test_observer_culture_route.py \
+  tests/architecture/test_observer_culture_boundaries.py
+PALIMPSEST_TEST_DATABASE_URL=postgresql+asyncpg://.../palimpsest_test \
+  uv run --frozen --python 3.12.14 pytest -m integration -q \
+  tests/integration/test_observer_culture_knowledge_publication.py
+uv run --frozen --python 3.12.14 ruff check src tests
+uv run --frozen --python 3.12.14 mypy src
+uv run --frozen --python 3.12.14 lint-imports
+"${GODOT_BIN}" --headless --editor --path clients/godot-observer --quit
+"${GODOT_BIN}" --headless --path clients/godot-observer --script res://tests/run_protocol.gd
+docker build --target observer-export --output type=local,dest=/tmp/opencode/v4-62-observer-web .
+```
+
+Status at implementation: backend unit/architecture and durable PostgreSQL lanes
+passed. The Godot parser/source/view/panel/layer/controller files and
+`test_culture_knowledge.gd` were added but not executed because `GODOT_BIN` was
+not configured. Compose/browser qualification and the real export lane remain
+unexecuted and do not count as certification.

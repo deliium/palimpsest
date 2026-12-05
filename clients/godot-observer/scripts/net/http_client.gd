@@ -37,6 +37,11 @@ const SAFE_ERROR_CODES := [
 	"lineage_storage_unavailable",
 	"lineage_writer_busy",
 	"observer_demographics_response_too_large",
+	"observer_culture_boundary_mismatch",
+	"observer_culture_disabled",
+	"observer_culture_revision_changed",
+	"observer_culture_scope_unavailable",
+	"observer_culture_source_invalid",
 	"observer_event_not_found",
 	"observer_relationships_unavailable",
 	"run_not_found",
@@ -196,6 +201,9 @@ static func error_reason(status: int, body: PackedByteArray) -> String:
 	if status == 404:
 		return "not_found"
 	if status == 409:
+		var conflict := safe_error_code(body)
+		if conflict in ["observer_culture_revision_changed", "observer_culture_boundary_mismatch"]:
+			return conflict
 		return "cursor_ahead"
 	if status == 410:
 		return "gone"

@@ -503,3 +503,45 @@ witness and the ordinary observer can display that event. List rows never expose
 a witness bit, witness-derived dates or event-scan counts; hidden and absent
 witnesses produce the same list response. The target response returns only
 `tick`, `sequence`, `event_type`, and `after_boundary`.
+
+## Culture and knowledge sidecar (V4-62)
+
+`GET /v1/simulations/{run_id}/observer/culture-knowledge` serves one bounded,
+revision-pinned section from a verified culture publication. The route is
+default-closed: it attaches only when
+`PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_ROOT` and
+`PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_CURSOR_KEY` (at least 32 UTF-8 bytes)
+are configured and `ObserverReadService` is available. `/version` advertises
+`observer-culture-knowledge-v1` only when the service is attached and debug is
+enabled.
+
+The seven closed families are `technology_diffusion`, `scientific_models`,
+`cultural_narratives`, `vocabulary`, `ideology_like_clusters`,
+`religion_like_clusters`, and `institutional_norms`. Views are `objective`,
+`researcher`, and `agent`; `agent` requires an exact `owner_id`. Sections are
+`boundaries`, `traits`, `distribution`, and `lineage`. `objective` requires
+`OBJECTIVE_INSPECTION`; `researcher` and `agent` require `SUBJECTIVE_DEBUG`.
+Agent-visible credentials grant no retained private rows.
+
+Rows use the closed `observer-culture-publication-v1` contract. Objective rows
+are physical observations, owner rows are `SUBJECTIVE`, and detached comparisons
+and every macro classification are `ANALYTICAL`. Distribution anchors are typed
+`location`/`region` or `agent`/`category`; unknown placements stay unplaced.
+Lineage rows carry native provenance and never connect samples by position,
+spelling, or time alone. Macro geography aggregates qualified support owners at
+an exact window endpoint and strips owner identities.
+
+Each page holds at most 25 rows and 256 KiB, uses a purpose-bound HMAC cursor,
+and returns `Cache-Control: no-store`. Revision mismatch returns
+`409 observer_culture_revision_changed`; journal mismatch returns
+`409 observer_culture_boundary_mismatch`; unknown or unretained scopes return
+`404 observer_culture_scope_unavailable`; corrupt or unprovable storage returns
+`503 observer_culture_source_invalid`. No live checkpoint fallback or nearby
+sample substitution is permitted.
+
+Only the explicit programmatic
+`research_runner.observer_culture_knowledge_composition` producer publishes this
+sidecar. It captures one ordinary finalized run, verifies every retained sample
+with replay, compiles the seven families, and writes the immutable filesystem
+artifact after scientific completion. Capture-off runs expose no reconstructed
+macro evidence.

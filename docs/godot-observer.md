@@ -695,3 +695,30 @@ Selecting, browsing tabs, changing lineage and changing the evidence boundary
 never seek, start or stop playback. The evidence pin survives ordinary playback
 and explicit jumps. Perspective entry, credential change, run change, protocol
 loss and panel close clear the workspace synchronously and ignore late replies.
+
+## Culture & Knowledge workspace (V4-62)
+
+The default-closed **Culture & Knowledge** panel opens only when `/version`
+advertises `observer-culture-knowledge-v1`. It offers the seven families, the
+`Objective`, `Researcher`, and `Selected agent` views, an exact sample label,
+trait search, evidence badges, a geographic/social distribution split, lineage
+inspection, and Play/Pause.
+
+Every visible macro classification reads **ANALYTICAL**. Private researcher
+rows read **SUBJECTIVE**; objective executions read **OBJECTIVE**. The map
+legend, trait list, social table, lineage inspector, and unplaced section all
+carry the same text badge. Unplaced evidence remains in the tables and is never
+guessed onto a body or location.
+
+Selecting a trait never seeks. Play starts at the first published sample and
+requests only exact full boundaries through the session history wrapper. Same
+tick requests that are already displayed complete locally; unrelated seeks are
+reported busy and are not overwritten. A scheduled evidence gap paints no
+markers, shows its closed reason, and dwells before continuing. Transport,
+revision, or frame failures stop playback until explicit retry.
+
+Opening with a selected perspective forces the culture scope to that owner and
+disables researcher-only macro families until perspective exits. Credential,
+run, source, layout, revision, and perspective changes clear rows, markers,
+selection, and continuations synchronously; late responses are ignored. The
+objective base frame is always separate from the attached culture evidence.

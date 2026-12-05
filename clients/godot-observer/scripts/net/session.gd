@@ -65,6 +65,7 @@ signal history_changed
 signal history_mode_changed(active: bool)
 signal history_state_changed(state: Dictionary)
 signal history_lane_changed(lane: String, state: Dictionary)
+signal culture_history_intent_finished(intent_id: String, boundary: int, outcome: String)
 signal diplomacy_conflict_changed(states: Dictionary)
 signal diplomacy_conflict_lineage_changed(lineage: Dictionary)
 signal research_modes_changed(states: Dictionary)
@@ -1812,6 +1813,23 @@ func seek_history_tick(tick_value: Variant, intent_id: String = "") -> void:
 	_accept_history_target(tick_value, true, intent_id)
 
 
+func request_culture_history_tick(boundary: int, intent_id: String) -> String:
+	if not _history_mode or intent_id.is_empty():
+		return "rejected"
+	if boundary < 0:
+		return "rejected"
+	if boundary == _history_displayed_tick and _history_state == "ready" and _history_intent.is_empty():
+		return "already_displayed"
+	if not _history_intent.is_empty() or not _history_pending.is_empty():
+		if str(_history_intent.get("id", "")) == intent_id or str(_history_pending.get("intent_id", "")) == intent_id:
+			return "queued"
+		return "busy"
+	_accept_history_target(boundary, true, intent_id)
+	if str(_history_intent.get("id", "")) == intent_id or str(_history_pending.get("intent_id", "")) == intent_id:
+		return "queued"
+	return "rejected"
+
+
 func cancel_research_history_intent(intent_id: String) -> void:
 	if intent_id.is_empty():
 		return
@@ -1829,6 +1847,10 @@ func queue_history_tick(tick_value: Variant, immediate: bool = false) -> void:
 func _accept_history_target(tick_value: Variant, immediate: bool, intent_id: String) -> void:
 	if not _history_mode:
 		return
+	if not _history_intent.is_empty() and str(_history_intent.get("id", "")).begins_with("culture-") and not intent_id.begins_with("culture-"):
+		_retire_history_intent("culture_cancelled", false)
+	if not _history_pending.is_empty() and str(_history_pending.get("intent_id", "")).begins_with("culture-") and not intent_id.begins_with("culture-"):
+		history_state_changed.emit(history_runtime_snapshot())
 	var parsed := HistoryTimelineModel.tick_value(tick_value)
 	if not bool(parsed.get("ok", false)):
 		_fail_history_target("invalid_tick")
@@ -1973,6 +1995,7 @@ func _retire_history_intent(reason: String, failed: bool) -> void:
 		set_history_pending_seek(false)
 		return
 	var target := int(_history_intent.get("tick", -1))
+	var retired_id := str(_history_intent.get("id", ""))
 	_history_intent = {}
 	set_history_pending_seek(false)
 	if failed:
@@ -1984,6 +2007,12 @@ func _retire_history_intent(reason: String, failed: bool) -> void:
 		_history_state = "ready"
 		_history_reason = ""
 	_emit_history_state()
+	if retired_id.begins_with("culture-"):
+		culture_history_intent_finished.emit(
+			retired_id,
+			target,
+			"rejected" if failed else "accepted",
+		)
 	if not _history_pending.is_empty():
 		_dispatch_history_target()
 

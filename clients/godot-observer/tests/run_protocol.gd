@@ -80,6 +80,7 @@ const SUITES: Array[String] = [
 	"res://tests/test_institutions_source.gd",
 	"res://tests/test_institutions_view.gd",
 	"res://tests/test_institutions_panel.gd",
+	"res://tests/test_culture_knowledge.gd",
 ]
 
 
