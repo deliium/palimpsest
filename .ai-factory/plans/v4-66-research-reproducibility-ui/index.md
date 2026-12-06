@@ -146,7 +146,7 @@ Authority: The original request defines coverage and audience. `AGENTS.md`, `.ai
 
 ### Phase 4: Navigation and qualification
 - [x] Task 10: Preserve exact Godot and Research UI navigation ([details](phase-04-navigation-qualification.md#task-10-preserve-exact-godot-and-research-ui-navigation)) (depends on 7, 8, 9)
-- [ ] Task 11: Qualify real runs and prove launch coverage ([details](phase-04-navigation-qualification.md#task-11-qualify-real-runs-and-prove-launch-coverage)) (depends on 6, 7, 8, 9, 10)
+- [x] Task 11: Qualify real runs and prove launch coverage ([details](phase-04-navigation-qualification.md#task-11-qualify-real-runs-and-prove-launch-coverage)) (depends on 6, 7, 8, 9, 10)
 - [x] Task 12: Document reproducibility and research interpretation ([details](phase-04-navigation-qualification.md#task-12-document-reproducibility-and-research-interpretation)) (depends on 11)
 
 ## Commit Plan
