@@ -157,6 +157,7 @@ var request_log: Array = []
 var _playing := false
 var _play_timer: Timer
 var _pending_deeplink := {}
+var _deeplink_probe_pending := {}
 var _pending_focus := {}
 var research_focus = null
 var _pending_switch_seek := {}
@@ -1775,6 +1776,7 @@ func enter_history() -> void:
 	_seek_serial += 1
 	_seek_meta.clear()
 	_pending_deeplink = {}
+	_deeplink_probe_pending = {}
 	_pending_focus = {}
 	_cancel_http("history_entry")
 	if history != null:
@@ -2190,6 +2192,7 @@ func _teardown_source() -> void:
 	_gap_events = 0
 	_reconnect_pending = false
 	_pending_deeplink = {}
+	_deeplink_probe_pending = {}
 	_pending_focus = {}
 	if research_focus != null:
 		research_focus.clear("switch_run")
@@ -2689,10 +2692,31 @@ func _apply_pending_deeplink() -> void:
 	if _pending_deeplink.is_empty():
 		return
 	var pending: Dictionary = _pending_deeplink.duplicate(true)
-	_pending_deeplink = {}
 	var tick = pending.get("tick", null)
 	var sequence = pending.get("sequence", null)
 	var event_id := str(pending.get("event_id", ""))
+	if tick != null and sequence != null and not event_id.is_empty():
+		_deeplink_probe_pending = pending
+		var probe_query := {
+			"from_tick": int(tick),
+			"to_tick": int(tick),
+			"limit": 1,
+		}
+		if int(sequence) > 0:
+			probe_query["after_tick"] = int(tick)
+			probe_query["after_sequence"] = int(sequence) - 1
+		_pending_deeplink = {}
+		ObserverLog.info(
+			"session",
+			"deeplink_probe tick=%s sequence=%s event_id=%s" % [
+				int(tick),
+				int(sequence),
+				event_id,
+			],
+		)
+		_request("deeplink_probe", probe_query, -1)
+		return
+	_pending_deeplink = {}
 	if tick != null and sequence != null:
 		ObserverLog.info(
 			"session",
@@ -2833,6 +2857,7 @@ func _request(
 		or kind == "focus_events"
 		or kind == "focus_seek"
 		or kind == "focus_probe"
+		or kind == "deeplink_probe"
 	):
 		route_name = "events"
 	if kind.begins_with("state"):
@@ -3266,8 +3291,41 @@ func _on_http(route: String, status: int, body: Variant, reason_code: String) ->
 		_catch_up_applied = 0
 		_continue_catch_up()
 		return
-	if kind == "events_window":
-		var window = Protocol.parse_event_page(body)
+	if kind == "deeplink_probe":
+		var probed = Protocol.parse_event_page(body)
+		if not probed.ok:
+			_deeplink_probe_pending = {}
+			ObserverLog.error(
+				"session",
+				"deeplink_unavailable reason_code=%s" % probed.reason_code,
+			)
+			status_changed.emit("deeplink_unavailable", "Occurrence proof unavailable")
+			return
+		var probe_pending: Dictionary = _deeplink_probe_pending.duplicate(true)
+		_deeplink_probe_pending = {}
+		if probe_pending.is_empty():
+			return
+		var probe_tick := int(probe_pending.get("tick", 0))
+		var probe_sequence := int(probe_pending.get("sequence", 0))
+		var probe_id := str(probe_pending.get("event_id", ""))
+		var proved_event: Variant = null
+		for event in probed.value.events:
+			if (
+				str(event.event_id) == probe_id
+				and int(event.tick) == probe_tick
+				and int(event.sequence) == probe_sequence
+			):
+				proved_event = event
+				break
+		if proved_event == null:
+			ObserverLog.error("session", "deeplink_unavailable reason_code=occurrence_mismatch")
+			status_changed.emit("deeplink_unavailable", "Occurrence not proved")
+			return
+		if bool(probe_pending.get("open_debugger", false)):
+			request_causal_trace(probe_id, probe_tick, probe_sequence)
+		seek_event(probe_tick, probe_sequence, proved_event)
+		return
+	if kind == "events_window":		var window = Protocol.parse_event_page(body)
 		if not window.ok:
 			ObserverLog.error("session", "seek_failed reason_code=%s" % window.reason_code)
 			return
