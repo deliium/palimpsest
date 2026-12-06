@@ -95,6 +95,8 @@ class GenerationalStack:
     institutions_root: Path | None = None
     culture_knowledge_root: Path | None = None
     comparison_root: Path | None = None
+    research_audit_root: Path | None = None
+    research_report_root: Path | None = None
     compose_files: tuple[Path, ...] = (COMPOSE_FILE,)
 
 
@@ -160,6 +162,12 @@ def _generational_stack(
     comparison_root = tmp_path / "comparison"
     comparison_root.mkdir()
     comparison_root.chmod(0o777)
+    research_audit_root = tmp_path / "research-audit"
+    research_audit_root.mkdir()
+    research_audit_root.chmod(0o777)
+    research_report_root = tmp_path / "research-report"
+    research_report_root.mkdir()
+    research_report_root.chmod(0o777)
     control = secrets.token_urlsafe(32)
     inspection = secrets.token_urlsafe(32)
     debug = secrets.token_urlsafe(32)
@@ -184,9 +192,8 @@ def _generational_stack(
             "PALIMPSEST_OBSERVER_CULTURE_KNOWLEDGE_CURSOR_KEY": (
                 secrets.token_urlsafe(32)
             ),
-            "PALIMPSEST_OBSERVER_COMPARISON_CURSOR_KEY": (
-                secrets.token_urlsafe(32)
-            ),
+            "PALIMPSEST_OBSERVER_COMPARISON_CURSOR_KEY": (secrets.token_urlsafe(32)),
+            "PALIMPSEST_RESEARCH_CURSOR_KEY": secrets.token_urlsafe(32),
         }
     )
     env["PALIMPSEST_API_INSPECTION_CREDENTIAL"] = inspection
@@ -249,6 +256,9 @@ def _generational_stack(
         '      PALIMPSEST_OBSERVER_COMPARISON_ROOT: "/comparison"',
         "      PALIMPSEST_OBSERVER_COMPARISON_CURSOR_KEY: "
         '"${PALIMPSEST_OBSERVER_COMPARISON_CURSOR_KEY}"',
+        '      PALIMPSEST_RESEARCH_AUDIT_ROOT: "/research-audit"',
+        '      PALIMPSEST_RESEARCH_REPORT_ROOT: "/research-report"',
+        '      PALIMPSEST_RESEARCH_CURSOR_KEY: "${PALIMPSEST_RESEARCH_CURSOR_KEY}"',
     ]
     volume_lines: list[str] = []
     if lineage_enabled:
@@ -341,6 +351,14 @@ def _generational_stack(
             f"        source: {comparison_root}",
             "        target: /comparison",
             "        read_only: false",
+            "      - type: bind",
+            f"        source: {research_audit_root}",
+            "        target: /research-audit",
+            "        read_only: false",
+            "      - type: bind",
+            f"        source: {research_report_root}",
+            "        target: /research-report",
+            "        read_only: false",
         ]
     )
     if volume_lines:
@@ -403,6 +421,8 @@ def _generational_stack(
             institutions_root=institutions_root,
             culture_knowledge_root=culture_knowledge_root,
             comparison_root=comparison_root,
+            research_audit_root=research_audit_root,
+            research_report_root=research_report_root,
             compose_files=tuple(compose_files),
         )
     except Exception:
