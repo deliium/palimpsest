@@ -354,6 +354,7 @@ type = "protected"
 protected_modules = [
     "world._ambient",
     "world._measurement",
+    "world._causal_boundary",
     "world._disease",
     "world._ecological_resources",
     "world._disasters",
@@ -377,6 +378,7 @@ protected_modules = [
 allowed_importers = [
     "world._ambient",
     "world._measurement",
+    "world._causal_boundary",
     "world._disease",
     "world._ecological_resources",
     "world._disasters",
@@ -388,6 +390,7 @@ allowed_importers = [
     "simulation.engine",
     "simulation.bootstrap",
     "simulation.runner",
+    "simulation.replay",
     "simulation.disasters_resolve",
     "simulation.disasters_checkpoint",
     "world._state",

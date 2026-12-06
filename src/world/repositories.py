@@ -23,6 +23,7 @@ __all__ = [
     "KnowledgeRepository",
     "RepositoryAccessMode",
     "RepositoryIndexEntry",
+    "RepositoryMembershipOverride",
     "RepositoryNeglectTransition",
     "RepositoryStatus",
     "advance_repository_neglect",
@@ -406,6 +407,27 @@ def advance_repository_neglect(
 
 
 @dataclass(frozen=True, slots=True)
+class RepositoryMembershipOverride:
+    """One sealed researcher eligibility override for a founder-list fixture.
+
+    This is physical access eligibility, not organization or institution
+    membership, and it is never persisted in the native repository roster.
+    """
+
+    repository_id: EntityId
+    entity_id: EntityId
+    operation: str
+
+    def __post_init__(self) -> None:
+        if type(self.repository_id) is not EntityId:
+            raise TypeError("RepositoryMembershipOverride.repository_id")
+        if type(self.entity_id) is not EntityId:
+            raise TypeError("RepositoryMembershipOverride.entity_id")
+        if self.operation not in {"add", "remove"}:
+            raise ValueError("RepositoryMembershipOverride.operation")
+
+
+@dataclass(frozen=True, slots=True)
 class KnowledgeRepositoriesRuleContext:
     """Ephemeral repository gates for evaluate/apply (not checkpointed).
 
@@ -427,12 +449,26 @@ class KnowledgeRepositoriesRuleContext:
     index_optional: bool
     max_entries_per_index_op: int
     allow_corrupt_entries: bool
+    membership_overrides: tuple[RepositoryMembershipOverride, ...] = ()
 
     def __post_init__(self) -> None:
         mode = require_repository_access_mode(
             self.default_access_mode, field_name="default_access_mode"
         )
         object.__setattr__(self, "default_access_mode", mode.value)
+        overrides = tuple(self.membership_overrides)
+        seen: set[tuple[str, str]] = set()
+        for override in overrides:
+            if type(override) is not RepositoryMembershipOverride:
+                raise TypeError(
+                    "membership_overrides entries must be "
+                    "RepositoryMembershipOverride"
+                )
+            key = (override.repository_id.value, override.entity_id.value)
+            if key in seen:
+                raise ValueError("duplicate membership override pair")
+            seen.add(key)
+        object.__setattr__(self, "membership_overrides", overrides)
         for name in (
             "deposit_requires_colocation",
             "retrieve_requires_colocation",

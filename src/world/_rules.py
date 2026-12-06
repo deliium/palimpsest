@@ -4839,7 +4839,15 @@ def _repository_access_check(
     if mode is RepositoryAccessMode.FOUNDER_LIST:
         # Dead founders remain on founder_ids when founder_list_survives_death
         # (list is never auto-pruned). Living non-founders are denied.
-        if actor_id not in repository.founder_ids:
+        allowed = actor_id in repository.founder_ids
+        for override in repository_context.membership_overrides:
+            if (
+                override.repository_id == repository.repository_id
+                and override.entity_id == actor_id
+            ):
+                allowed = override.operation == "add"
+                break
+        if not allowed:
             return _repository_reject(
                 kind,
                 RuleReason.REPOSITORY_ACCESS_DENIED,

@@ -7,6 +7,8 @@ inventory and never consume carry capacity.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 from collections.abc import Sequence
@@ -67,6 +69,7 @@ __all__ = [
     "RecordIntegrity",
     "artifact_kind_is_durable_capable",
     "artifact_kind_is_portable",
+    "marks_sha256",
     "require_artifact_content",
     "require_artifact_kind",
     "require_artifact_sequence",
@@ -134,6 +137,16 @@ def _fail(field_name: str, code: str) -> ValueError:
         code,
     )
     return ValueError(f"{field_name}: {code}")
+
+
+def marks_sha256(marks: tuple[str, ...]) -> str:
+    """Canonical digest of objective record marks for research comparisons."""
+    if not isinstance(marks, tuple):
+        raise TypeError("marks must be a tuple")
+    payload = json.dumps(
+        list(marks), sort_keys=False, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def artifact_kind_is_portable(kind: ArtifactKind) -> bool:

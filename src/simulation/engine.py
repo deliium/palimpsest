@@ -78,6 +78,7 @@ from simulation.randomness import (
     sample_destination_index,
     sample_weather_condition,
 )
+from world._causal_boundary import CausalBoundaryResult
 from world._operations import (
     BatchItemStatus,
     PendingBatch,
@@ -779,6 +780,8 @@ class WorldEngine:
     __slots__ = (
         "_artifacts_enabled",
         "_bootstrap",
+        "_causal_boundary_fingerprint",
+        "_causal_membership_overrides",
         "_collective_projects_active",
         "_collective_projects_idle_ticks",
         "_config",
@@ -1366,6 +1369,8 @@ class WorldEngine:
                 "(code=knowledge_repositories_requires_durable_records)"
             )
         self._knowledge_repositories_spec = knowledge_repositories_spec
+        self._causal_membership_overrides: tuple[object, ...] = ()
+        self._causal_boundary_fingerprint: str | None = None
         if (
             self._knowledge_repositories_spec is not None
             and not self._artifacts_enabled
@@ -2067,6 +2072,8 @@ class WorldEngine:
         engine._dependency_care_spec = None
         engine._durable_records_spec = None
         engine._knowledge_repositories_spec = None
+        engine._causal_membership_overrides = ()
+        engine._causal_boundary_fingerprint = None
         engine._dependency_need_registers = {}
         if snapshot.persistence_codec_version in {
             "v10",
@@ -6695,7 +6702,150 @@ class WorldEngine:
             index_optional=spec.index_policy.index_optional,
             max_entries_per_index_op=spec.index_policy.max_entries_per_index_op,
             allow_corrupt_entries=spec.index_policy.allow_corrupt_entries,
+            membership_overrides=tuple(
+                getattr(self, "_causal_membership_overrides", ())
+            ),
         )
+
+    def prepare_causal_fork_boundary(
+        self,
+        payload: object,
+        *,
+        fork_tick: Tick,
+        revision: WorldRevision,
+    ) -> CausalBoundaryResult:
+        """Apply exactly one trusted V4-65 treatment to an awaiting child base.
+
+        Called only on a freshly restored child, before ``from_fork_checkpoint``
+        and before any observation token. The method never emits an event, runs
+        an action, or edits owner state.
+        """
+        from simulation.causal_interventions import (
+            CausalInterventionError,
+            InterventionKind,
+            InterventionPayload,
+            payload_fingerprint,
+            validate_payload,
+        )
+        from world._causal_boundary import (
+            alter_institution_membership,
+            close_route,
+            destroy_archive,
+            destroy_technology_source,
+            introduce_disease,
+            preserve_technology_source,
+            remove_infrastructure,
+            remove_mediator,
+            replace_record_marks,
+        )
+
+        if type(payload) is not InterventionPayload:
+            raise CausalInterventionError("invalid_payload", "$.payload")
+        validate_payload(payload)
+        if type(fork_tick) is not Tick:
+            raise TypeError("fork_tick must be Tick")
+        if type(revision) is not WorldRevision:
+            raise TypeError("revision must be WorldRevision")
+        snap = self._snapshot
+        if snap.phase is not EnginePhase.AWAITING_OBSERVATION or snap.token is not None:
+            raise CausalInterventionError("wrong_stage", "$.stage")
+        if snap.tick.value != fork_tick.value or snap.world.state.revision != revision:
+            raise CausalInterventionError("boundary_mismatch", "$.boundary")
+        if self._causal_boundary_fingerprint is not None:
+            raise CausalInterventionError("second_application", "$.payload")
+        state = snap.world.state
+        kind = payload.kind
+        if kind is InterventionKind.CONTROL:
+            result = CausalBoundaryResult(state=state, status="applied")
+        elif kind is InterventionKind.DESTROY_ARCHIVE:
+            assert payload.repository_id is not None
+            result = destroy_archive(state, EntityId(payload.repository_id))
+        elif kind is InterventionKind.REMOVE_MEDIATOR:
+            assert payload.agent_id is not None
+            result = remove_mediator(state, entity_id=EntityId(payload.agent_id))
+        elif kind is InterventionKind.CLOSE_ROUTE:
+            assert payload.origin_id is not None and payload.destination_id is not None
+            result = close_route(
+                state,
+                origin_id=EntityId(payload.origin_id),
+                destination_id=EntityId(payload.destination_id),
+                tick=fork_tick.value,
+            )
+        elif kind is InterventionKind.INTRODUCE_DISEASE:
+            assert payload.agent_id is not None
+            spec = self._disease_mechanics
+            if spec is None:
+                raise CausalInterventionError("channel_inactive", "$.disease")
+            result = introduce_disease(
+                state,
+                agent_entity_id=EntityId(payload.agent_id),
+                tick=fork_tick.value,
+                latent_ticks=spec.latent_ticks,
+            )
+        elif kind is InterventionKind.REPLACE_RECORD_MARKS:
+            assert (
+                payload.artifact_id is not None
+                and payload.expected_marks_sha256 is not None
+            )
+            result = replace_record_marks(
+                state,
+                artifact_id=EntityId(payload.artifact_id),
+                expected_marks_sha256=payload.expected_marks_sha256,
+                replacement_marks=payload.replacement_marks,
+            )
+        elif kind is InterventionKind.REMOVE_INFRASTRUCTURE:
+            assert payload.asset_id is not None
+            result = remove_infrastructure(state, asset_id=EntityId(payload.asset_id))
+        elif kind is InterventionKind.ALTER_INSTITUTION_MEMBERSHIP:
+            assert payload.repository_id is not None and payload.agent_id is not None
+            assert payload.operation is not None
+            result = alter_institution_membership(
+                state,
+                repository_id=EntityId(payload.repository_id),
+                entity_id=EntityId(payload.agent_id),
+                operation=payload.operation,
+            )
+        elif kind is InterventionKind.TECHNOLOGY_SOURCE:
+            assert payload.artifact_id is not None and payload.mode is not None
+            artifact_id = EntityId(payload.artifact_id)
+            result = (
+                preserve_technology_source(state, artifact_id=artifact_id)
+                if payload.mode == "preserve"
+                else destroy_technology_source(state, artifact_id=artifact_id)
+            )
+        else:
+            raise CausalInterventionError("invalid_payload", "$.payload.kind")
+
+        if result.status == "applied":
+            self._snapshot = _EngineSnapshot(
+                world=World(self.world_id, result.state),
+                tick=snap.tick,
+                phase=snap.phase,
+                token=None,
+                observation_batch=snap.observation_batch,
+                resolution_history=snap.resolution_history,
+                event_history=snap.event_history,
+                prior_event_window=snap.prior_event_window,
+            )
+            if result.membership_override is not None:
+                self._causal_membership_overrides = (result.membership_override,)
+            self._causal_boundary_fingerprint = payload_fingerprint(payload)
+            _LOGGER.info(
+                "causal_boundary_applied kind=%s tick=%s status=%s",
+                kind.value,
+                fork_tick.value,
+                result.status,
+            )
+        else:
+            _LOGGER.debug(
+                "causal_boundary_not_applied kind=%s tick=%s status=%s "
+                "reason_code=%s",
+                kind.value,
+                fork_tick.value,
+                result.status,
+                result.reason_code,
+            )
+        return result
 
     def mark_repository_inaccessible(
         self,
