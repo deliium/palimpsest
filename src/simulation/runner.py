@@ -510,6 +510,7 @@ class RunnerDependencyFactories:
         "_credential_resolver",
         "_criterion_factory",
         "_journal",
+        "_llm_audit_sink",
         "_llm_max_concurrency",
         "_memory_factory",
         "_monotonic",
@@ -550,6 +551,7 @@ class RunnerDependencyFactories:
         criterion_factory: object | None = None,
         boundary_observer: object | None = None,
         recording_usage_sink: object | None = None,
+        llm_audit_sink: object | None = None,
         llm_max_concurrency: int = 1,
         retention_policy: RuntimeRetentionPolicy | None = None,
     ) -> None:
@@ -576,6 +578,11 @@ class RunnerDependencyFactories:
         self._criterion_factory = criterion_factory
         self._boundary_observer = boundary_observer
         self._recording_usage_sink = recording_usage_sink
+        if llm_audit_sink is not None and not callable(
+            getattr(llm_audit_sink, "record", None)
+        ):
+            raise TypeError("llm_audit_sink must expose record")
+        self._llm_audit_sink = llm_audit_sink
         self._llm_max_concurrency = llm_max_concurrency
         if retention_policy is None:
             retention_policy = RuntimeRetentionPolicy()
@@ -614,6 +621,10 @@ class RunnerDependencyFactories:
     @property
     def recording_usage_sink(self) -> object | None:
         return self._recording_usage_sink
+
+    @property
+    def llm_audit_sink(self) -> object | None:
+        return self._llm_audit_sink
 
     @property
     def retention_policy(self) -> RuntimeRetentionPolicy:
@@ -693,6 +704,7 @@ class RunnerDependencyFactories:
             criterion_factory=self._criterion_factory,
             boundary_observer=boundary_observer,
             recording_usage_sink=recording_usage_sink,
+            llm_audit_sink=self._llm_audit_sink,
             llm_max_concurrency=self._llm_max_concurrency,
             retention_policy=self._retention_policy,
         )
@@ -719,6 +731,7 @@ class RunnerDependencyFactories:
             criterion_factory=criterion_factory,
             boundary_observer=self._boundary_observer,
             recording_usage_sink=self._recording_usage_sink,
+            llm_audit_sink=self._llm_audit_sink,
             llm_max_concurrency=self._llm_max_concurrency,
             retention_policy=self._retention_policy,
         )
@@ -759,15 +772,33 @@ class RunnerDependencyFactories:
                 on_replay_consumed=self._recording_usage_callback(),
                 model_router=model_router,
                 integrity_guard=integrity_guard,
+                llm_audit_sink=self._llm_audit_sink,
             )
         from llm.factory import wrap_llm_concurrency
         from llm.routing import RoutedSelectionProvider
 
         if model_router is not None:
             provider = RoutedSelectionProvider(provider, model_router)
-        return wrap_llm_concurrency(  # type: ignore[return-value]
+        provider = wrap_llm_concurrency(  # type: ignore[return-value]
             provider, max_concurrency=self._llm_max_concurrency
         )
+        if self._llm_audit_sink is not None and self._provider_factory is None:
+            from llm.audit import AuditedLLMProvider, LLMAuditDeclaredMode
+
+            if settings.recording_policy not in _RECORDING_STORE_POLICIES:
+                declared = (
+                    LLMAuditDeclaredMode.DETERMINISTIC_FAKE
+                    if settings.recording_policy.value == "deterministic_fake"
+                    else LLMAuditDeclaredMode.LIVE
+                )
+                provider = AuditedLLMProvider(
+                    provider,
+                    sink=self._llm_audit_sink,
+                    declared_mode=declared,
+                    adapter=settings.adapter_kind.value,
+                    defaults=ProviderDefaults(temperature=settings.temperature),
+                )
+        return provider
 
     def create_memory_service(
         self,
@@ -2042,6 +2073,7 @@ def _default_provider(
     on_replay_consumed: object | None = None,
     model_router: ModelRouter | None = None,
     integrity_guard: object | None = None,
+    llm_audit_sink: object | None = None,
 ) -> AsyncCloseable:
     if settings.recording_policy is RecordingPolicy.DETERMINISTIC_FAKE:
         _LOG.info(
@@ -2115,6 +2147,8 @@ def _default_provider(
             ),
             integrity_guard=integrity_guard,
             on_replay_consumed=on_replay_consumed,  # type: ignore[arg-type]
+            adapter_name=settings.adapter_kind.value,
+            llm_audit_sink=llm_audit_sink,
         )
 
     if settings.adapter_kind is ProviderAdapterKind.DISABLED:

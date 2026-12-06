@@ -50,6 +50,8 @@ def wrap_recording_provider(
     require_exact_replay: bool = False,
     integrity_guard: object | None = None,
     on_replay_consumed: Callable[[ReplayConsumption], None] | None = None,
+    adapter_name: str | None = None,
+    llm_audit_sink: object | None = None,
 ) -> RecordingLLMProvider:
     """Wrap ``inner`` with a recording decorator using explicit composition args."""
     namespace_prefix = ""
@@ -80,4 +82,6 @@ def wrap_recording_provider(
         require_exact_replay=require_exact_replay,
         integrity_guard=integrity_guard,
         on_replay_consumed=on_replay_consumed,
+        adapter_name=adapter_name,
+        llm_audit_sink=llm_audit_sink,
     )

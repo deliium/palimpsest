@@ -5,9 +5,19 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, cast
 
+from llm.audit import (
+    LLM_AUDIT_RECEIPT_SCHEMA,
+    LLMAuditDeclaredMode,
+    LLMAuditOutcome,
+    LLMAuditReceipt,
+    LLMAuditRecordingReference,
+    LLMAuditReferenceVerification,
+    llm_audit_options_identity,
+)
 from llm.contracts import LLMProvider
 from llm.errors import LLMError, LLMErrorCode, RoutedReplayIntegrityError
 from llm.models import (
@@ -30,6 +40,7 @@ from llm.recording.cache_key import (
 )
 from llm.recording.codec import encode_exchange_record_bytes
 from llm.recording.models import (
+    LLM_EXCHANGE_SCHEMA_ID,
     ExchangeCorrelation,
     ExchangeEffectiveOptions,
     ExchangePromptRef,
@@ -54,6 +65,14 @@ _DIGEST_PREFIX: Final[int] = 12
 MonotonicClock = Callable[[], float]
 
 
+@dataclass(slots=True)
+class _AuditCall:
+    """Per-invocation audit state; never persisted or serialized."""
+
+    ordinal: int
+    emitted: bool = False
+
+
 class RecordingMode(StrEnum):
     """Provider-facing record / cache / replay modes (not runner policy)."""
 
@@ -71,10 +90,13 @@ class RecordingLLMProvider:
     """
 
     __slots__ = (
+        "_adapter_name",
+        "_audit_counter",
         "_cache_namespace",
         "_defaults",
         "_inner",
         "_integrity_guard",
+        "_llm_audit_sink",
         "_lookup_mode",
         "_mode",
         "_model_name",
@@ -103,9 +125,9 @@ class RecordingLLMProvider:
         model_router: ModelRouter | None = None,
         require_exact_replay: bool = False,
         integrity_guard: object | None = None,
-        on_replay_consumed: (
-            Callable[[ReplayConsumption], None] | None
-        ) = None,
+        on_replay_consumed: (Callable[[ReplayConsumption], None] | None) = None,
+        adapter_name: str | None = None,
+        llm_audit_sink: object | None = None,
     ) -> None:
         if not isinstance(mode, RecordingMode):
             raise TypeError("mode must be RecordingMode")
@@ -129,6 +151,14 @@ class RecordingLLMProvider:
             raise TypeError("integrity_guard must expose mark_failed")
         if on_replay_consumed is not None and not callable(on_replay_consumed):
             raise TypeError("on_replay_consumed must be callable or None")
+        if llm_audit_sink is not None and not callable(
+            getattr(llm_audit_sink, "record", None)
+        ):
+            raise TypeError("llm_audit_sink must expose record")
+        if adapter_name is not None and (
+            not isinstance(adapter_name, str) or not adapter_name.strip()
+        ):
+            raise ValueError("adapter_name must be a non-blank string")
 
         if mode is not RecordingMode.LIVE:
             if store is None:
@@ -160,6 +190,11 @@ class RecordingLLMProvider:
         self._integrity_guard = integrity_guard
         self._monotonic = monotonic
         self._on_replay_consumed = on_replay_consumed
+        self._adapter_name = (
+            provider_name.strip() if adapter_name is None else adapter_name.strip()
+        )
+        self._llm_audit_sink = llm_audit_sink
+        self._audit_counter = 0
         _LOG.debug(
             "recording_provider_init mode=%s lookup_mode=%s "
             "store_configured=%s namespace_chars=%s",
@@ -197,92 +232,223 @@ class RecordingLLMProvider:
         if type(request) is not LLMRequest:
             raise TypeError("request must be LLMRequest")
 
+        audit = self._new_audit_call()
         if self._mode is RecordingMode.LIVE:
             _LOG.debug(
                 "recording_generate mode=live llm_request_id=%s",
                 request.context.llm_request_id,
             )
-            return await self._inner.generate(request)
-
-        self._require_component(request)
-        started = self._monotonic()
-        schema_identity = schema_identity_for(request.response_model)
-        request_digest = digest_request_messages(request.messages)
-        effective = resolve_effective_options(self._defaults, request.options)
-        model_name = self._effective_model(request)
-        cache_key = derive_cache_key(
-            cache_namespace=self._cache_namespace,
-            provider_name=self._provider_name,
-            model_name=model_name,
-            structured_output_mode=self._structured_output_mode,
-            schema_identity=schema_identity,
-            prompt=request.prompt,
-            request_digest=request_digest,
-            effective_options=effective,
-            agent_id=str(request.context.agent_id),
-            component=request.context.component or "",
-        )
-        _LOG.debug(
-            "recording_generate mode=%s llm_request_id=%s key_prefix=%s "
-            "lookup_mode=%s routed=%s",
-            self._mode.value,
-            request.context.llm_request_id,
-            cache_key[:_DIGEST_PREFIX],
-            self._lookup_mode.value,
-            self._model_router is not None,
-        )
-
-        if self._mode is RecordingMode.REPLAY:
-            return self._replay(
+            try:
+                result = await self._inner.generate(request)
+            except LLMError as exc:
+                self._emit_failure(request, audit, exc)
+                raise
+            except Exception:
+                self._emit_failure(request, audit, None)
+                raise
+            self._emit_success(
                 request,
+                audit,
+                outcome=LLMAuditOutcome.LIVE_UNRECORDED,
+                provider=result.metadata.provider_name,
+                model=result.metadata.model_name,
+                effective=resolve_effective_options(self._defaults, request.options),
+            )
+            return result
+
+        try:
+            self._require_component(request)
+            started = self._monotonic()
+            schema_identity = schema_identity_for(request.response_model)
+            request_digest = digest_request_messages(request.messages)
+            effective = resolve_effective_options(self._defaults, request.options)
+            model_name = self._effective_model(request)
+            cache_key = derive_cache_key(
+                cache_namespace=self._cache_namespace,
+                provider_name=self._provider_name,
+                model_name=model_name,
+                structured_output_mode=self._structured_output_mode,
+                schema_identity=schema_identity,
+                prompt=request.prompt,
+                request_digest=request_digest,
+                effective_options=effective,
+                agent_id=str(request.context.agent_id),
+                component=request.context.component or "",
+            )
+            _LOG.debug(
+                "recording_generate mode=%s llm_request_id=%s key_prefix=%s "
+                "lookup_mode=%s routed=%s",
+                self._mode.value,
+                request.context.llm_request_id,
+                cache_key[:_DIGEST_PREFIX],
+                self._lookup_mode.value,
+                self._model_router is not None,
+            )
+
+            if self._mode is RecordingMode.REPLAY:
+                return self._replay(
+                    request,
+                    cache_key=cache_key,
+                    schema_identity=schema_identity,
+                    request_digest=request_digest,
+                    model_name=model_name,
+                    started=started,
+                    audit=audit,
+                )
+
+            if self._mode is RecordingMode.CACHE:
+                hit = self._lookup(
+                    request,
+                    cache_key=cache_key,
+                    schema_identity=schema_identity,
+                    model_name=model_name,
+                    fail_on_digest_mismatch=False,
+                    audit=audit,
+                    hit_outcome=LLMAuditOutcome.CACHE_HIT,
+                    effective=effective,
+                )
+                if hit is not None:
+                    latency_ms = self._latency_ms(started)
+                    _LOG.info(
+                        "recording_generate mode=cache outcome=hit key_prefix=%s "
+                        "latency_ms=%s",
+                        cache_key[:_DIGEST_PREFIX],
+                        latency_ms,
+                    )
+                    return hit
+                _LOG.info(
+                    "recording_generate mode=cache outcome=miss key_prefix=%s",
+                    cache_key[:_DIGEST_PREFIX],
+                )
+
+            result = await self._inner.generate(request)
+            latency_ms = self._latency_ms(started)
+            self._persist_success(
+                request,
+                result=result,
                 cache_key=cache_key,
                 schema_identity=schema_identity,
                 request_digest=request_digest,
+                effective=effective,
                 model_name=model_name,
-                started=started,
+                latency_ms=latency_ms,
+                audit=audit,
             )
-
-        if self._mode is RecordingMode.CACHE:
-            hit = self._lookup(
-                request,
-                cache_key=cache_key,
-                schema_identity=schema_identity,
-                model_name=model_name,
-                fail_on_digest_mismatch=False,
-            )
-            if hit is not None:
-                latency_ms = self._latency_ms(started)
-                _LOG.info(
-                    "recording_generate mode=cache outcome=hit key_prefix=%s "
-                    "latency_ms=%s",
-                    cache_key[:_DIGEST_PREFIX],
-                    latency_ms,
-                )
-                return hit
             _LOG.info(
-                "recording_generate mode=cache outcome=miss key_prefix=%s",
+                "recording_generate mode=%s outcome=persisted key_prefix=%s "
+                "latency_ms=%s",
+                self._mode.value,
                 cache_key[:_DIGEST_PREFIX],
+                latency_ms,
             )
+            return result
+        except LLMError as exc:
+            self._emit_failure(request, audit, exc)
+            raise
+        except Exception:
+            self._emit_failure(request, audit, None)
+            raise
 
-        result = await self._inner.generate(request)
-        latency_ms = self._latency_ms(started)
-        self._persist_success(
+    def _new_audit_call(self) -> _AuditCall | None:
+        if self._llm_audit_sink is None:
+            return None
+        self._audit_counter += 1
+        return _AuditCall(self._audit_counter)
+
+    def _declared_mode(self) -> LLMAuditDeclaredMode:
+        return {
+            RecordingMode.LIVE: LLMAuditDeclaredMode.LIVE,
+            RecordingMode.RECORD: LLMAuditDeclaredMode.RECORD,
+            RecordingMode.CACHE: LLMAuditDeclaredMode.CACHE,
+            RecordingMode.REPLAY: LLMAuditDeclaredMode.REPLAY,
+        }[self._mode]
+
+    def _emit_failure[T: StructuredOutput](
+        self,
+        request: LLMRequest[T],
+        audit: _AuditCall | None,
+        error: LLMError | None,
+    ) -> None:
+        if audit is None or audit.emitted:
+            return
+        reason = "provider_failure" if error is None else error.code.value
+        effective = resolve_effective_options(self._defaults, request.options)
+        self._emit_receipt(
             request,
-            result=result,
-            cache_key=cache_key,
-            schema_identity=schema_identity,
-            request_digest=request_digest,
+            audit,
+            outcome=LLMAuditOutcome.FAILURE,
+            provider=self._provider_name,
+            model=self._effective_model(request),
             effective=effective,
-            model_name=model_name,
-            latency_ms=latency_ms,
+            reason_code=reason,
         )
-        _LOG.info(
-            "recording_generate mode=%s outcome=persisted key_prefix=%s latency_ms=%s",
-            self._mode.value,
-            cache_key[:_DIGEST_PREFIX],
-            latency_ms,
+
+    def _emit_success[T: StructuredOutput](
+        self,
+        request: LLMRequest[T],
+        audit: _AuditCall | None,
+        *,
+        outcome: LLMAuditOutcome,
+        provider: str,
+        model: str,
+        effective: EffectiveOptions,
+        reference: LLMAuditRecordingReference | None = None,
+    ) -> None:
+        if audit is None or audit.emitted:
+            return
+        self._emit_receipt(
+            request,
+            audit,
+            outcome=outcome,
+            provider=provider,
+            model=model,
+            effective=effective,
+            reference=reference,
         )
-        return result
+
+    def _emit_receipt[T: StructuredOutput](
+        self,
+        request: LLMRequest[T],
+        audit: _AuditCall,
+        *,
+        outcome: LLMAuditOutcome,
+        provider: str,
+        model: str,
+        effective: EffectiveOptions,
+        reference: LLMAuditRecordingReference | None = None,
+        reason_code: str | None = None,
+    ) -> None:
+        prompt = request.prompt
+        receipt = LLMAuditReceipt(
+            schema_version=LLM_AUDIT_RECEIPT_SCHEMA,
+            run_id=request.context.run_id,
+            agent_id=request.context.agent_id,
+            tick=request.context.tick,
+            llm_request_id=request.context.llm_request_id,
+            component=request.context.component,
+            occurrence_id=f"occ-{audit.ordinal:08d}",
+            attempt_ordinal=audit.ordinal,
+            declared_mode=self._declared_mode(),
+            outcome=outcome,
+            adapter=self._adapter_name,
+            provider=provider,
+            model=model,
+            effective_options_identity=llm_audit_options_identity(effective),
+            prompt_id=None if prompt is None else prompt.name,
+            prompt_version=None if prompt is None else prompt.version,
+            prompt_digest=None if prompt is None else prompt.digest,
+            recording_reference=reference,
+            reason_code=reason_code,
+        )
+        audit.emitted = True
+        try:
+            self._llm_audit_sink.record(receipt)  # type: ignore[union-attr]
+        except Exception:
+            _LOG.warning(
+                "llm_audit_emit_failed outcome=%s component=%s",
+                outcome.value,
+                request.context.component,
+            )
 
     def _require_component[T: StructuredOutput](self, request: LLMRequest[T]) -> None:
         component = request.context.component
@@ -324,6 +490,7 @@ class RecordingLLMProvider:
         request_digest: str,
         model_name: str,
         started: float,
+        audit: _AuditCall | None = None,
     ) -> LLMResult[T]:
         result = self._lookup(
             request,
@@ -331,6 +498,9 @@ class RecordingLLMProvider:
             schema_identity=schema_identity,
             model_name=model_name,
             fail_on_digest_mismatch=True,
+            audit=audit,
+            hit_outcome=LLMAuditOutcome.REPLAY_HIT,
+            effective=resolve_effective_options(self._defaults, request.options),
         )
         if result is None:
             _LOG.error(
@@ -340,6 +510,18 @@ class RecordingLLMProvider:
                 request.context.llm_request_id,
                 self._model_router is not None,
             )
+            if audit is not None and not audit.emitted:
+                self._emit_receipt(
+                    request,
+                    audit,
+                    outcome=LLMAuditOutcome.REPLAY_MISS,
+                    provider=self._provider_name,
+                    model=model_name,
+                    effective=resolve_effective_options(
+                        self._defaults, request.options
+                    ),
+                    reason_code="replay_miss",
+                )
             raise self._routed_failure()
         latency_ms = self._latency_ms(started)
         _LOG.info(
@@ -359,6 +541,9 @@ class RecordingLLMProvider:
         schema_identity: SchemaIdentity,
         model_name: str,
         fail_on_digest_mismatch: bool,
+        audit: _AuditCall | None = None,
+        hit_outcome: LLMAuditOutcome = LLMAuditOutcome.CACHE_HIT,
+        effective: EffectiveOptions | None = None,
     ) -> LLMResult[T] | None:
         assert self._store is not None
         try:
@@ -473,10 +658,69 @@ class RecordingLLMProvider:
                     "recording_usage_callback_failed reason=callback_error mode=%s",
                     self._mode.value,
                 )
-                raise LLMError(
-                    LLMErrorCode.CONFIGURATION, retryable=False
-                ) from None
+                raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False) from None
+        self._emit_success(
+            request,
+            audit,
+            outcome=hit_outcome,
+            provider=record.provider,
+            model=record.model,
+            effective=(
+                resolve_effective_options(self._defaults, request.options)
+                if effective is None
+                else effective
+            ),
+            reference=self._reference_for_record(request, record, cache_key=cache_key),
+        )
         return result
+
+    def _reference_for_record[T: StructuredOutput](
+        self,
+        request: LLMRequest[T],
+        record: LLMExchangeRecord,
+        *,
+        cache_key: str,
+    ) -> LLMAuditRecordingReference:
+        record_bytes = encode_exchange_record_bytes(record)
+        record_digest = hashlib.sha256(record_bytes).hexdigest()
+        object_key = cache_key
+        verification = LLMAuditReferenceVerification.VERIFIED_OBJECT
+        if self._lookup_mode is LookupMode.BY_CORRELATION:
+            verification = LLMAuditReferenceVerification.CORRELATION_ALIAS
+            try:
+                object_key = self._reconstructed_key(record)
+                assert self._store is not None
+                key_record = self._store.get_by_cache_key(
+                    object_key, cache_namespace=self._cache_namespace
+                )
+            except (RecordingStoreError, TypeError, ValueError):
+                key_record = None
+            if key_record is not None and (
+                encode_exchange_record_bytes(key_record) == record_bytes
+            ):
+                verification = LLMAuditReferenceVerification.VERIFIED_OBJECT
+            else:
+                record_digest = ""
+        source = record.correlation
+        consuming = request.context
+        return LLMAuditRecordingReference(
+            artifact_namespace=self._cache_namespace,
+            cache_object_key=object_key,
+            codec_version=LLM_EXCHANGE_SCHEMA_ID,
+            record_digest=record_digest or None,
+            lookup_mode=self._lookup_mode.value,
+            source_run_id=source.run_id,
+            source_correlation=(
+                f"{source.agent_id}:{source.tick}:{record.component}:"
+                f"{source.llm_request_id}"
+            ),
+            consuming_run_id=consuming.run_id,
+            consuming_correlation=(
+                f"{consuming.agent_id}:{consuming.tick}:"
+                f"{consuming.component or ''}:{consuming.llm_request_id}"
+            ),
+            verification=verification,
+        )
 
     def _record_matches_request[T: StructuredOutput](
         self,
@@ -500,9 +744,7 @@ class RecordingLLMProvider:
         if self._lookup_mode is LookupMode.BY_CORRELATION:
             if record.correlation.tick != request.context.tick:
                 return False
-            if record.correlation.llm_request_id != str(
-                request.context.llm_request_id
-            ):
+            if record.correlation.llm_request_id != str(request.context.llm_request_id):
                 return False
         return True
 
@@ -599,6 +841,7 @@ class RecordingLLMProvider:
         effective: EffectiveOptions,
         model_name: str,
         latency_ms: int,
+        audit: _AuditCall | None = None,
     ) -> None:
         assert self._store is not None
         if (
@@ -667,3 +910,12 @@ class RecordingLLMProvider:
                 cache_key[:_DIGEST_PREFIX],
             )
             raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False) from None
+        self._emit_success(
+            request,
+            audit,
+            outcome=LLMAuditOutcome.LIVE_RECORDED,
+            provider=record.provider,
+            model=record.model,
+            effective=effective,
+            reference=self._reference_for_record(request, record, cache_key=cache_key),
+        )
