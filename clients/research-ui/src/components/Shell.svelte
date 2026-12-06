@@ -6,6 +6,7 @@
   import ProtocolBadge from './research/ProtocolBadge.svelte'
   import MatrixPanel from '../views/MatrixPanel.svelte'
   import RunList from '../views/RunList.svelte'
+  import ResearchExperimentsPanel from '../views/ResearchExperimentsPanel.svelte'
   import RunOverview from '../views/RunOverview.svelte'
   import { pushRunRoute, resolveRoute, type Route } from '../router'
   import type { ResearchSelection } from '../research/selection'
@@ -60,6 +61,7 @@
     <a class="brand" href="/research/">Palimpsest Research</a>
     <nav aria-label="Primary">
       <a href="/research/">Runs</a>
+      <a href="/research/experiments">Experiments</a>
       <a href="/research/matrix">Matrix</a>
     </nav>
     <ProtocolBadge version={version} unavailableReason={versionUnavailableReason} />
@@ -68,6 +70,8 @@
   <main class="outlet">
     {#if route.kind === 'run_list'}
       <RunList />
+    {:else if route.kind === 'experiments'}
+      <ResearchExperimentsPanel />
     {:else if route.kind === 'run'}
       <RunOverview
         runId={route.runId}

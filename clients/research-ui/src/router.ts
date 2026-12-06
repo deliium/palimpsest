@@ -11,6 +11,7 @@ import { stripSecretQueryKeys } from './auth/credentials'
 
 export type Route =
   | { kind: 'run_list' }
+  | { kind: 'experiments' }
   | { kind: 'matrix_list' }
   | { kind: 'matrix_detail'; matrixId: string }
   | {
@@ -50,6 +51,9 @@ export function parsePathname(pathname: string): {
   }
   if (path === '/matrix' || path === '/matrix/') {
     return { kind: 'matrix_list' }
+  }
+  if (path === '/experiments' || path === '/experiments/') {
+    return { kind: 'experiments' }
   }
   try {
     const matrixMatch = /^\/matrix\/([^/]+)\/?$/.exec(path)
@@ -122,6 +126,9 @@ export function resolveRoute(
 
   if (parsed.kind === 'matrix_list') {
     return { kind: 'matrix_list' }
+  }
+  if (parsed.kind === 'experiments') {
+    return { kind: 'experiments' }
   }
   if (parsed.kind === 'matrix_detail' && parsed.matrixId !== undefined) {
     return { kind: 'matrix_detail', matrixId: parsed.matrixId }
