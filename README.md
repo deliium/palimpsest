@@ -45,7 +45,7 @@ uv run --frozen --python 3.12.14 pytest
 | `./scripts/api.sh` | Host Uvicorn + Compose `db`, migrate, `--reload` |
 | `./scripts/migrate.sh` | `alembic upgrade head` against configured DSN |
 | `./scripts/down.sh` | `docker compose down` (add `--volumes` to drop data) |
-| `uv run palimpsest-matrix` | Resumable experiment-matrix CLI (no HTTP; see [Experiments](docs/experiments.md)) |
+| `uv run palimpsest-matrix` | Resumable experiment-matrix and statistical-study CLI (no HTTP; see [Experiments](docs/experiments.md)) |
 
 Development credentials in `compose.yaml` are **not production**. `docker compose config` expands values and is **not secret-safe**.
 
@@ -76,6 +76,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Generational runner](docs/generational-runner.md) | `runner-config-v55`/`runner-result-v3`, cohorts, stop selectors, archives, historical inspection, CLI |
 | [Historical contingency](docs/historical-contingency.md) | Experiment BN forked replay, intervention lineage, seven outcome domains, seed-block statistics |
 | [Experiments](docs/experiments.md) | Trusted A–E catalog, `v1_regression_profile` / `v2_regression_profile` / `v3_scaffolding_profile`, coordinator, generational comparison (BM) axes and matrix factors, persistence (`0018`) |
+| [Statistical experiments](docs/statistical-experiments.md) | V4-64 matched control/treatment ensemble studies, repeated seeds, V4 presets, paired intervals/distributions/effect sizes, reasoned exclusions, immutable reports |
 | [V2 benchmark suite](docs/v2-benchmark-suite.md) | Sixteen composition scenarios, observer graphical fixture, zero-install + scientific gates (off V1 gate) |
 | [V3 benchmark suite](docs/v3-benchmark-suite.md) | Thirty generational civilization cases, controlled/autonomous lanes, seed-block comparison, qualification matrix, measured envelope |
 | [Analysis metrics](docs/analysis-metrics.md) | V1 metric catalog, populations/denominators, numerical policy, known-answer fixtures |

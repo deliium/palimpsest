@@ -1852,3 +1852,27 @@ independent. V4-63 adds no command, event, replay/codec pair, result schema,
 observer semantic type, metric family, capability flag, runner schema, `/v2`
 route, or SQL migration; Alembic stays `0018` and `observer-protocol-v1` remains
 the only base protocol.
+
+### V4-64 statistical-experiments seam
+
+`experiments.statistical_design`, `statistical_presets`,
+`statistical_execution`, `statistical_ledger`, and `statistical_report` own the
+trusted matched-study registry, native fixture adapters, scalar mapping, and
+report composition. `analysis.statistical_experiments` is pure detached numeric
+code over one paired scalar per independent seed and reuses
+`analysis.seed_block_statistics` for pointwise Student-t intervals.
+`research_runner.statistical_experiment_{store,composition,cli}` owns the local
+immutable manifest/cell/report layout, POSIX-locked resume policy, and the
+`palimpsest-matrix statistical` sibling command family. Existing matrix-v1
+schemas and readers are unchanged.
+
+One study freezes a trusted control and ordered levels of one registered factor,
+requires full normalized config equality apart from that factor, and retains a
+reasoned disposition for every planned `(arm, seed)`. Reports are conditional on
+matched retained coverage, suppress inference while any row is pending or
+interrupted, and never classify emergence. Results never feed cognition,
+prompts, admission, stop selectors, observer semantics, or clients. V4-64 adds no
+simulation capability, command, event, replay/runner/result schema, metric
+family, API route, observer pane, external dependency, or migration; Alembic
+stays `0018`, default writes remain runner v4/result v2, and all existing pins
+are unchanged. See `docs/statistical-experiments.md`.

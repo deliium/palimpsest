@@ -57,6 +57,9 @@ from research_runner.generational_composition import (
     PostgresHistoricalBoundaryReader,
 )
 from research_runner.path_dependence_cli import add_path_dependence_parser
+from research_runner.statistical_experiment_cli import (
+    add_statistical_experiment_parser,
+)
 
 _LOG: Final[logging.Logger] = logging.getLogger("research_runner.cli")
 
@@ -2061,6 +2064,7 @@ def build_parser() -> argparse.ArgumentParser:
     routing_p.set_defaults(func=_cmd_model_routing)
     add_path_dependence_parser(sub)
     add_civilization_benchmark_parser(sub)
+    add_statistical_experiment_parser(sub)
 
     return parser
 

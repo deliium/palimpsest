@@ -161,6 +161,33 @@ conflict. The legacy `p05`/`p95` metric-summary fields remain empirical
 percentile ranges, not confidence intervals. See
 [Cultural evolution metrics](cultural-evolution-metrics.md).
 
+## Statistical experiments (V4-64)
+
+`palimpsest-matrix statistical` is a sibling ensemble-research workflow, not a
+matrix-v1 factor mode. It freezes one control and ordered levels of one
+registered V4 treatment factor, runs identical numeric seeds per arm, retains a
+reasoned disposition for every planned assignment, and publishes a digest-bound
+paired report. Reusable presets cover science trial budget, market/credit,
+commons stock, and an ecological withdrawal-allowance sweep.
+
+The analysis unit is one independent seed. Retries of an `(arm, seed)` cell do
+not increase `n`. Reports suppress intervals and standardized effects while any
+planned row is pending or interrupted, and always state coverage, exclusions, and
+fixed limitations. A single run, or a report itself, never infers emergence.
+See [Statistical experiments](statistical-experiments.md) for the exact spec,
+presets, CLI, storage layout, and methods.
+
+```bash
+uv run palimpsest-matrix statistical presets
+uv run palimpsest-matrix statistical run --spec ecology.json --root ./research/ecology \
+  --code-revision "$PALIMPSEST_CODE_REVISION"
+uv run palimpsest-matrix statistical status --root ./research/ecology
+uv run palimpsest-matrix statistical resume --root ./research/ecology \
+  --code-revision "$PALIMPSEST_CODE_REVISION"
+uv run palimpsest-matrix statistical report --root ./research/ecology \
+  --code-revision "$PALIMPSEST_CODE_REVISION"
+```
+
 ## V2 benchmark suite
 
 Composition/validation scenarios (`bench-01`…`bench-16`), observer graphical world, scientific invariants, and zero-install acceptance are documented in [V2 benchmark suite](v2-benchmark-suite.md). Example matrix fixture: `tests/fixtures/matrices/v2-benchmark-suite.json`. The suite stays off the V1 regression gate and does not own `multi_hop_testimony_tracking`.
@@ -263,6 +290,7 @@ uv run --frozen --python 3.12.14 pytest \
 - [Physical simulation](physical-simulation.md#discrete-regional-journeys)
 - [Configuration](configuration.md#optional-regions-and-migration-runner-config-v44)
 - [Analysis metrics](analysis-metrics.md)
+- [Statistical experiments](statistical-experiments.md)
 
 ## Experiment AZ: Multiple societies (analytical only)
 

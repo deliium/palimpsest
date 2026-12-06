@@ -79,6 +79,7 @@ also cover searches and shell access; they are behavioral rules for other agents
 | Architecture | `docs/architecture.md` | Authority boundaries and regional migration contract |
 | Trade networks | `docs/trade-networks.md` | Event-sourced flows, corridors, dependence, lineage, snapshot and routes |
 | Experiments | `docs/experiments.md` | AY treatments, reproduction, and demographic interpretation |
+| Statistical experiments | `docs/statistical-experiments.md` | V4-64 matched ensemble studies, reusable presets, paired intervals/distributions/effect sizes, exclusions, immutable reports |
 | Cultural metrics | `docs/cultural-evolution-metrics.md` | Opt-in capture, six families, seed-block intervals, provenance limits |
 | Historical contingency | `docs/historical-contingency.md` | Experiment BN forked replay, intervention lineage, seven outcome domains, seed-block statistics |
 | V3 benchmark suite | `docs/v3-benchmark-suite.md` | Thirty generational cases, controlled/autonomous lanes, seed-block comparison, qualification matrix, measured envelope |
