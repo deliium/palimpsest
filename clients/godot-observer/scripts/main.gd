@@ -17,6 +17,8 @@ const EconomyView := preload("res://scripts/presentation/economy_view.gd")
 const ResearchModesView := preload("res://scripts/presentation/research_modes_view.gd")
 const ResearchModesSource := preload("res://scripts/net/research_modes_source.gd")
 const CultureKnowledgeSource := preload("res://scripts/net/culture_knowledge_source.gd")
+const ComparisonSource := preload("res://scripts/net/comparison_source.gd")
+const ComparisonPanel := preload("res://scripts/ui/comparison_panel.gd")
 const CultureKnowledgeView := preload("res://scripts/presentation/culture_knowledge_view.gd")
 const CultureHistoryController := preload("res://scripts/presentation/culture_history_controller.gd")
 const ResearchOccurrencesSource := preload("res://scripts/net/research_occurrences_source.gd")
@@ -94,6 +96,19 @@ var _culture_evidence_pending := false
 var _culture_perspective_generation := 0
 var _culture_perspective_owner := ""
 var _culture_play_pending := false
+var _comparison_source: Node
+var _comparison_panel: Control
+var _compare_button: Button
+var _comparison_supported := false
+var _comparison_enabled := false
+var _comparison_perspective_generation := 0
+var _comparison_perspective_active := false
+var _pending_event_log: Array = []
+const _ARRIVAL_EVENT_TYPES: Array[String] = [
+	"AGENT_CREATED", "AGENT_ENTERED_WORLD", "AGENT_INITIALIZED",
+]
+var _pending_follow_events: Array = []
+var _event_log_dropped := 0
 var _research_history_timer: Timer
 var _research_history_playing := false
 var _research_history_wait_started := 0
@@ -133,7 +148,7 @@ func _ready() -> void:
 	_session.events_loaded.connect(_on_events_loaded)
 	_session.run_loaded.connect(_on_run_loaded)
 	_session.live_event.connect(_world.play_event)
-	_session.live_event.connect(_ui.append_event)
+	_session.live_event.connect(_enqueue_event_log)
 	_session.source_cleared.connect(_on_source_cleared)
 	_session.branch_updated.connect(_on_branch_updated)
 	_session.nav_stack_changed.connect(_ui.set_nav_depth)
@@ -174,7 +189,7 @@ func _ready() -> void:
 	_session.follow_changed.connect(_on_follow_changed)
 	_session.world_replaced.connect(_on_world_for_follow)
 	_session.frame_sought.connect(_on_frame_for_follow)
-	_session.live_event.connect(_on_live_for_follow)
+	_session.live_event.connect(_enqueue_follow_event)
 	_session.overlay_payload.connect(_on_overlay_payload)
 	_session.overlay_unavailable.connect(_on_overlay_unavailable)
 	_world.inspect_requested.connect(
@@ -305,6 +320,17 @@ func _ready() -> void:
 					if not supported and _culture_enabled:
 						_on_culture_toggled(false)
 			)
+		if status_bar.has_signal("comparison_changed"):
+			status_bar.comparison_changed.connect(
+				func(supported: bool) -> void:
+					_comparison_supported = supported
+					if _comparison_source != null:
+						_comparison_source.set_supported(supported)
+					if _compare_button != null:
+						_compare_button.disabled = not supported
+					if not supported and _comparison_enabled:
+						_on_comparison_toggled(false)
+			)
 		if status_bar.has_signal("institutions_changed"):
 			status_bar.institutions_changed.connect(
 				func(supported: bool) -> void:
@@ -424,6 +450,30 @@ func _ready() -> void:
 	_ui.culture_play_toggled.connect(_on_culture_play)
 	_ui.culture_retry_requested.connect(_on_culture_retry)
 	_ui.culture_knowledge_closed.connect(func() -> void: _on_culture_toggled(false))
+	_comparison_source = ComparisonSource.new()
+	_comparison_source.name = "ComparisonSource"
+	add_child(_comparison_source)
+	_comparison_source.configure(
+		Origin.resolve(), func(capability: String) -> String: return _session._token_for(capability)
+	)
+	_comparison_panel = ComparisonPanel.new()
+	_comparison_panel.name = "ComparisonPanel"
+	_comparison_panel.visible = false
+	_ui.add_child(_comparison_panel)
+	_comparison_panel.size = Vector2(900, 560)
+	_comparison_panel.position = Vector2(40, 80)
+	_comparison_panel.setup(_comparison_source)
+	_comparison_panel.closed.connect(func() -> void: _on_comparison_toggled(false))
+	_compare_button = Button.new()
+	_compare_button.name = "Compare"
+	_compare_button.text = "Compare"
+	_compare_button.tooltip_text = "Read-only side-by-side civilization comparison"
+	_compare_button.position = Vector2(20, 120)
+	_compare_button.size = Vector2(112, 32)
+	_compare_button.disabled = true
+	_compare_button.pressed.connect(func() -> void: _on_comparison_toggled(not _comparison_enabled))
+	_ui.add_child(_compare_button)
+	_session.world_replaced.connect(_on_comparison_world_replaced)
 	_world.multiscale_glyph_selected.connect(_on_multiscale_glyph)
 	_world.camera_settled.connect(
 		func() -> void: ObserverLog.debug("acceptance", "camera settled lens=%s" % _navigation.lens)
@@ -517,6 +567,11 @@ func _on_source_cleared() -> void:
 		if _culture_controller != null:
 			_culture_controller.cancel()
 		_world.clear_culture_knowledge_layout()
+	_pending_event_log.clear()
+	_pending_follow_events.clear()
+	_event_log_dropped = 0
+	if _comparison_enabled:
+		_on_comparison_toggled(false)
 	ObserverLog.debug("main", "source_cleared")
 
 
@@ -589,10 +644,47 @@ func _on_frame_for_follow(_frame: Variant, _event: Variant, _forward: bool) -> v
 	_apply_follow_camera()
 
 
+func _process(_delta: float) -> void:
+	if not _pending_event_log.is_empty():
+		var log_batch: Array = _pending_event_log.slice(0, 128)
+		_pending_event_log = _pending_event_log.slice(128)
+		_ui.append_events(log_batch)
+	if not _pending_follow_events.is_empty():
+		var follow_batch: Array = _pending_follow_events.slice(0, 64)
+		_pending_follow_events = _pending_follow_events.slice(64)
+		_on_live_for_follow_batch(follow_batch)
+
+
+func _enqueue_event_log(event: Variant) -> void:
+	if _pending_event_log.size() >= 512:
+		_event_log_dropped += 1
+		return
+	_pending_event_log.append(event)
+
+
+func _enqueue_follow_event(event: Variant) -> void:
+	if _pending_follow_events.size() >= 512:
+		return
+	_pending_follow_events.append(event)
+
+
 func _on_live_for_follow(event: Variant) -> void:
-	_world.apply_arrival_events([event])
+	if str(event.type) in _ARRIVAL_EVENT_TYPES:
+		_world.apply_arrival_events([event])
 	if _ui.is_generational_overlay_enabled("caregiving"):
 		_world.apply_care_events([event])
+	_apply_follow_camera()
+
+
+func _on_live_for_follow_batch(events: Array) -> void:
+	var arrivals: Array = []
+	for event in events:
+		if str(event.type) in _ARRIVAL_EVENT_TYPES:
+			arrivals.append(event)
+	if not arrivals.is_empty():
+		_world.apply_arrival_events(arrivals)
+	if _ui.is_generational_overlay_enabled("caregiving"):
+		_world.apply_care_events(events)
 	_apply_follow_camera()
 
 
@@ -761,6 +853,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if key.keycode == KEY_K:
 		_on_culture_toggled(not _culture_enabled)
+	if key.keycode == KEY_C:
+		_on_comparison_toggled(not _comparison_enabled)
 		get_viewport().set_input_as_handled()
 		return
 	if _culture_enabled and key.keycode == KEY_F:
@@ -892,6 +986,10 @@ func _on_perspective(agent_id: String) -> void:
 		if _session != null:
 			_session.clear_research_modes("perspective")
 	_apply_culture_perspective(agent_id)
+	if _comparison_panel != null:
+		_comparison_perspective_generation += 1
+		_comparison_perspective_active = true
+		_comparison_panel.set_perspective(true, _comparison_perspective_generation)
 	_ui.set_institutions_visible(false)
 	ObserverLog.info("main", "perspective_entered agent_id=%s" % agent_id)
 	_session.request_label_overlay(agent_id)
@@ -906,6 +1004,10 @@ func _on_perspective(agent_id: String) -> void:
 func _on_labels_cleared() -> void:
 	ObserverLog.info("main", "perspective_cleared")
 	_clear_culture_perspective()
+	if _comparison_panel != null:
+		_comparison_perspective_generation += 1
+		_comparison_perspective_active = false
+		_comparison_panel.set_perspective(false, _comparison_perspective_generation)
 	_research_history_playing = false
 	if _research_history_timer != null:
 		_research_history_timer.stop()
@@ -1264,6 +1366,11 @@ func _on_v4_credentials_changed(_inspection_present: bool, _debug_present: bool)
 		_world.clear_culture_knowledge_layout()
 		if _culture_enabled:
 			_request_culture("boundaries")
+	if _comparison_panel != null:
+		_comparison_panel.set_credentials(
+			_session._token_for("debug") != "",
+			_session._token_for("inspection") != "",
+		)
 
 
 func _on_credentials_error(reason_code: String) -> void:
@@ -1783,7 +1890,7 @@ func _on_multiscale_source_cleared() -> void:
 
 
 func _on_multiscale_live_event(_event: Variant) -> void:
-	if _navigation_offline:
+	if _navigation_offline or _navigation_waiting:
 		return
 	_navigation_waiting = true
 	_multiscale_lanes.clear()
@@ -3485,6 +3592,59 @@ func _rebuild_diplomacy_conflict_layout() -> void:
 			}
 		)
 	)
+
+func _on_comparison_toggled(enabled: bool) -> void:
+	ObserverLog.info("comparison", "toggle enabled=%s" % enabled)
+	_comparison_enabled = enabled
+	if _compare_button != null:
+		_compare_button.text = "Compare off" if enabled else "Compare"
+	if not enabled:
+		if _comparison_panel != null:
+			_comparison_panel.close()
+		if _comparison_source != null:
+			_comparison_source.clear("closed")
+		return
+	if _session.run_id.is_empty():
+		_comparison_enabled = false
+		if _compare_button != null:
+			_compare_button.text = "Compare"
+		return
+	if not _comparison_supported:
+		# Default-closed: /version did not advertise the comparison protocol.
+		_comparison_enabled = false
+		if _compare_button != null:
+			_compare_button.text = "Compare"
+			_compare_button.disabled = true
+		ObserverLog.warn("comparison", "open_rejected reason=unsupported")
+		return
+	if _comparison_perspective_active:
+		_comparison_enabled = false
+		if _compare_button != null:
+			_compare_button.text = "Compare"
+		ObserverLog.warn("comparison", "open_rejected reason=perspective")
+		return
+	_comparison_source.set_supported(true)
+	_comparison_source.set_enabled(true)
+	_comparison_source.set_context(
+		_session.run_id, _session._http_epoch, _session._credential_generation
+	)
+	_comparison_source.set_credentials(
+		_session._token_for("debug") != "", _session._token_for("inspection") != ""
+	)
+	_comparison_source.set_perspective(
+		false, _comparison_perspective_generation
+	)
+	_comparison_panel.open(
+		_session.run_id,
+		_session._token_for("debug") != "",
+		_session._token_for("inspection") != "",
+	)
+
+
+func _on_comparison_world_replaced(_state: Variant) -> void:
+	if _comparison_enabled:
+		_on_comparison_toggled(false)
+
 
 func _on_culture_toggled(enabled: bool) -> void:
 	ObserverLog.info("culture_knowledge", "toggle enabled=%s" % enabled)

@@ -653,6 +653,10 @@ func append_event(event: Variant) -> void:
 	$EventLog.append_event(event)
 
 
+func append_events(events: Array) -> void:
+	$EventLog.append_events(events)
+
+
 func set_filters_from_focus(agent_id: String, location_id: String) -> void:
 	$EventLog.set_filters(agent_id, "", location_id)
 

@@ -64,5 +64,5 @@ func _draw() -> void:
 		draw_rect(badge_rect, Color(0.12, 0.16, 0.18, 0.9))
 		draw_rect(badge_rect, Color(0.45, 0.75, 0.6), false, 1.0)
 		draw_string(font, Vector2(-15, -23), demographic_badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.86, 0.96, 0.9))
-	if activity != "":
+	if activity != "" and (label_visible or selected):
 		draw_string(font, Vector2(-16, 22), activity, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.85, 0.88, 0.8))

@@ -127,6 +127,12 @@ static func _build(origin: String, path: String, query: Dictionary, method: Stri
 		"window_start",
 		"organization_id",
 		"lane",
+		"scope",
+		"indicator",
+		"start",
+		"end",
+		"stratum",
+		"shock",
 	]
 	for key in query.keys():
 		var name := str(key)

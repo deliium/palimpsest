@@ -726,3 +726,55 @@ selection, and continuations synchronously; late responses are ignored. The
 objective base frame is always separate from the attached culture evidence.
 While the panel is open, `F` cycles the family, `T` selects the first listed
 trait, `P` toggles historical Play, and `L` opens the lineage inspector.
+
+## Civilization comparison workspace (V4-63)
+
+The default-closed **Compare** panel opens from the `Compare` control only when
+`/version` advertises `observer-comparison.v1`. It gives two independent
+same-origin request slots (A and B), each with a run ID, a `run:` or qualified
+`candidate:` scope, and an `objective` or `researcher` view. The two charts share
+one absolute time block; changing the block, family, stock stratum, or shock
+re-pins both panes.
+
+Each pane draws only accepted sampled values. A missing, partial, unverified,
+censored, or off-channel sample is a visible gap, not zero and not an interpolated
+point. A complete zero is plotted. The selected-sample detail shows the basis
+tick, native unit, source class (`objective`/`subjective`/`analytical`), observed
+and denominator counts, and the closed coverage reason. Panes use independent
+axes unless the indicator, unit, temporal basis, and scope method match; no
+numeric delta, winner styling, badge of superiority, composite normalization, or
+treatment-effect wording exists. Paired shock charts keep both native shock
+boundaries visible and never claim the shocks are comparable treatments.
+
+Opening the panel never seeks the observer, changes history playback, or moves
+the selected map perspective. Closing leaves the current map, stream, and event
+selection intact. Disconnect, credentials, source/run replacement, perspective
+entry, revision change, and close clear both panes synchronously. Late responses
+whose pane generation, run, view, scope, revision, range, or identity no longer
+match are ignored. A quick fixed-window LOD planner aggregates distant agents,
+keeps selected/followed IDs exact, clusters post-reducer events by tick bucket
+and projected cell, batches dense icons, and limits labels and animations; those
+presentation plans never alter accepted frames, reducer order, or history.
+
+The V4-63 Godot protocol suite passed on the pinned `4.7.2-stable` headless run
+(83 suites, `failed=0`). The Docker Web export and the real-image comparison
+browser lane passed. On the reference hardware renderer, the dense
+5,000-body/2,000-icon frame adopted state in 0.66-0.70 s and measured
+a 16.7 ms steady RAF p95 closed and 16.8 ms with Compare open, plus 1,174 draw
+calls per far-view frame against 7,276 on the parent export. Headless SwiftShader
+throttles even a five-agent run to about 166.7 ms per frame, so it is reported
+as a software floor, not a pass. The ordered 1,040-events-per-second burst runs through a same-origin
+qualification server: three ten-second repetitions accepted every event with
+exact cursors and digests, converged under 0.1 ms, and held a 16.7 ms RAF p95;
+scripted zoom acknowledgements measured 74.5 ms p95. The matched far view used
+1,365 draw calls per frame against 7,276 on the parent export (0.188). See
+`docs/observer.md`.
+The staged render-plan change was re-qualified against
+`palimpsest-api:v463fix2`: state adoption measured 2.09 s, closed and
+Compare-open RAF p95 were 16.7 ms, and the far view measured 1,172 draw calls
+per frame. The same lane passed paused-buffer overflow with HTTP catch-up and a
+forced reconnect with exact cursor continuity (42,000 accepted events).
+Dense-seek and repeated-toggle soak parity remain covered by the pinned
+structural session/render suites. The comparison lane covers different-run,
+same-run and shared-time-bound reads; family-tab walking, denied-pane and
+held-response paths remain structural/API coverage by explicit acceptance.

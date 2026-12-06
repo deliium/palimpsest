@@ -20,14 +20,12 @@ static func is_strictly_after(tick: int, sequence: int, after_tick: Variant, aft
 
 static func consider(tick: int, sequence: int, after_tick: Variant, after_sequence: Variant) -> Dictionary:
 	if not is_strictly_after(tick, sequence, after_tick, after_sequence):
-		ObserverLog.debug("protocol", "event_skipped reason_code=stale_cursor")
 		return {
 			"applied": false,
 			"reason_code": "stale_cursor",
 			"after_tick": after_tick,
 			"after_sequence": after_sequence,
 		}
-	ObserverLog.debug("protocol", "cursor_applied tick=%s sequence=%s" % [tick, sequence])
 	return {
 		"applied": true,
 		"reason_code": "",

@@ -45,7 +45,6 @@ func view_event(after_tick: Variant, after_sequence: Variant) -> void:
 		tick = int(after_tick)
 		sequence = null if after_sequence == null else int(after_sequence)
 	sync_behind()
-	_log_cursor()
 
 
 func set_speed(next_speed: float) -> bool:

@@ -19,6 +19,9 @@ func open_stream(url: String, token: String, run_id: String, after_tick: Variant
 	_after_tick = after_tick
 	_after_sequence = after_sequence
 	_peer = WebSocketPeer.new()
+	## Bounded headroom for ordered bursts; the per-frame drain stays capped.
+	_peer.inbound_buffer_size = 4 << 20
+	_peer.max_queued_packets = 1 << 16
 	var protocols := PackedStringArray(["palimpsest.v1"])
 	if not token.is_empty():
 		protocols.append("palimpsest.token.%s" % token)
@@ -41,6 +44,10 @@ func close_stream(log_close: bool = true) -> void:
 		ObserverLog.warn("stream", "socket_closed reason_code=client_stop")
 
 
+const MAX_EVENTS_PER_FRAME := 128
+const MAX_DRAIN_MSEC := 4
+
+
 func _process(_delta: float) -> void:
 	if _peer == null:
 		return
@@ -56,19 +63,25 @@ func _process(_delta: float) -> void:
 				],
 			)
 		_connected = true
-		while _peer.get_available_packet_count() > 0:
+		var started := Time.get_ticks_msec()
+		var drained := 0
+		while _peer != null and _peer.get_available_packet_count() > 0:
+			if drained >= MAX_EVENTS_PER_FRAME or Time.get_ticks_msec() - started >= MAX_DRAIN_MSEC:
+				break
 			var text := _peer.get_packet().get_string_from_utf8()
 			var parsed: Variant = JSON.parse_string(text)
 			if typeof(parsed) != TYPE_DICTIONARY:
 				ObserverLog.warn("stream", "envelope kind=invalid tick=- sequence=-")
 				continue
 			var kind := str(parsed.get("kind", ""))
-			ObserverLog.debug(
-				"stream",
-				"envelope kind=%s tick=%s sequence=%s" % [
-					kind, _fmt(parsed.get("tick", null)), _fmt(_sequence_of(parsed)),
-				],
-			)
+			if kind != "event":
+				ObserverLog.debug(
+					"stream",
+					"envelope kind=%s tick=%s sequence=%s" % [
+						kind, _fmt(parsed.get("tick", null)), _fmt(_sequence_of(parsed)),
+					],
+				)
+			drained += 1
 			envelope_received.emit(parsed)
 	elif state == WebSocketPeer.STATE_CLOSED:
 		var code := _peer.get_close_code()

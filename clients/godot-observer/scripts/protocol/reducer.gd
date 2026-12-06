@@ -6,18 +6,43 @@ const TARGET_BODY: Array[String] = ["AGENT_DIED", "NEEDS_APPLIED", "EXPOSURE_APP
 
 var activity := {}
 var _event_fields := {}
+var _index_frame: Variant = null
+var _agents_by_id := {}
+var _items_by_id := {}
 
 
 func adopt_frame(frame: Variant) -> Dictionary:
+	_index(frame.world)
 	return {"world": frame.world, "animations": []}
+
+
+func _index(world: Variant) -> void:
+	_index_frame = world
+	_agents_by_id = {}
+	_items_by_id = {}
+	if world == null:
+		return
+	for agent in world.agents:
+		_agents_by_id[str(agent.entity_id)] = agent
+	for item in world.items:
+		_items_by_id[str(item.item_id)] = item
+
+
+func _ensure_index(world: Variant) -> void:
+	if _index_frame != world:
+		_index(world)
 
 
 func clear() -> void:
 	activity = {}
 	_event_fields = {}
+	_index_frame = null
+	_agents_by_id = {}
+	_items_by_id = {}
 
 
 func apply_event(world: Variant, event: Variant) -> Dictionary:
+	_ensure_index(world)
 	var body: Variant = event.affected_entity_id()
 	var agent = _agent(world, body)
 	var origin := "" if agent == null else str(agent.location_id)
@@ -74,20 +99,15 @@ func event_fields_for(entity_id: String) -> Dictionary:
 func _agent(world: Variant, entity_id: Variant) -> Variant:
 	if entity_id == null or world == null:
 		return null
-	for agent in world.agents:
-		if str(agent.entity_id) == str(entity_id):
-			return agent
-	return null
+	_ensure_index(world)
+	return _agents_by_id.get(str(entity_id), null)
 
 
 func _move_item(world: Variant, event: Variant, actor: Variant) -> void:
 	if not event.known or event.item_id == null or world == null:
 		return
-	var item = null
-	for candidate in world.items:
-		if str(candidate.item_id) == str(event.item_id):
-			item = candidate
-			break
+	_ensure_index(world)
+	var item = _items_by_id.get(str(event.item_id), null)
 	if item == null:
 		return
 	if event.type == "AGENT_TOOK_ITEM" and event.actor_id != null:

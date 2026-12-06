@@ -36,7 +36,7 @@ func set_lod(lod: String) -> void:
 		_marks.clear()
 		_bubbles.clear()
 	else:
-		var cap := maxi(0, _TRANSIENT_CAP - _bubbles.size())
+		var cap := maxi(0, _active_cap() - _bubbles.size())
 		if _marks.size() > cap:
 			transients_dropped += _marks.size() - cap
 			_marks = _marks.slice(_marks.size() - cap)
@@ -87,6 +87,11 @@ func play(command: Dictionary, agents: Node, locations: Node, connections: Node 
 		return
 	if action == "died":
 		agents.set_dead(entity_id)
+	if action == "activity" and (
+		entity_id == "" or not agents.has_token(entity_id)
+	):
+		# Aggregate or unrendered bodies keep reducer state without a glyph mark.
+		return
 	if entity_id != "":
 		agents.set_activity(entity_id, type_name)
 	if action == "move":
@@ -115,6 +120,9 @@ func play(command: Dictionary, agents: Node, locations: Node, connections: Node 
 		ObserverLog.debug("effects", "effect_skipped type=%s reason_code=playback_speed" % type_name)
 		return
 	if action in ["harvest", "craft", "build", "repair", "store", "activity", "search"]:
+		if _marks.size() >= _active_cap():
+			transients_dropped += 1
+			return
 		var coalesce_key := "%s|%s" % [entity_id, action]
 		var now := Time.get_ticks_msec() / 1000.0
 		if _coalesce_keys.has(coalesce_key) and now - float(_coalesce_keys[coalesce_key]) < _COALESCE_WINDOW:
@@ -122,7 +130,6 @@ func play(command: Dictionary, agents: Node, locations: Node, connections: Node 
 			ObserverLog.debug("effects", "effects_coalesced count=%s" % effects_coalesced)
 			return
 		_coalesce_keys[coalesce_key] = now
-	ObserverLog.debug("effects", "played type=%s event_id=%s" % [type_name, event_id])
 	if action == "move":
 		return
 	if action == "speech":
@@ -154,14 +161,20 @@ func play(command: Dictionary, agents: Node, locations: Node, connections: Node 
 	queue_redraw()
 
 
+func _active_cap() -> int:
+	if _lod == "full":
+		return _TRANSIENT_CAP
+	if _lod == "reduced":
+		return 8
+	return 0
+
+
 func _append_mark(mark: Dictionary) -> void:
-	if _lod in ["snap", "aggregate"]:
-		return
-	var cap := maxi(0, _TRANSIENT_CAP - _bubbles.size())
-	if cap == 0:
+	var cap_with_bubbles := maxi(0, _active_cap() - _bubbles.size())
+	if cap_with_bubbles == 0:
 		transients_dropped += 1
 		return
-	if _marks.size() >= cap:
+	if _marks.size() >= cap_with_bubbles:
 		_marks.pop_front()
 		transients_dropped += 1
 	_marks.append(mark)
@@ -267,7 +280,7 @@ func _show_bubble(
 	event_id: String = "",
 ) -> void:
 	ObserverLog.debug("speech", "speech_shown type=%s actor_id=%s" % [speech_type, entity_id])
-	while _bubbles.size() >= _SPEECH_CAP:
+	while _bubbles.size() >= (_SPEECH_CAP if _lod == "full" else 8):
 		_bubbles.pop_front()
 		speech_dropped += 1
 		ObserverLog.debug("effects", "speech_dropped count=%s" % speech_dropped)
@@ -325,12 +338,19 @@ func _point_for(action: String, command: Dictionary, agents: Node, locations: No
 		if location_id != "":
 			return locations.zone_center(location_id)
 	if action == "craft":
-		return agents.token_position(str(command.get("entity_id", "")))
-	return agents.token_position(str(command.get("entity_id", "")))
+		return _agent_point(str(command.get("entity_id", "")), agents)
+	return _agent_point(str(command.get("entity_id", "")), agents)
 
 
 func _target_point(command: Dictionary, agents: Node) -> Vector2:
 	var other := str(command.get("other_id", ""))
 	if other == "":
-		return agents.token_position(str(command.get("entity_id", "")))
-	return agents.token_position(other)
+		return _agent_point(str(command.get("entity_id", "")), agents)
+	return _agent_point(other, agents)
+
+
+func _agent_point(entity_id: String, agents: Node) -> Vector2:
+	var point: Variant = agents.token_position(entity_id)
+	if point == null:
+		return agents.slot_for(entity_id)
+	return point

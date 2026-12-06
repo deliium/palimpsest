@@ -2019,10 +2019,7 @@ def _replay_guard_for(config: SimulationRunnerConfig) -> ReplayIntegrityGuard | 
         return None
     if config.provider.recording_policy is not RecordingPolicy.REPLAY:
         return None
-    if (
-        config.provider.exact_reproducibility
-        is not ExactReproducibilityMode.REQUIRED
-    ):
+    if config.provider.exact_reproducibility is not ExactReproducibilityMode.REQUIRED:
         return None
     return ReplayIntegrityGuard()
 
@@ -2723,6 +2720,11 @@ class SimulationRunner:
         return self._ticks_committed
 
     @property
+    def finalized_tick_receipts(self) -> tuple[FinalizedTickReceipt, ...]:
+        """Detached finalized receipts in commit order."""
+        return tuple(self._finalized_tick_receipts)
+
+    @property
     def run_config(self) -> SimulationRunConfig:
         return self._run_config
 
@@ -2795,9 +2797,7 @@ class SimulationRunner:
             if prepared:
                 agents = list(self._agents)
                 for ordinal, record, retired_bundle in prepared:
-                    self._apply_retired_owner(
-                        ordinal, record, retired_bundle, agents
-                    )
+                    self._apply_retired_owner(ordinal, record, retired_bundle, agents)
                 self._agents = tuple(agents)
         self._active_ordinals = [
             ordinal
@@ -6771,6 +6771,7 @@ class SimulationRunner:
                         living=living,
                         held_item_count=len(body.inventory),
                         region_id=region_id,
+                        location_id=body.location_id.value,
                     )
                 )
 
@@ -6799,6 +6800,7 @@ class SimulationRunner:
                             unit=resource.unit,
                             quantity_tenths=quantity_tenths(resource.quantity),
                             effective_capacity_tenths=capacity,
+                            location_id=resource.location_id.value,
                         )
                     )
                 stock_rows = tuple(built_stocks)
@@ -7343,9 +7345,7 @@ class SimulationRunner:
             config_fingerprint=runner_config_fingerprint(self._config),
             boundary_tick=boundary_tick,
             revision=self._engine.revision.value,
-            coverage=tuple(
-                sorted(coverage_rows, key=lambda row: row.owner_agent_id)
-            ),
+            coverage=tuple(sorted(coverage_rows, key=lambda row: row.owner_agent_id)),
             concepts=tuple(
                 sorted(
                     concept_rows,  # type: ignore[arg-type]
@@ -8879,6 +8879,30 @@ class SimulationRunner:
             len(collected),
         )
         return tuple(collected)
+
+    def export_cultural_feature_ledgers(self) -> tuple[object, ...]:
+        """Export owner-ordered cultural-feature inventories."""
+        ledgers: list[object] = []
+        for runtime in self._runtimes:
+            checkpoint = runtime.export_runtime_checkpoint()
+            ledger = getattr(checkpoint, "cultural_features", None)
+            if ledger is None:
+                continue
+            ledgers.append(ledger)
+        _LOG.info("cultural_feature_ledger_export ledger_count=%s", len(ledgers))
+        return tuple(ledgers)
+
+    def export_practical_knowledge_ledgers(self) -> tuple[object, ...]:
+        """Export owner-ordered practical-knowledge inventories."""
+        ledgers: list[object] = []
+        for runtime in self._runtimes:
+            checkpoint = runtime.export_runtime_checkpoint()
+            ledger = getattr(checkpoint, "practical_knowledge", None)
+            if ledger is None:
+                continue
+            ledgers.append(ledger)
+        _LOG.info("practical_knowledge_ledger_export ledger_count=%s", len(ledgers))
+        return tuple(ledgers)
 
     def export_cultural_feature_audits(self) -> tuple[object, ...]:
         """Harvest metadata-only cultural feature audits (not on result schema)."""

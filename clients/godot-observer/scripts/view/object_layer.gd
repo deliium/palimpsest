@@ -4,6 +4,7 @@ const ObserverLog := preload("res://scripts/log.gd")
 const Themes := preload("res://scripts/presentation/theme_catalog.gd")
 const Slots := preload("res://scripts/protocol/slots.gd")
 const Scale := preload("res://scripts/presentation/scale.gd")
+const RenderIconBatch := preload("res://scripts/view/render_icon_batch.gd")
 
 var _items: Array = []
 var _resources: Array = []
@@ -14,10 +15,23 @@ var _locations: Array = []
 var _centers := {}
 var _hidden := {}
 var _holder_points := {}
+var _detail := "full"
+var _icon_batch: Node2D = null
+var _icons_expected := 0
 
 
 func _ready() -> void:
+	_icon_batch = RenderIconBatch.new()
+	_icon_batch.name = "IconBatch"
+	add_child(_icon_batch)
+	_icon_batch.set_texture(_fallback_texture())
 	ObserverLog.debug("view", "scene_ready layer=%s" % name)
+
+
+func _fallback_texture() -> Texture2D:
+	var image := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	image.fill(Color.WHITE)
+	return ImageTexture.create_from_image(image)
 
 
 func clear_world() -> void:
@@ -44,6 +58,7 @@ func show_world(world: Variant, zone_centers: Dictionary) -> void:
 	_centers = zone_centers
 	_hidden = {}
 	_holder_points = _build_holder_points()
+	_rebuild_icons()
 	var ground_count := 0
 	var held_count := 0
 	for plan in paint_plan():
@@ -167,33 +182,86 @@ func release_item(item_id: String) -> void:
 	queue_redraw()
 
 
+func set_presentation_detail(lod: String) -> void:
+	if lod not in ["full", "reduced", "snap", "aggregate"]:
+		return
+	if lod == _detail:
+		return
+	_detail = lod
+	queue_redraw()
+
+
+func _label_budget() -> int:
+	return 64 if _detail in ["full", "reduced"] else 24
+
+
+func _rebuild_icons() -> void:
+	_icons_expected = 0
+	if _icon_batch == null:
+		return
+	var icons: Array = []
+	for entry in structures_plan():
+		icons.append({
+			"id": str(entry["structure_id"]),
+			"point": entry["point"],
+			"color": entry["color"],
+		})
+	for item in _items:
+		if item.location_id == null or _hidden.has(str(item.item_id)):
+			continue
+		icons.append({
+			"id": str(item.item_id),
+			"point": ground_point(str(item.location_id), str(item.item_id)),
+			"color": Themes.item_color(item.kind),
+		})
+	for entry in paint_plan():
+		icons.append({
+			"id": str(entry.get("artifact_id", "")),
+			"point": entry["point"],
+			"color": entry["color"],
+		})
+	_icons_expected = icons.size()
+	_icon_batch.apply(icons, [], Vector2.ZERO)
+	queue_redraw()
+
+
+func _batch_available() -> bool:
+	return _icon_batch != null and _icon_batch.instance_count() > 0
+
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var font_size := ThemeDB.fallback_font_size
+	var label_budget := _label_budget()
+	var labels_drawn := 0
+	var batched := _batch_available()
 	for entry in structures_plan():
 		var point: Vector2 = entry["point"]
 		var color: Color = entry["color"]
 		var size := Vector2(14, 12)
-		draw_rect(Rect2(point - size * 0.5, size), color, true)
-		var band := str(entry["integrity_band"])
-		var outline := Color(0.85, 0.85, 0.8, 0.9)
-		if band == "mid":
-			outline = Color(0.9, 0.7, 0.3, 0.95)
-		elif band == "low":
-			outline = Color(0.9, 0.35, 0.28, 0.95)
-		draw_rect(Rect2(point - size * 0.5, size), outline, false, 1.5)
+		if not batched:
+			draw_rect(Rect2(point - size * 0.5, size), color, true)
+			var band := str(entry["integrity_band"])
+			var outline := Color(0.85, 0.85, 0.8, 0.9)
+			if band == "mid":
+				outline = Color(0.9, 0.7, 0.3, 0.95)
+			elif band == "low":
+				outline = Color(0.9, 0.35, 0.28, 0.95)
+			draw_rect(Rect2(point - size * 0.5, size), outline, false, 1.5)
 		var stored := int(entry["stored_quantity"])
 		if stored > 0:
 			draw_circle(point + Vector2(8, -8), 3.0, Color(0.95, 0.85, 0.45, 0.95))
-		draw_string(
-			font,
-			point + Vector2(10, 4),
-			str(entry["kind"]),
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1,
-			font_size,
-			Color(0.92, 0.9, 0.84),
-		)
+		if labels_drawn < label_budget:
+			draw_string(
+				font,
+				point + Vector2(10, 4),
+				str(entry["kind"]),
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1,
+				font_size,
+				Color(0.92, 0.9, 0.84),
+			)
+			labels_drawn += 1
 	var resource_index := {}
 	for resource in _resources:
 		var seen: int = int(resource_index.get(resource.location_id, 0))
@@ -213,44 +281,50 @@ func _draw() -> void:
 			continue
 		var point := _ground_origin(str(item.location_id), seen)
 		var item_color: Color = Themes.item_color(item.kind)
-		if Themes.is_tool_kind(item.kind):
-			draw_colored_polygon(
-				PackedVector2Array([
-					point + Vector2(0, -6),
-					point + Vector2(5, 5),
-					point + Vector2(-5, 5),
-				]),
-				item_color,
-			)
-		else:
-			draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), item_color, true)
-		draw_string(font, point + Vector2(10, 4), item.name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.96, 0.92, 0.82))
+		if not batched:
+			if Themes.is_tool_kind(item.kind):
+				draw_colored_polygon(
+					PackedVector2Array([
+						point + Vector2(0, -6),
+						point + Vector2(5, 5),
+						point + Vector2(-5, 5),
+					]),
+					item_color,
+				)
+			else:
+				draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), item_color, true)
+		if labels_drawn < label_budget:
+			draw_string(font, point + Vector2(10, 4), item.name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.96, 0.92, 0.82))
+			labels_drawn += 1
 	for entry in paint_plan():
 		var point: Vector2 = entry["point"]
 		var color: Color = entry["color"]
 		var kind := str(entry["kind"])
-		if str(entry["placement"]) == "held":
-			draw_circle(point, 4.0, color)
-			draw_arc(point, 6.0, 0.0, TAU, 16, Color(color.r, color.g, color.b, 0.85), 1.2)
-		else:
-			draw_colored_polygon(
-				PackedVector2Array([
-					point + Vector2(0, -7),
-					point + Vector2(6, 0),
-					point + Vector2(0, 7),
-					point + Vector2(-6, 0),
-				]),
-				color,
+		if not batched:
+			if str(entry["placement"]) == "held":
+				draw_circle(point, 4.0, color)
+				draw_arc(point, 6.0, 0.0, TAU, 16, Color(color.r, color.g, color.b, 0.85), 1.2)
+			else:
+				draw_colored_polygon(
+					PackedVector2Array([
+						point + Vector2(0, -7),
+						point + Vector2(6, 0),
+						point + Vector2(0, 7),
+						point + Vector2(-6, 0),
+					]),
+					color,
+				)
+		if labels_drawn < label_budget:
+			draw_string(
+				font,
+				point + Vector2(8, 4),
+				kind,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1,
+				font_size,
+				Color(0.94, 0.93, 0.88),
 			)
-		draw_string(
-			font,
-			point + Vector2(8, 4),
-			kind,
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1,
-			font_size,
-			Color(0.94, 0.93, 0.88),
-		)
+			labels_drawn += 1
 
 
 func _ground_origin(location_id: String, index: int) -> Vector2:

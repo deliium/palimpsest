@@ -22,6 +22,10 @@ const ResearchFocusScript := preload("res://scripts/net/research_focus.gd")
 const PAGE_LIMIT := 100
 const EVENT_WINDOW := 100
 const BUFFER_LIMIT := 256
+const CATCH_UP_FRAME_EVENTS := 128
+const CATCH_UP_FRAME_MSEC := 4
+const LIVE_FRAME_EVENTS := 128
+const LIVE_FRAME_MSEC := 4
 const CLOSE_REASONS := {
 	"4400": "invalid_cursor",
 	"4401": "unauthorized",
@@ -91,6 +95,13 @@ var civilization_detail := ""
 var origin := ""
 var world: Variant = null
 var cursor_after_tick: Variant = null
+var _accepted_total := 0
+var _accepted_digest := 2166136261
+var _accepted_tick := -1
+var _accepted_sequence := -1
+var _accepted_log_pending := false
+var _accepted_log_msec := 0
+var _live_presentation_pending := false
 var cursor_after_sequence: Variant = null
 var transport := TransportScript.new()
 var lineage := {
@@ -135,6 +146,11 @@ var _gap_events := 0
 var _reconnect_pending := false
 var _event_window: Array = []
 var _live_buffer: Array = []
+var _catch_up_pending: Array = []
+var _catch_up_pending_limit := 0
+var _catch_up_pending_before: Array = []
+var _catch_up_applied := 0
+var _live_drain_index := 0
 var _navigation := ""
 var last_request := {}
 var request_log: Array = []
@@ -1372,6 +1388,7 @@ func configure_credentials(inspection_token: String, debug_token: String) -> boo
 			_last_frame = null
 			cursor_after_tick = null
 			cursor_after_sequence = null
+			_reset_accepted()
 			world_replaced.emit(null)
 			_history_entry_hint = retry_tick
 			if history != null:
@@ -1435,6 +1452,7 @@ func forget_credentials() -> void:
 		_last_frame = null
 		cursor_after_tick = null
 		cursor_after_sequence = null
+		_reset_accepted()
 		world_replaced.emit(null)
 		_emit_history_state()
 		return
@@ -2180,6 +2198,7 @@ func _teardown_source() -> void:
 	world = null
 	cursor_after_tick = null
 	cursor_after_sequence = null
+	_reset_accepted()
 	transport = TransportScript.new()
 	lineage = {
 		"parent_run_id": "",
@@ -2366,8 +2385,17 @@ func _events_before(event_tick: int, event_sequence: int) -> Dictionary:
 func _enter_replay() -> void:
 	var entering := transport.mode != TransportScript.MODE_REPLAY
 	transport.set_mode(TransportScript.MODE_REPLAY)
+	_cancel_inflight_drain()
 	if entering and _stream != null:
 		_stream.close_stream(true)
+
+
+func _cancel_inflight_drain() -> void:
+	_catch_up_pending = []
+	_catch_up_pending_before = []
+	_catch_up_applied = 0
+	_catch_up_pending_limit = 0
+	_live_drain_index = 0
 
 
 func _is_forward(event_tick: int, event_sequence: int) -> bool:
@@ -3232,32 +3260,11 @@ func _on_http(route: String, status: int, body: Variant, reason_code: String) ->
 			return
 		var before_tick: Variant = cursor_after_tick
 		var before_sequence: Variant = cursor_after_sequence
-		var catch_count := 0
-		for event in caught.value.events:
-			_apply_live_event(event)
-			catch_count += 1
-		var advanced: bool = (
-			cursor_after_tick != before_tick
-			or cursor_after_sequence != before_sequence
-		)
-		if int(caught.value.limit) > 0 and catch_count >= int(caught.value.limit) and advanced:
-			# A full page is a continuation, not EOF. Never skip durable events by
-			# refreshing state before the exclusive cursor reaches the head.
-			ObserverLog.info(
-				"stream",
-				"reconnect_catchup_page events=%s" % catch_count,
-			)
-			_request("catch_up", _catch_up_query(), -1)
-			return
-		ObserverLog.info(
-			"stream",
-			"reconnect_catchup events=%s" % catch_count,
-		)
-		transport.buffer_dropped = false
-		transport.sync_behind()
-		_request("state_refresh")
-		if not transport.behind_live:
-			status_changed.emit("ready", "tick %s" % str(world.tick if world != null else transport.tick))
+		_catch_up_pending = caught.value.events.duplicate()
+		_catch_up_pending_limit = int(caught.value.limit)
+		_catch_up_pending_before = [before_tick, before_sequence]
+		_catch_up_applied = 0
+		_continue_catch_up()
 		return
 	if kind == "events_window":
 		var window = Protocol.parse_event_page(body)
@@ -3490,6 +3497,75 @@ func _catch_up_live() -> void:
 	_request("catch_up", _catch_up_query(), -1)
 
 
+func _drain_live_buffer() -> void:
+	var started := Time.get_ticks_msec()
+	var processed := 0
+	while (
+		_live_drain_index < _live_buffer.size()
+		and processed < LIVE_FRAME_EVENTS
+		and Time.get_ticks_msec() - started < LIVE_FRAME_MSEC
+	):
+		_apply_live_event(_live_buffer[_live_drain_index])
+		_live_drain_index += 1
+		processed += 1
+	if _live_drain_index < _live_buffer.size():
+		call_deferred("_drain_live_buffer")
+		return
+	_live_buffer.clear()
+	_live_drain_index = 0
+
+
+func _continue_catch_up() -> void:
+	if _catch_up_pending.is_empty():
+		_finish_catch_up()
+		return
+	var started := Time.get_ticks_msec()
+	var processed := 0
+	while (
+		_catch_up_applied < _catch_up_pending.size()
+		and processed < CATCH_UP_FRAME_EVENTS
+		and Time.get_ticks_msec() - started < CATCH_UP_FRAME_MSEC
+	):
+		_apply_live_event(_catch_up_pending[_catch_up_applied])
+		_catch_up_applied += 1
+		processed += 1
+	if _catch_up_applied < _catch_up_pending.size():
+		call_deferred("_continue_catch_up")
+		return
+	_finish_catch_up()
+
+
+func _finish_catch_up() -> void:
+	var catch_count := _catch_up_applied
+	var before_tick: Variant = _catch_up_pending_before[0] if _catch_up_pending_before.size() > 0 else null
+	var before_sequence: Variant = _catch_up_pending_before[1] if _catch_up_pending_before.size() > 1 else null
+	var advanced: bool = (
+		cursor_after_tick != before_tick
+		or cursor_after_sequence != before_sequence
+	)
+	_catch_up_pending = []
+	_catch_up_pending_before = []
+	_catch_up_applied = 0
+	if _catch_up_pending_limit > 0 and catch_count >= _catch_up_pending_limit and advanced:
+		# A full page is a continuation, not EOF. Never skip durable events by
+		# refreshing state before the exclusive cursor reaches the head.
+		ObserverLog.info(
+			"stream",
+			"reconnect_catchup_page events=%s" % catch_count,
+		)
+		_request("catch_up", _catch_up_query(), -1)
+		return
+	ObserverLog.info("stream", "reconnect_catchup events=%s" % catch_count)
+	transport.buffer_dropped = false
+	transport.sync_behind()
+	_request("state_refresh")
+	if not transport.behind_live:
+		status_changed.emit(
+			"ready",
+			"tick %s" % str(world.tick if world != null else transport.tick),
+		)
+
+
 func _catch_up_query() -> Dictionary:
 	var query := {"limit": PAGE_LIMIT, "catch_up": true}
 	if Urls.resume_allowed(cursor_after_tick, cursor_after_sequence):
@@ -3511,13 +3587,63 @@ func _apply_live_event(event: Variant) -> void:
 	cursor_after_sequence = decision["after_sequence"]
 	if transport.mode == TransportScript.MODE_LIVE:
 		transport.view_event(int(event.tick), int(event.sequence))
+	if not _live_presentation_pending:
+		_live_presentation_pending = true
+		call_deferred("_flush_live_presentation")
+	_track_accepted(event)
+	live_event.emit(event)
+
+
+func _flush_live_presentation() -> void:
+	## Coalesced per frame: sidecars only need to know live events arrived.
+	_live_presentation_pending = false
 	if generational != null:
 		generational.on_live_event()
 	if private_lineage != null:
 		private_lineage.invalidate_private("live_event")
 	if civilization != null:
 		civilization.note_live_event_ahead()
-	live_event.emit(event)
+
+
+func _reset_accepted() -> void:
+	_accepted_total = 0
+	_accepted_digest = 2166136261
+	_accepted_tick = -1
+	_accepted_sequence = -1
+
+
+func _track_accepted(event: Variant) -> void:
+	## Bounded acceptance evidence independent of the presentation event log.
+	_accepted_total += 1
+	_accepted_tick = int(event.tick)
+	_accepted_sequence = int(event.sequence)
+	var event_id := ""
+	if "event_id" in event:
+		event_id = str(event.event_id)
+	var text := "%s:%s:%s\n" % [_accepted_tick, _accepted_sequence, event_id]
+	for index in text.length():
+		_accepted_digest = (
+			(_accepted_digest ^ text.unicode_at(index)) * 16777619
+		) & 4294967295
+	if not _accepted_log_pending:
+		_accepted_log_pending = true
+		if Time.get_ticks_msec() - _accepted_log_msec >= 100:
+			call_deferred("_log_accepted_total")
+		else:
+			get_tree().create_timer(0.1).timeout.connect(_log_accepted_total)
+
+
+func _log_accepted_total() -> void:
+	if not _accepted_log_pending:
+		return
+	_accepted_log_pending = false
+	_accepted_log_msec = Time.get_ticks_msec()
+	ObserverLog.info(
+		"session",
+		"accepted_events total=%s tick=%s sequence=%s digest=%s" % [
+			_accepted_total, _accepted_tick, _accepted_sequence, _accepted_digest,
+		],
+	)
 
 
 func _hello_is_newer(cursor: Variant) -> bool:
@@ -3557,9 +3683,8 @@ func play() -> void:
 		if transport.buffer_dropped:
 			_catch_up_live()
 			return
-		for event in _live_buffer:
-			_apply_live_event(event)
-		_live_buffer.clear()
+		_live_drain_index = 0
+		_drain_live_buffer()
 		return
 	_playing = true
 	_playback_last_step_usec = 0

@@ -133,6 +133,7 @@ def version_payload(
     *,
     observer_institutions_attached: bool = False,
     observer_culture_knowledge_attached: bool = False,
+    observer_comparison_attached: bool = False,
 ) -> dict[str, str | bool | list[str] | None]:
     from api.research_static import research_ui_configured
 
@@ -200,6 +201,11 @@ def version_payload(
         CULTURE_KNOWLEDGE_PROTOCOL
         if observer_culture_knowledge_attached
         else ""
+    )
+    from simulation.observer_comparison import COMPARISON_PROTOCOL
+
+    payload["observer_comparison_protocol"] = (
+        COMPARISON_PROTOCOL if observer_comparison_attached else ""
     )
     return payload
 

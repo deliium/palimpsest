@@ -545,3 +545,115 @@ sidecar. It captures one ordinary finalized run, verifies every retained sample
 with replay, compiles the seven families, and writes the immutable filesystem
 artifact after scientific completion. Capture-off runs expose no reconstructed
 macro evidence.
+
+## Civilization comparison sidecar (V4-63)
+
+`GET /v1/simulations/{run_id}/observer/comparison` serves a bounded,
+revision-pinned comparison catalogue or time series. The route is default-closed:
+it attaches only when `PALIMPSEST_OBSERVER_COMPARISON_ROOT` and
+`PALIMPSEST_OBSERVER_COMPARISON_CURSOR_KEY` (at least 32 UTF-8 bytes) are
+configured. `/version` advertises `observer-comparison.v1` only while attached.
+
+Every request selects `view=objective|researcher`. A catalogue request accepts
+only `view` and optional `revision`; it lists qualified scopes, the closed
+indicator registry, native stock strata, applied shock selections, source
+digests, and coverage. A series request requires `revision`, `scope`, `family`,
+`indicator`, `start`, and `end`, plus `stratum` for stock indicators and `shock`
+for resilience. Bounds are absolute closing/basis ticks in `[start,end)` and may
+span at most 4,096 ticks. Pages hold at most 64 samples and 256 KiB and use a
+purpose-bound HMAC continuation.
+
+The eight families are `population`, `institutions`, `economy`, `technology`,
+`scientific_models`, `culture`, `resource_sustainability`, and `resilience`.
+Values keep native units: bodies, owner concepts, exchange occurrences, owner
+technique pairs, forecast counts, owner/trait pairs, stock tenths by native
+resource kind/unit, and shock-relative retained bodies or per-mille retention.
+Stock quantity and effective capacity are separate series, explicitly a stock
+trajectory rather than a sustainability verdict. No composite score, ranking,
+winner, or generated normalization exists.
+
+`objective` requires `OBJECTIVE_INSPECTION` and exposes only run scope plus
+population, completed exchanges, managed stocks, and objective shock retention.
+`researcher` requires `SUBJECTIVE_DEBUG` and exposes the full pinned catalogue,
+including qualified `msoc-` candidate scopes. Each pane is authorized
+independently; a successful objective read conveys nothing about a researcher
+pane and never consults or invalidates the researcher projection. Candidate IDs
+are native comparison identities pinned by run and revision; they are never
+linked across gaps or substituted from another publication.
+
+Only the explicit programmatic
+`research_runner.observer_comparison_composition.run_and_publish_observer_comparison`
+producer publishes this artifact. It captures fixed 32-tick native windows,
+verifies sampled boundaries and the durable head with replay, composes the eight
+families, and writes independent objective and researcher projections. Capture
+off uses the ordinary entrypoint and creates no comparison artifact.
+
+### V4-63 qualification receipt (2026-12-06)
+
+Executed in the implementation session:
+
+- `uv run pytest` over the comparison contract, publication, filesystem, capture,
+  API, architecture, and real finalized-run integration files: 38 passed.
+- `uv run ruff check src tests`, `uv run mypy src`, and `uv run lint-imports`:
+  all clean; 25 import contracts kept.
+- Pinned Godot `4.7.2-stable` editor pass and
+  `res://tests/run_protocol.gd`: 83 suites passed, `failed=0`, no script errors.
+- Docker image `palimpsest-api:v463` built from the pinned Web export; the
+  Compose/Playwright comparison lane passed against the real image: two seeded
+  finalized runs, objective and researcher values, shared catalogue/series reads,
+  open **Compare** workspace, and no observer-state request on open.
+- The dense exported-Web lane used 5,000 bodies and 2,000 static icons at
+  1280x800 CSS pixels and DPR 1 against
+  `palimpsest-api:v463-fix` (built from the pinned export). On the reference
+  hardware renderer (Chromium headless, ANGLE/GL, Xvfb 1280x800x24),
+  state-to-render adoption was **0.66-0.70 s** (target 5.0 s), and steady 2 s
+  requestAnimationFrame p95 was **16.7 ms** closed and **16.8 ms** with the
+  Compare workspace open (target 50 ms), with no long tasks and a 16.8 ms
+  maximum interval. The matched static far-view frame measured **1,174** map
+  draw calls per frame against **7,276** on the parent Web export at the same
+  viewport and dense state (ratio **0.161**, gate at most 0.5).
+- The same lane under headless SwiftShader is **not a responsiveness host**:
+  the dense frame measured 216.7-266.6 ms p95 (416.6 ms maximum), and even a
+  five-agent real run measured 166.6 ms p95 with every interval near 166.7 ms.
+  The earlier 112 ms receipt was that software/headless cadence artifact, not a
+  dense-rendering result. SwiftShader results are reported as an unqualified
+  software floor and are excluded from the responsiveness gate.
+- A same-origin qualification server drives an ordered WebSocket trace
+  (paced envelopes, exact cursor evidence) instead of a mocked transport. Three
+  ten-second repetitions at 1,040-1,041 delivered events/s accepted all **31,500
+  burst events** (41,300 cumulative) with exact final cursors and digests,
+  converged in **under 0.1 ms** after the final receipt, and held a **16.7 ms**
+  RAF p95 with no long tasks. Scripted zoom acknowledgements during a
+  1,242-events/s burst measured **74.5 ms** p95. The Compare-open burst accepted
+  another 4,200 events at 1,040/s with the same 16.7 ms RAF p95.
+- The matched static far-view frame measured **1,365** draw calls per frame
+  against **7,276** on the parent export (ratio **0.188**, gate at most 0.5).
+  The pinned Godot structural suite covers the 128-event/4 ms drain budgets,
+  the 200-row event-log tail constant, and cluster-layer bounds. Paused-buffer
+  overflow with HTTP catch-up and forced reconnect are replayed by the dense
+  browser lane; dense-seek and repeated-toggle soak parity remain structural.
+- The qualifying client changes are presentation-only: activity effects are
+  skipped for bodies without a token, playback policy is cached per
+  speed/pending pair, per-event debug prints were removed, sidecar
+  invalidation is coalesced once per frame, accepted-event evidence is logged
+  about ten times per second, and the event-log tail redraws on a bounded
+  100 ms budget. The 128-event/4 ms per-frame drain budget is unchanged.
+
+The Docker export and comparison browser lanes are qualified for this receipt.
+
+Post-verification correction (2026-12-06): candidate-absent windows now emit
+`candidate_absent` instead of a complete zero, pre-shock retention uses the last
+captured boundary before the shock tick, Compare stays closed when
+`observer-comparison.v1` is not advertised, and agent LOD publishes a staged
+256-row/3 ms render plan. Focused comparison unit/architecture tests passed
+(45), the pinned headless Godot suite reported `failed=0`, and the Docker Web
+export built. The dense browser lane was re-run against
+`palimpsest-api:v463fix2`; it passed paused-buffer overflow with HTTP catch-up
+and a forced reconnect with exact cursor continuity (42,000 accepted events).
+State adoption was **2.09 s**, closed RAF p95 **16.7 ms**, Compare-open RAF p95
+**16.7 ms**, and the far view measured **1,172** draw calls per frame. Dense-seek
+and repeated-toggle soak parity remain covered by the pinned structural session
+and render suites rather than this browser lane. The comparison browser lane
+drives different-run, same-run and shared-time-bound reads; the family-tab walk,
+denied researcher pane, held-response repaint and a candidate-producing browser
+fixture are accepted structural/API coverage, not browser-qualified.

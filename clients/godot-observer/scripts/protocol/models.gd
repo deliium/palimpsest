@@ -72,7 +72,9 @@ class ParseResult:
 	var value: Variant = null
 
 	static func success(parsed: Variant, kind: String, id_count: int) -> ParseResult:
-		ObserverLog.debug("protocol", "parsed kind=%s id_count=%s" % [kind, id_count])
+		## Per-event parses stay silent; frame/page summaries are bounded.
+		if kind != "event":
+			ObserverLog.debug("protocol", "parsed kind=%s id_count=%s" % [kind, id_count])
 		var result := ParseResult.new()
 		result.ok = true
 		result.value = parsed

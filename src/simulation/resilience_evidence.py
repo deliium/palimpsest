@@ -99,6 +99,7 @@ class ResilienceBodyRow:
     living: bool
     held_item_count: int
     region_id: str | None
+    location_id: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "body_id", require_stable_id("body_id", self.body_id))
@@ -116,6 +117,10 @@ class ResilienceBodyRow:
             object.__setattr__(
                 self, "region_id", require_stable_id("region_id", self.region_id)
             )
+        if self.location_id is not None:
+            object.__setattr__(
+                self, "location_id", require_stable_id("location_id", self.location_id)
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +132,7 @@ class ResilienceStockRow:
     unit: str
     quantity_tenths: int
     effective_capacity_tenths: int
+    location_id: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -150,6 +156,10 @@ class ResilienceStockRow:
                 "effective_capacity_tenths", self.effective_capacity_tenths
             ),
         )
+        if self.location_id is not None:
+            object.__setattr__(
+                self, "location_id", require_stable_id("location_id", self.location_id)
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,6 +412,38 @@ class ResilienceExchangeRow:
     sequence: int
     venue_location_id: str | None
     item_ids: tuple[str, ...]
+    actor_id: str | None = None
+    counterparty_id: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "event_id", require_stable_id("event_id", self.event_id)
+        )
+        object.__setattr__(self, "tick", require_exact_nonneg_int("tick", self.tick))
+        object.__setattr__(
+            self, "sequence", require_exact_nonneg_int("sequence", self.sequence)
+        )
+        if self.venue_location_id is not None:
+            object.__setattr__(
+                self,
+                "venue_location_id",
+                require_stable_id("venue_location_id", self.venue_location_id),
+            )
+        object.__setattr__(
+            self,
+            "item_ids",
+            tuple(require_stable_id("item_id", item) for item in self.item_ids),
+        )
+        if self.actor_id is not None:
+            object.__setattr__(
+                self, "actor_id", require_stable_id("actor_id", self.actor_id)
+            )
+        if self.counterparty_id is not None:
+            object.__setattr__(
+                self,
+                "counterparty_id",
+                require_stable_id("counterparty_id", self.counterparty_id),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -543,6 +585,14 @@ def project_resilience_batch_events(
                     sequence=sequence,
                     venue_location_id=None if venue is None else venue.value,
                     item_ids=item_ids,
+                    actor_id=event.actor_id.value
+                    if event.actor_id is not None
+                    else None,
+                    counterparty_id=(
+                        None
+                        if event.actor_id is None
+                        else details.counterparty_id.value
+                    ),
                 )
             )
         elif type(details) is DisasterResolved:

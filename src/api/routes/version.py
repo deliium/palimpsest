@@ -31,6 +31,10 @@ def get_version(
             getattr(request.app.state, "observer_culture_knowledge_service", None)
             is not None
         ),
+        observer_comparison_attached=(
+            getattr(request.app.state, "observer_comparison_service", None)
+            is not None
+        ),
     )
     _LOGGER.info(
         "route_version",

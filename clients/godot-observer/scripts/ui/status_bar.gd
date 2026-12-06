@@ -6,6 +6,7 @@ signal diplomacy_conflict_changed(supported: bool)
 signal research_modes_changed(supported: bool)
 signal institutions_changed(supported: bool)
 signal culture_knowledge_changed(supported: bool)
+signal comparison_changed(supported: bool)
 
 const ObserverLog := preload("res://scripts/log.gd")
 const Origin := preload("res://scripts/net/origin.gd")
@@ -207,6 +208,11 @@ func _emit_v4_support(lines: Dictionary) -> void:
 		== "observer-culture-knowledge-v1"
 	)
 	culture_knowledge_changed.emit(culture)
+	var comparison := (
+		str(lines.get("observer_comparison_protocol", ""))
+		== "observer-comparison.v1"
+	)
+	comparison_changed.emit(comparison)
 
 
 func _count(lines: Dictionary, key: String) -> int:

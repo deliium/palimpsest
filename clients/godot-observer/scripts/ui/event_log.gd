@@ -4,6 +4,9 @@ const ObserverLog := preload("res://scripts/log.gd")
 
 const MAX_LINES := 200
 const BODY_SUBJECTS: Array[String] = ["AGENT_DIED", "NEEDS_APPLIED", "EXPOSURE_APPLIED"]
+const _FNV_OFFSET := 2166136261
+const _FNV_PRIME := 16777619
+const _FNV_MASK := 4294967295
 
 signal seek_requested(tick: int, sequence: int)
 signal explain_requested(tick: int, sequence: int, event_id: String)
@@ -18,6 +21,14 @@ var _filter_location := ""
 var _highlighted_event_ids := {}
 var _items: ItemList
 var _selected_index := -1
+var _agent_names: Dictionary = {}
+var _location_names: Dictionary = {}
+var appended_total := 0
+var last_tick := -1
+var last_sequence := -1
+var accepted_digest := _FNV_OFFSET
+var _render_pending := false
+var _render_scheduled := false
 
 
 func _ready() -> void:
@@ -35,11 +46,36 @@ func _ready() -> void:
 
 func set_world(world: Variant) -> void:
 	_world = world
+	_build_name_indexes()
 	var refreshed: Array = []
 	for line in lines:
 		refreshed.append(_record_from_line(line))
 	lines = refreshed
 	_render()
+
+
+func _build_name_indexes() -> void:
+	_agent_names.clear()
+	_location_names.clear()
+	if _world == null:
+		return
+	for agent in _world.agents:
+		var label := ""
+		if agent.agent_id != null:
+			label = str(agent.agent_id)
+		if label != "":
+			_agent_names[str(agent.entity_id)] = label
+	for location in _world.locations:
+		var caption := str(location.display_name)
+		if caption == "":
+			caption = str(location.name)
+		_location_names[str(location.location_id)] = caption
+	ObserverLog.debug(
+		"log_view",
+		"name_index_built agents=%s locations=%s" % [
+			_agent_names.size(), _location_names.size(),
+		],
+	)
 
 
 func replace_window(events: Array, focus_tick: int, focus_sequence: int) -> void:
@@ -60,15 +96,48 @@ func replace_window(events: Array, focus_tick: int, focus_sequence: int) -> void
 
 
 func append_event(event: Variant) -> void:
-	lines.append(_record(event))
+	append_events([event])
+
+
+func append_events(events: Array) -> void:
+	## Per-frame batch boundary: record every accepted event, redraw the list once.
+	if events.is_empty():
+		return
+	for event in events:
+		lines.append(_record(event))
+		_digest_event(event)
 	if lines.size() > MAX_LINES:
 		lines = lines.slice(lines.size() - MAX_LINES, lines.size())
-	ObserverLog.debug(
-		"log_view",
-		"line_appended tick=%s sequence=%s type=%s" % [int(event.tick), int(event.sequence), str(event.type)],
-	)
 	_sort_lines()
+	_schedule_render()
+
+
+func _schedule_render() -> void:
+	## Bounded UI tail: redraw at most every 100 ms while a burst is draining.
+	_render_pending = true
+	if _render_scheduled or not is_inside_tree():
+		return
+	_render_scheduled = true
+	get_tree().create_timer(0.1).timeout.connect(_render_if_pending)
+
+
+func _render_if_pending() -> void:
+	_render_scheduled = false
+	if not _render_pending:
+		return
+	_render_pending = false
 	_render()
+
+
+func _digest_event(event: Variant) -> void:
+	var tick := int(event.tick)
+	var sequence := int(event.sequence)
+	last_tick = tick
+	last_sequence = sequence
+	appended_total += 1
+	var text := "%s:%s:%s\n" % [tick, sequence, str(event.event_id) if "event_id" in event else ""]
+	for index in text.length():
+		accepted_digest = ((accepted_digest ^ text.unicode_at(index)) * _FNV_PRIME) & _FNV_MASK
 
 
 func set_filters(agent: String, type_name: String, location: String) -> void:
@@ -325,23 +394,13 @@ func _describe(
 func _agent_label(entity_id: String) -> String:
 	if entity_id == "":
 		return ""
-	if _world != null:
-		for agent in _world.agents:
-			if str(agent.entity_id) == entity_id and agent.agent_id != null and str(agent.agent_id) != "":
-				return str(agent.agent_id)
-	return entity_id
+	return str(_agent_names.get(entity_id, entity_id))
 
 
 func _location_name(location_id: String) -> String:
-	if location_id == "" or _world == null:
+	if location_id == "":
 		return location_id
-	for location in _world.locations:
-		if str(location.location_id) != location_id:
-			continue
-		if str(location.display_name) != "":
-			return str(location.display_name)
-		return str(location.name)
-	return location_id
+	return str(_location_names.get(location_id, location_id))
 
 
 func _matches(line: Dictionary) -> bool:

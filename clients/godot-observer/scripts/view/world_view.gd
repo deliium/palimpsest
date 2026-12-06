@@ -15,6 +15,7 @@ const DiplomacyConflictLayer := preload("res://scripts/view/diplomacy_conflict_l
 const EconomyLayer := preload("res://scripts/view/economy_layer.gd")
 const ResearchModesLayer := preload("res://scripts/view/research_modes_layer.gd")
 const CultureKnowledgeLayer := preload("res://scripts/view/culture_knowledge_layer.gd")
+const EventClusterLayer := preload("res://scripts/view/event_cluster_layer.gd")
 
 var playback_speed := 1.0
 var navigation_lens := "location"
@@ -35,6 +36,15 @@ var _diplomacy_conflict: Node2D = null
 var _economy: Node2D = null
 var _research_modes: Node2D = null
 var _culture_knowledge: Node2D = null
+var _event_clusters: Node2D = null
+var _event_cluster_rows: Dictionary = {}
+var _event_cluster_overflow := 0
+var _event_cluster_unplaced := 0
+var _event_cluster_bucket := -1
+var _event_cluster_dirty := false
+var _policy_speed := -1.0
+var _policy_pending := -1
+var _policy_cache: Dictionary = {}
 
 @onready var _locations: Node2D = $LocationLayer
 @onready var _claims: Node2D = $ClaimOverlay
@@ -116,6 +126,9 @@ func _ready() -> void:
 	_culture_knowledge = CultureKnowledgeLayer.new()
 	_culture_knowledge.name = "CultureKnowledgeLayer"
 	add_child(_culture_knowledge)
+	_event_clusters = EventClusterLayer.new()
+	_event_clusters.name = "EventClusterLayer"
+	add_child(_event_clusters)
 	for kind in BORDER_OVERLAY_KINDS:
 		var node_name := "BorderOverlay_%s" % kind
 		var overlay: Node2D = get_node_or_null(node_name)
@@ -183,6 +196,16 @@ func _ready() -> void:
 			civilization_inspect_requested.emit(summary)
 		)
 
+func _process(_delta: float) -> void:
+	if _agents != null and _camera != null:
+		_agents.set_camera_zoom(
+			_camera.zoom.x, get_viewport().get_visible_rect().size
+		)
+	if _event_cluster_dirty and _event_clusters != null:
+		_event_clusters.set_clusters(event_clusters())
+		_event_cluster_dirty = false
+
+
 func replace_sought_frame(frame: Variant, event: Variant, forward: bool) -> void:
 	var prior: Dictionary = _agents.capture_positions()
 	var selected: String = _agents.selected_entity_id
@@ -213,6 +236,7 @@ func clear_history_map() -> void:
 
 func show_world(world: Variant) -> void:
 	_world_state = world
+	clear_event_clusters()
 	_locations.show_world(world)
 	_centers = {}
 	for location in world.locations:
@@ -602,6 +626,8 @@ func set_presentation_detail(lod: String) -> void:
 		_effects.set_lod(lod)
 	if _agents != null and _agents.has_method("set_presentation_detail"):
 		_agents.set_presentation_detail(lod)
+	if _objects != null and _objects.has_method("set_presentation_detail"):
+		_objects.set_presentation_detail(lod)
 	ObserverLog.debug("view", "presentation_detail lod=%s" % lod)
 
 func presentation_lod() -> String:
@@ -883,7 +909,7 @@ func play_event(event: Variant) -> void:
 			_effects.play({"action": "unknown", "type": str(event.type), "event_id": str(event.event_id)}, _agents, _locations)
 		return
 	var pending: int = _agents.active_motions() + _effects.active_count()
-	var policy: Dictionary = Playback.policy(playback_speed, pending)
+	var policy: Dictionary = _playback_policy(pending)
 	var ground: Vector2 = _item_ground(event)
 	var logical: Dictionary = _reducer.apply_event(_world_state, event)
 	var command: Dictionary = Router.route(event, policy, logical)
@@ -895,6 +921,103 @@ func play_event(event: Variant) -> void:
 			str(command.get("other_id", "")),
 			str(command.get("type", "")),
 		)
+	_record_event_cluster(event, command)
+
+
+func _playback_policy(pending: int) -> Dictionary:
+	if _policy_speed != playback_speed or _policy_pending != pending:
+		_policy_speed = playback_speed
+		_policy_pending = pending
+		_policy_cache = Playback.policy(playback_speed, pending)
+	return _policy_cache
+
+
+func clear_event_clusters() -> void:
+	_event_cluster_rows.clear()
+	_event_cluster_overflow = 0
+	_event_cluster_unplaced = 0
+	_event_cluster_bucket = -1
+	_event_cluster_dirty = false
+	if _event_clusters != null:
+		_event_clusters.clear()
+
+
+func event_clusters() -> Array:
+	var rows: Array = _event_cluster_rows.values()
+	rows.sort_custom(func(left, right) -> bool: return str(left["key"]) < str(right["key"]))
+	return rows
+
+
+func event_cluster_stats() -> Dictionary:
+	return {
+		"keys": _event_cluster_rows.size(),
+		"overflow": _event_cluster_overflow,
+		"unplaced": _event_cluster_unplaced,
+	}
+
+
+func _record_event_cluster(event: Variant, command: Dictionary) -> void:
+	if event == null or not bool(event.known) or not bool(command.get("known", true)):
+		return
+	var tick := int(event.tick)
+	var bucket := tick / 8
+	if bucket != _event_cluster_bucket:
+		if _event_cluster_bucket >= 0 and bucket > _event_cluster_bucket + 1:
+			_event_cluster_rows.clear()
+		_event_cluster_bucket = bucket
+		var stale: Array = []
+		for key in _event_cluster_rows.keys():
+			var row: Dictionary = _event_cluster_rows[key]
+			if int(row.get("bucket", 0)) < bucket - 1:
+				stale.append(key)
+		for key in stale:
+			_event_cluster_rows.erase(key)
+	var entity_id := str(command.get("entity_id", ""))
+	var point: Variant = null
+	if entity_id != "":
+		var slot: Vector2 = _agents.slot_for(entity_id)
+		if slot != Vector2.ZERO:
+			point = slot
+	if point == null and command.get("ground") != null:
+		point = command["ground"]
+	if point == null:
+		_event_cluster_unplaced += 1
+		return
+	var category := _event_category(str(event.type))
+	var cell := Vector2i(floori(point.x / 64.0), floori(point.y / 64.0))
+	var key := "%s|%s|%s" % [bucket, category, cell]
+	if _event_cluster_rows.has(key):
+		var existing: Dictionary = _event_cluster_rows[key]
+		existing["count"] = int(existing.get("count", 0)) + 1
+		_event_cluster_rows[key] = existing
+	elif _event_cluster_rows.size() < 256:
+		_event_cluster_rows[key] = {
+			"key": key,
+			"bucket": bucket,
+			"category": category,
+			"cell": [cell.x, cell.y],
+			"point": point,
+			"count": 1,
+			"event_id": str(event.event_id),
+			"tick": tick,
+			"sequence": int(event.sequence),
+		}
+	else:
+		_event_cluster_overflow += 1
+	if _event_clusters != null:
+		_event_cluster_dirty = true
+
+
+func _event_category(kind: String) -> String:
+	if kind in ["TALK", "ASK", "TELL", "COMMUNICATE"]:
+		return "speech"
+	if kind.contains("MOVE") or kind.contains("JOURNEY") or kind in ["AGENT_FLED"]:
+		return "movement"
+	if kind.contains("ITEM") or kind.contains("HARVEST") or kind.contains("CRAFT") or kind.contains("RESOURCE"):
+		return "resource"
+	if kind.contains("ATTACK") or kind == "AGENT_DIED":
+		return "conflict"
+	return "other"
 
 func set_playback_speed(speed: float) -> void:
 	playback_speed = speed

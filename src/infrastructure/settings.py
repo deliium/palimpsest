@@ -259,6 +259,10 @@ class Settings(BaseSettings):
     observer_culture_knowledge_cursor_key: SecretStr | None = Field(
         default=None, repr=False
     )
+    observer_comparison_root: Path | None = None
+    observer_comparison_cursor_key: SecretStr | None = Field(
+        default=None, repr=False
+    )
     observer_economy_root: Path | None = None
     observer_economy_cursor_key: SecretStr | None = Field(default=None, repr=False)
     inter_society_relations_root: Path | None = None
@@ -498,6 +502,17 @@ class Settings(BaseSettings):
         if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
             raise ValueError(
                 "observer culture knowledge cursor key must be at least 32 UTF-8 bytes"
+            )
+        return value
+
+    @field_validator("observer_comparison_cursor_key")
+    @classmethod
+    def validate_observer_comparison_cursor_key(
+        cls, value: SecretStr | None
+    ) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError(
+                "observer comparison cursor key must be at least 32 UTF-8 bytes"
             )
         return value
 

@@ -51,6 +51,7 @@ from api.routes import (
     macro_society_router,
     market_institutions_router,
     migration_displacement_router,
+    observer_comparison_router,
     observer_culture_router,
     observer_diplomacy_conflict_router,
     observer_economy_router,
@@ -226,6 +227,11 @@ def _attach_persistence_services(app: FastAPI, session_factory: object) -> None:
         and getattr(app.state, "observer_culture_knowledge_service", None) is None
     ):
         _attach_observer_culture_knowledge_service(app, active_settings)
+    if (
+        active_settings is not None
+        and getattr(app.state, "observer_comparison_service", None) is None
+    ):
+        _attach_observer_comparison_service(app, active_settings)
     if (
         active_settings is not None
         and getattr(app.state, "observer_research_modes_service", None) is None
@@ -431,6 +437,34 @@ def _attach_observer_culture_knowledge_service(
     _LOGGER.info("observer_culture_knowledge_service_attached")
 
 
+def _attach_observer_comparison_service(
+    app: FastAPI, settings: Settings
+) -> None:
+    from api.observer_comparison_cursor import ObserverComparisonCursorCodec
+    from api.observer_comparison_service import ObserverComparisonReadService
+    from persistence.observer_comparison_filesystem import (
+        create_comparison_reader,
+    )
+
+    if (
+        settings.observer_comparison_root is None
+        or settings.observer_comparison_cursor_key is None
+    ):
+        app.state.observer_comparison_service = None
+        return
+    reader = create_comparison_reader(settings.observer_comparison_root)
+    if reader is None:
+        app.state.observer_comparison_service = None
+        return
+    cursor = ObserverComparisonCursorCodec(
+        settings.observer_comparison_cursor_key.get_secret_value().encode("utf-8")
+    )
+    app.state.observer_comparison_service = ObserverComparisonReadService(
+        reader, cursor
+    )
+    _LOGGER.info("observer_comparison_service_attached")
+
+
 def _attach_observer_economy_service(app: FastAPI, settings: Settings) -> None:
     from api.observer_economy_cursor import ObserverEconomyCursorCodec
     from api.observer_economy_service import ObserverEconomyReadService
@@ -534,6 +568,7 @@ async def _api_error_exception_handler(
         or "/observer/research-modes" in request.url.path
         or "/observer/institutions" in request.url.path
         or "/observer/culture-knowledge" in request.url.path
+        or "/observer/comparison" in request.url.path
     ):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -1532,6 +1567,7 @@ def create_app(
     app.include_router(observer_economy_router)
     app.include_router(observer_institutions_router)
     app.include_router(observer_culture_router)
+    app.include_router(observer_comparison_router)
     app.include_router(observer_research_modes_router)
     app.include_router(civilization_router)
     app.include_router(observer_stream_router)

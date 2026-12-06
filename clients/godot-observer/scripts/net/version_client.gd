@@ -25,6 +25,8 @@ static func local_lines() -> Dictionary:
 		"observer_representation_protocols": [],
 		"observer_research_modes_protocol": "",
 		"observer_institutions_protocol": "",
+		"observer_culture_knowledge_protocol": "",
+		"observer_comparison_protocol": "",
 		"observer_layout_version": Protocol.LAYOUT_SCHEMA_VERSION,
 	}
 
@@ -81,6 +83,9 @@ static func lines_from_body(body: Variant) -> Dictionary:
 	var culture := str(
 		body.get("observer_culture_knowledge_protocol", "")
 	).strip_edges()
+	var comparison := str(
+		body.get("observer_comparison_protocol", "")
+	).strip_edges()
 	return {
 		"ok": true,
 		"application_version": application,
@@ -94,5 +99,6 @@ static func lines_from_body(body: Variant) -> Dictionary:
 		"observer_research_modes_protocol": research_modes,
 		"observer_institutions_protocol": institutions,
 		"observer_culture_knowledge_protocol": culture,
+		"observer_comparison_protocol": comparison,
 		"observer_layout_version": layout,
 	}

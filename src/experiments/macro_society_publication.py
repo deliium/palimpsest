@@ -7,14 +7,21 @@ from dataclasses import dataclass, replace
 from typing import Final
 
 from analysis.macro_society_contract import MacroSocietyError
-from analysis.macro_society_detection import detect_macro_society_candidates
+from analysis.macro_society_detection import (
+    MacroSocietyWindowResult,
+    detect_macro_society_candidates,
+)
 from analysis.macro_society_evidence import MacroSocietyWindowEvidence
-from analysis.macro_society_identity import assign_macro_society_identities
-from analysis.macro_society_layers import (
-    MacroSocietyObjectiveRow as AnalysisObjectiveRow,
+from analysis.macro_society_identity import (
+    MacroSocietyIdentityAssignment,
+    assign_macro_society_identities,
 )
 from analysis.macro_society_layers import (
+    MacroSocietyLayerView,
     project_macro_society_layers,
+)
+from analysis.macro_society_layers import (
+    MacroSocietyObjectiveRow as AnalysisObjectiveRow,
 )
 from analysis.macro_society_lineage import (
     MacroSocietyAnalysis,
@@ -45,14 +52,14 @@ from world.identifiers import require_exact_nonneg_int, require_stable_id
 __all__ = [
     "MacroSocietyHarvest",
     "MacroSocietyHarvestResult",
+    "MacroSocietyWindowAnalysis",
     "build_macro_society_harvest_result",
+    "build_macro_society_window_analysis",
     "macro_society_publication_document",
     "publish_macro_society_snapshot",
 ]
 
-_LOG: Final[logging.Logger] = logging.getLogger(
-    "experiments.macro_society_publication"
-)
+_LOG: Final[logging.Logger] = logging.getLogger("experiments.macro_society_publication")
 
 _PLACEHOLDER_PUBLICATION_ID: Final[str] = "msoc-edge-0000000000000000"
 
@@ -80,6 +87,16 @@ class MacroSocietyHarvest:
 
 
 @dataclass(frozen=True, slots=True)
+class MacroSocietyWindowAnalysis:
+    """Detected windows and identity assignment before snapshot flattening."""
+
+    windows: tuple[MacroSocietyWindowResult, ...]
+    assignment: MacroSocietyIdentityAssignment
+    analysis: MacroSocietyAnalysis
+    final_layer_view: MacroSocietyLayerView
+
+
+@dataclass(frozen=True, slots=True)
 class MacroSocietyHarvestResult:
     """Analysis plus its immutable snapshot and publication identity."""
 
@@ -87,6 +104,36 @@ class MacroSocietyHarvestResult:
     snapshot: MacroSocietySnapshot
     publication_id: str
     snapshot_bytes: int
+
+
+def build_macro_society_window_analysis(
+    harvest: MacroSocietyHarvest,
+) -> MacroSocietyWindowAnalysis:
+    """Run the native detector and identity assignment without flattening."""
+
+    window_results = tuple(
+        detect_macro_society_candidates(window) for window in harvest.windows
+    )
+    layer_views = tuple(
+        project_macro_society_layers(
+            window_result=result,
+            objective_rows=harvest.objective_rows,
+            subjective_rows=harvest.subjective_rows,
+        )
+        for result in window_results
+    )
+    assignment = assign_macro_society_identities(window_results)
+    analysis = build_macro_society_analysis(
+        windows=window_results,
+        assignment=assignment,
+        layer_view=layer_views[-1],
+    )
+    return MacroSocietyWindowAnalysis(
+        windows=window_results,
+        assignment=assignment,
+        analysis=analysis,
+        final_layer_view=layer_views[-1],
+    )
 
 
 def _objective_rows(rows: tuple[object, ...]) -> tuple[MacroSocietyObjectiveRow, ...]:
@@ -148,27 +195,13 @@ def build_macro_society_harvest_result(
     harvest: MacroSocietyHarvest,
 ) -> MacroSocietyHarvestResult:
     """Detect, identify, publish-map, and encode one completed run."""
-    window_results = tuple(
-        detect_macro_society_candidates(window) for window in harvest.windows
-    )
-    layer_views = tuple(
-        project_macro_society_layers(
-            window_result=result,
-            objective_rows=harvest.objective_rows,
-            subjective_rows=harvest.subjective_rows,
-        )
-        for result in window_results
-    )
-    assignment = assign_macro_society_identities(window_results)
-    analysis = build_macro_society_analysis(
-        windows=window_results,
-        assignment=assignment,
-        layer_view=layer_views[-1],
-    )
+    window_analysis = build_macro_society_window_analysis(harvest)
+    window_results = window_analysis.windows
+    assignment = window_analysis.assignment
+    analysis = window_analysis.analysis
+    layer_view = window_analysis.final_layer_view
     candidates, truncated = _candidate_records(analysis)
-    assigned = {
-        index: dict(pairs) for index, pairs in assignment.window_assignments
-    }
+    assigned = {index: dict(pairs) for index, pairs in assignment.window_assignments}
     snapshots = tuple(
         MacroSocietyWindowRecord(
             window_index=window.window_index,
@@ -205,7 +238,7 @@ def build_macro_society_harvest_result(
         windows=snapshots,
         candidates=candidates,
         edges=edges,
-        objective_rows=_objective_rows(tuple(layer_views[-1].objective_rows)),
+        objective_rows=_objective_rows(tuple(layer_view.objective_rows)),
         coverage=MacroSocietyCoverage(
             observed=analysis.coverage.observed,
             expected=analysis.coverage.expected,

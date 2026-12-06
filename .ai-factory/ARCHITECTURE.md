@@ -1822,3 +1822,33 @@ scheduling receipts, replay identity, or authority. Detached
 model-routing` CLI; it separates structural, acceptance, rubric, cost, and
 latency measures and never feeds cognition, prompts, stop selectors, or a
 composite score.
+
+### V4-63 observer-comparison seam
+
+`simulation.observer_comparison` owns the closed eight-family indicator
+registry, frozen scope/sample/shock DTOs, canonical codec, independent objective
+and researcher catalogues, and read/publication ports. The objective projection
+is derived only from objective evidence and cannot be relabeled or invalidated by
+private capture; qualified candidate scopes are minted by the native
+macro-society identity algorithm and pinned to one run revision. No composite
+score or cross-run identity match exists.
+
+`experiments.observer_comparison_capture` samples finalized boundaries and typed
+batch receipts; `experiments.observer_comparison_publication` performs the pure
+fixed-window fold and emits both projections; `research_runner
+.observer_comparison_composition` is the opt-in verified producer;
+`persistence.observer_comparison_filesystem` stores atomic no-clobber revisions
+with separate view-specific latest pointers. `api.routes.observer_comparison`
+and `api.observer_comparison_service` serve bounded authorized reads without
+replay or analysis on GET. The Godot `ComparisonSource` uses one request per
+pane and the `ComparisonPanel` shares an absolute time block without seeking.
+
+Presentation LOD lives under `scripts/presentation/render_lod.gd` and
+`scripts/view/render_icon_batch.gd`. It aggregates distant agents, edits
+accepted-frame indexes only through the reducer, clusters post-reducer events,
+and budgets labels and animations. Accepted frames, reducer order, history
+navigation, perspective restrictions, and simulation authority remain
+independent. V4-63 adds no command, event, replay/codec pair, result schema,
+observer semantic type, metric family, capability flag, runner schema, `/v2`
+route, or SQL migration; Alembic stays `0018` and `observer-protocol-v1` remains
+the only base protocol.

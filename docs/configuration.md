@@ -832,3 +832,18 @@ views require `SUBJECTIVE_DEBUG`. `/version` advertises
 debug, so objective discovery remains available. Setting the root and key does
 not create evidence; publish with
 `research_runner.observer_culture_knowledge_composition.run_and_publish_observer_culture_knowledge`.
+
+Optional V4-63 civilization-comparison evidence is read from an explicit
+finished-boundary publication. Runtime execution never writes it implicitly.
+
+| Variable | Purpose |
+| --- | --- |
+| `PALIMPSEST_OBSERVER_COMPARISON_ROOT` | Reader-only root for immutable `observer-comparison-snapshot-v1` revisions and view-specific latest pointers. Absent leaves the comparison route unavailable. |
+| `PALIMPSEST_OBSERVER_COMPARISON_CURSOR_KEY` | Signing key of at least 32 UTF-8 bytes for `observer-comparison-page-v1` continuations. Required with the root. |
+
+The objective view requires `OBJECTIVE_INSPECTION` and sees only run scope plus
+population, completed exchanges, managed stocks, and objective shock retention.
+The researcher view requires `SUBJECTIVE_DEBUG` and sees the full pinned
+catalogue. `/version` advertises `observer-comparison.v1` only while the reader
+is attached. Publish with
+`research_runner.observer_comparison_composition.run_and_publish_observer_comparison`.
