@@ -140,7 +140,7 @@ Authority: The original request defines coverage and audience. `AGENTS.md`, `.ai
 - [x] Task 6: Verify audit bundles and replay eligibility ([details](phase-02-experiment-coverage.md#task-6-verify-audit-bundles-and-replay-eligibility)) (depends on 4, 5)
 
 ### Phase 3: Research evidence and UI
-- [ ] Task 7: Publish missing evidence views and expose authorized reads ([details](phase-03-research-evidence-ui.md#task-7-publish-missing-evidence-views-and-expose-authorized-reads)) (depends on 3, 5, 6)
+- [x] Task 7: Publish missing evidence views and expose authorized reads ([details](phase-03-research-evidence-ui.md#task-7-publish-missing-evidence-views-and-expose-authorized-reads)) (depends on 3, 5, 6)
 - [ ] Task 8: Extend governance, conflict, and economy views ([details](phase-03-research-evidence-ui.md#task-8-extend-governance-conflict-and-economy-views)) (depends on 6, 7)
 - [ ] Task 9: Extend science, environment, and macro-pattern views ([details](phase-03-research-evidence-ui.md#task-9-extend-science-environment-and-macro-pattern-views)) (depends on 6, 7, 8)
 

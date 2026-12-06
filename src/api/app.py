@@ -64,7 +64,9 @@ from api.routes import (
     organized_conflict_router,
     replay_router,
     replication_router,
+    research_audit_router,
     research_matrix_router,
+    research_reports_router,
     research_router,
     science_diffusion_router,
     scientific_hypotheses_router,
@@ -1529,6 +1531,8 @@ def create_app(
     app.include_router(inspection_router)
     app.include_router(research_router)
     app.include_router(research_matrix_router)
+    app.include_router(research_audit_router)
+    app.include_router(research_reports_router)
     app.include_router(debugger_router)
     app.include_router(lineage_router)
     app.include_router(macro_society_router)

@@ -65,16 +65,31 @@ def test_experiments_and_research_runner_do_not_reach_concrete_storage() -> None
     assert "api" not in experiments | runner
 
 
-def test_api_does_not_import_the_concrete_audit_store() -> None:
+def test_api_only_imports_the_concrete_audit_store_in_read_routes() -> None:
+    allowed = {
+        "api/routes/research_audit.py",
+        "api/routes/research_reports.py",
+    }
     hits: list[str] = []
     for path in (SRC / "api").rglob("*.py"):
+        relative = path.relative_to(SRC).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module:
-                if node.module == "persistence.research_audit_filesystem":
+                if (
+                    node.module == "persistence.research_audit_filesystem"
+                    or node.module == "persistence.research_report_filesystem"
+                ) and relative not in allowed:
                     hits.append(f"{path}:{node.lineno}")
             elif isinstance(node, ast.Import):
                 for alias in node.names:
-                    if alias.name == "persistence.research_audit_filesystem":
+                    if (
+                        alias.name
+                        in {
+                            "persistence.research_audit_filesystem",
+                            "persistence.research_report_filesystem",
+                        }
+                        and relative not in allowed
+                    ):
                         hits.append(f"{path}:{node.lineno}")
     assert hits == []

@@ -65,6 +65,8 @@
   import SupplyChainsPanel from './SupplyChainsPanel.svelte'
   import OrganizationsPanel from './OrganizationsPanel.svelte'
   import ProjectsPanel from './ProjectsPanel.svelte'
+  import ResearchAuditPanel from './ResearchAuditPanel.svelte'
+  import MacroPatternsPanel from './MacroPatternsPanel.svelte'
 
   interface Props {
     runId: string
@@ -141,6 +143,8 @@
           { id: 'economic-inequality', label: 'Economic inequality' },
           { id: 'social-mobility', label: 'Social mobility' },
           { id: 'economic-cascades', label: 'Economic cascades' },
+          { id: 'research-audit', label: 'Research audit' },
+          { id: 'macro-patterns', label: 'Macro patterns' },
           { id: 'scientific-hypotheses', label: 'Scientific hypotheses' },
           { id: 'scientific-replication', label: 'Scientific replication' },
           { id: 'scientific-models', label: 'Scientific models' },
@@ -358,6 +362,10 @@
     <SocietiesPanel {runId} {selection} />
   {:else if view === 'macro-societies'}
     <MacroSocietiesPanel {runId} {selection} />
+  {:else if view === 'research-audit'}
+    <ResearchAuditPanel {runId} />
+  {:else if view === 'macro-patterns'}
+    <MacroPatternsPanel {runId} />
   {:else if view === 'civilization-analytics'}
     <CivilizationAnalyticsPanel {runId} {selection} />
   {:else if view === 'organizations'}

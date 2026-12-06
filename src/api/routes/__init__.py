@@ -56,7 +56,9 @@ from api.routes.organization import router as organization_router
 from api.routes.organized_conflict import router as organized_conflict_router
 from api.routes.replay import router as replay_router
 from api.routes.replication import router as replication_router
+from api.routes.research_audit import router as research_audit_router
 from api.routes.research_matrix import router as research_matrix_router
+from api.routes.research_reports import router as research_reports_router
 from api.routes.science_diffusion import router as science_diffusion_router
 from api.routes.scientific_hypotheses import (
     router as scientific_hypotheses_router,
@@ -112,7 +114,9 @@ __all__ = [
     "organized_conflict_router",
     "replay_router",
     "replication_router",
+    "research_audit_router",
     "research_matrix_router",
+    "research_reports_router",
     "research_router",
     "science_diffusion_router",
     "scientific_hypotheses_router",

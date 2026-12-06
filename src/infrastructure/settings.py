@@ -263,6 +263,9 @@ class Settings(BaseSettings):
     observer_comparison_cursor_key: SecretStr | None = Field(
         default=None, repr=False
     )
+    research_audit_root: Path | None = None
+    research_report_root: Path | None = None
+    research_cursor_key: SecretStr | None = Field(default=None, repr=False)
     observer_economy_root: Path | None = None
     observer_economy_cursor_key: SecretStr | None = Field(default=None, repr=False)
     inter_society_relations_root: Path | None = None
