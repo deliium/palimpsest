@@ -45,6 +45,9 @@ from experiments.matrix_metric_summary import (
 from experiments.matrix_models import ExperimentMatrixSpec, matrix_spec_fingerprint
 from experiments.matrix_runner import MatrixBatchRunner
 from experiments.matrix_serialization import decode_matrix_spec
+from research_runner.causal_intervention_cli import (
+    add_causal_intervention_parser,
+)
 from research_runner.civilization_benchmark_cli import (
     add_civilization_benchmark_parser,
 )
@@ -2065,6 +2068,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_path_dependence_parser(sub)
     add_civilization_benchmark_parser(sub)
     add_statistical_experiment_parser(sub)
+    add_causal_intervention_parser(sub)
 
     return parser
 

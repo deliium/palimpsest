@@ -1296,3 +1296,23 @@ observer pane, external dependency, or migration is added. Pins remain runner
 v4/v55/v56 with latest feature v63, result v2/v3, 45 commands, 73 observer
 semantic types, 275 metric families, Alembic `0018`, `/v1`, and
 `observer-protocol-v1`. See `docs/statistical-experiments.md`.
+
+V4-65 (causal interventions, 2026-12-07) adds a separate researcher boundary
+treatment over forked replay. One deterministic-fake parent is finalized and
+verified through `[0,F)` per numeric seed; a control child and up to eight typed
+treatment siblings continue the ordinary `[F,H)` suffix from the same checkpoint
+and owner state. Closed treatments cover archive destruction, one-record mark
+replacement, technology-source preservation/destruction, founder-list physical
+access eligibility, mediator removal, route closure, abstract latent disease
+introduction, and by-ID infrastructure removal. Each retained child records
+parent, fork point, treatment fingerprint, child identity, boundary receipt, and
+replay-verifiable objective endpoint. `palimpsest-matrix causal-interventions
+list|run|resume|inspect|verify|compare` publishes immutable prefix/branch/report
+artifacts under one POSIX lock; matched comparisons retain one independent block
+per numeric seed, exclude failures explicitly, and recompute endpoints from
+retained evidence before comparison. No capability flag, command, event,
+replay/runner/result schema, metric family, API route, observer pane, or
+migration is added. Pins remain runner v4/v55/v56 with latest feature v63,
+result v2/v3, 45 commands, 73 observer semantic types, 275 metric families,
+Alembic `0018`, `/v1`, and `observer-protocol-v1`. See
+`docs/causal-interventions.md`.

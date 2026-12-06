@@ -1876,3 +1876,30 @@ simulation capability, command, event, replay/runner/result schema, metric
 family, API route, observer pane, external dependency, or migration; Alembic
 stays `0018`, default writes remain runner v4/result v2, and all existing pins
 are unchanged. See `docs/statistical-experiments.md`.
+
+### V4-65 causal-interventions seam
+
+`simulation.causal_interventions` owns the closed researcher payload catalog,
+canonical fingerprints, stable rejection codes, and the
+`causal-intervention-boundary-v1` receipt. `world._causal_boundary` owns the pure
+private physical transformations, and `WorldEngine.prepare_causal_fork_boundary`
+is the only caller. It runs on a freshly restored child at a verified `F`,
+before observation or `from_fork_checkpoint`; it never emits an event, runs an
+action, edits owner state, or accepts an `AgentCommand`.
+
+`experiments.causal_intervention_design` freezes the strict spec, ensemble
+identity, derived parent/child IDs, and roster; `causal_intervention_presets`
+owns native fixtures, aliases, fixed ticks, and endpoint registration;
+`causal_intervention_runner` builds one verified parent per seed and independent
+children through `CaptureForkCheckpoint`; `causal_intervention_report` folds
+objective endpoints and paired treatment-minus-control comparisons.
+`research_runner.causal_intervention_{store,composition,cli}` owns the immutable
+prefix/branch/report layout, POSIX-locked resume, and the
+`palimpsest-matrix causal-interventions` sibling command family. Stored evidence
+is never read by cognition, prompts, admission, stop selectors, observer
+semantics, or clients.
+
+V4-65 adds no capability flag, command, event, replay/codec pair, result schema,
+metric family, API route, observer pane, external dependency, or migration;
+Alembic stays `0018`, default writes remain runner v4/result v2, and all existing
+pins are unchanged. See `docs/causal-interventions.md`.

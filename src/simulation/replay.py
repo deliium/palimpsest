@@ -84,12 +84,70 @@ __all__ = [
     "ObserverReplayContext",
     "ReplayOutcome",
     "ReplayService",
+    "replay_detached_suffix",
     "scene_at_tick",
     "scene_through_event",
 ]
 
 _DEFAULT_PAGE_SIZE = 100
 _MAX_PAGE_SIZE = 1000
+
+
+def replay_detached_suffix(
+    snapshot: WorldSnapshot,
+    events: Sequence[WorldEvent],
+    *,
+    production_catalog: object | None = None,
+    environmental_dynamics: object | None = None,
+) -> object:
+    """Fold one detached suffix onto a snapshot for research verification.
+
+    This is the public read-side bridge used by V4-65 evidence checks. It does
+    not write history, run cognition, or accept an agent command.
+    """
+    from simulation.bootstrap import _bootstrap_from_snapshot
+    from world._replay import project_events
+    from world._state import WorldState
+
+    if type(snapshot) is not WorldSnapshot:
+        raise TypeError("snapshot must be WorldSnapshot")
+    if isinstance(events, (str, bytes)) or not isinstance(events, Sequence):
+        raise TypeError("events must be an ordered sequence")
+    bootstrap = _bootstrap_from_snapshot(snapshot)
+    base_state = WorldState(
+        snapshot.revision,
+        locations=snapshot.locations,
+        items=snapshot.items,
+        resources=snapshot.resources,
+        bodies=snapshot.bodies,
+        weather=snapshot.weather,
+        structures=snapshot.structures,
+        production_jobs=snapshot.production_jobs,
+        tool_marks=snapshot.tool_marks,
+        active_hazards=snapshot.active_hazards,
+        artifacts=snapshot.artifacts,
+        repositories=snapshot.repositories,
+        corpse_custody_item_ids=frozenset(snapshot.corpse_custody_item_ids),
+        exchange_offers=tuple(snapshot.exchange_offers),
+        collective_projects=tuple(snapshot.collective_projects),
+        regions_migration=getattr(snapshot, "regions_migration", None),
+        journeys=getattr(snapshot, "journeys", None),
+        infrastructure=getattr(snapshot, "infrastructure", None),
+        travel_network=getattr(snapshot, "travel_network", None),
+        disease_state=bootstrap.disease_state,
+        disease_require_living=False,
+        ecological_resources=bootstrap.ecological_resources,
+        ecological_policy_digest=bootstrap.ecological_policy_digest,
+        disaster_state=bootstrap.disaster_state,
+    )
+    return project_events(
+        base_state,
+        tuple(events),
+        expected_run_id=snapshot.run_id.value,
+        expected_world_id=snapshot.world_id,
+        production_catalog=production_catalog,  # type: ignore[arg-type]
+        environmental_dynamics=environmental_dynamics,
+    )
 
 
 def _clamp_page_limit(limit: int) -> int:
