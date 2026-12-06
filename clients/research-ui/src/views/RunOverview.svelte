@@ -67,6 +67,8 @@
   import ProjectsPanel from './ProjectsPanel.svelte'
   import ResearchAuditPanel from './ResearchAuditPanel.svelte'
   import MacroPatternsPanel from './MacroPatternsPanel.svelte'
+  import EpidemicAnalysisPanel from './EpidemicAnalysisPanel.svelte'
+  import EcologyAnalysisPanel from './EcologyAnalysisPanel.svelte'
 
   interface Props {
     runId: string
@@ -145,6 +147,8 @@
           { id: 'economic-cascades', label: 'Economic cascades' },
           { id: 'research-audit', label: 'Research audit' },
           { id: 'macro-patterns', label: 'Macro patterns' },
+          { id: 'epidemics', label: 'Epidemics' },
+          { id: 'ecology', label: 'Ecology' },
           { id: 'scientific-hypotheses', label: 'Scientific hypotheses' },
           { id: 'scientific-replication', label: 'Scientific replication' },
           { id: 'scientific-models', label: 'Scientific models' },
@@ -366,6 +370,10 @@
     <ResearchAuditPanel {runId} />
   {:else if view === 'macro-patterns'}
     <MacroPatternsPanel {runId} />
+  {:else if view === 'epidemics'}
+    <EpidemicAnalysisPanel {runId} {selection} />
+  {:else if view === 'ecology'}
+    <EcologyAnalysisPanel {runId} boundary={selection.tick ?? run?.tick ?? 0} />
   {:else if view === 'civilization-analytics'}
     <CivilizationAnalyticsPanel {runId} {selection} />
   {:else if view === 'organizations'}

@@ -142,7 +142,7 @@ Authority: The original request defines coverage and audience. `AGENTS.md`, `.ai
 ### Phase 3: Research evidence and UI
 - [x] Task 7: Publish missing evidence views and expose authorized reads ([details](phase-03-research-evidence-ui.md#task-7-publish-missing-evidence-views-and-expose-authorized-reads)) (depends on 3, 5, 6)
 - [ ] Task 8: Extend governance, conflict, and economy views ([details](phase-03-research-evidence-ui.md#task-8-extend-governance-conflict-and-economy-views)) (depends on 6, 7)
-- [ ] Task 9: Extend science, environment, and macro-pattern views ([details](phase-03-research-evidence-ui.md#task-9-extend-science-environment-and-macro-pattern-views)) (depends on 6, 7, 8)
+- [x] Task 9: Extend science, environment, and macro-pattern views ([details](phase-03-research-evidence-ui.md#task-9-extend-science-environment-and-macro-pattern-views)) (depends on 6, 7, 8)
 
 ### Phase 4: Navigation and qualification
 - [ ] Task 10: Preserve exact Godot and Research UI navigation ([details](phase-04-navigation-qualification.md#task-10-preserve-exact-godot-and-research-ui-navigation)) (depends on 7, 8, 9)
