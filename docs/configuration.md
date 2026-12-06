@@ -847,3 +847,18 @@ The researcher view requires `SUBJECTIVE_DEBUG` and sees the full pinned
 catalogue. `/version` advertises `observer-comparison.v1` only while the reader
 is attached. Publish with
 `research_runner.observer_comparison_composition.run_and_publish_observer_comparison`.
+
+## Research audit and report views
+
+| Variable | Purpose |
+| --- | --- |
+| `PALIMPSEST_RESEARCH_AUDIT_ROOT` | Reader-only root for promoted redacted research-audit summaries and indexes. Absent leaves `/v1/simulations/{run_id}/research/audit` and `/v1/research/experiments` unavailable. |
+| `PALIMPSEST_RESEARCH_REPORT_ROOT` | Reader-only root for immutable `research-report-view-v1` revisions. Absent leaves `/v1/simulations/{run_id}/research/reports/{family}` unavailable. |
+| `PALIMPSEST_RESEARCH_CURSOR_KEY` | Reserved signing key of at least 32 UTF-8 bytes for research continuations. |
+
+All three routes are GET-only and require `SUBJECTIVE_DEBUG`. Supported report
+families are `resilience`, `collapse-recovery`, `institution-networks`,
+`ideology-like`, and `religion-like`. Native configs, LLM recordings, prompts,
+and raw report bytes stay in restricted roots and are never served. See
+[Research reproducibility](research-reproducibility.md).
+

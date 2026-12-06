@@ -1903,3 +1903,32 @@ V4-65 adds no capability flag, command, event, replay/codec pair, result schema,
 metric family, API route, observer pane, external dependency, or migration;
 Alembic stays `0018`, default writes remain runner v4/result v2, and all existing
 pins are unchanged. See `docs/causal-interventions.md`.
+
+### V4-66 research reproducibility seam
+
+`simulation.research_audit` owns the versioned start/disposition/report/summary
+contracts, canonical codec, detached read/publication ports, and build-identity
+types. `llm.audit` owns payload-free invocation receipts; `simulation.runner`
+carries one optional run-scoped sink through provider construction and factory
+clones without serializing it. `experiments.research_audit_registry` maps the
+public V4 catalog and trusted workflow families to immutable starts and native
+attempt dispositions; `research_runner.research_audit_composition` owns the
+filesystem attempt writer, launcher lock, and detached report publication.
+`persistence.research_audit_filesystem` stores canonical no-clobber records,
+restricted native artifacts, receipt pages, a single generation pointer, and
+redacted revision-pinned indexes. `persistence.research_report_filesystem`
+stores immutable `research-report-view-v1` revisions and latest pointers.
+`simulation.research_report_views` owns the five closed detached families.
+
+API reads are GET-only under `SUBJECTIVE_DEBUG`: run audit and report views,
+standalone experiment catalogue/detail, and exact report revisions. Routes
+never serve prompts, messages, recording keys, configs, or report bodies; the
+UI receives redacted summaries and explicitly labeled sections. The Research UI
+adds audit, standalone experiments, macro-pattern, epidemic, and ecology views.
+`research_runner.research_audit_cli` provides offline `inspect|verify` with
+separate integrity, endpoint, objective replay, and exact-reproduction status.
+
+V4-66 adds no command, event, replay/runner/result schema, observer semantic
+type, metric family, capability flag, default writer, base observer protocol,
+or SQL migration. Alembic stays `0018`, `/v1` and `observer-protocol-v1` remain
+stable, and existing native artifacts stay readable.

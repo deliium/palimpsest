@@ -1288,3 +1288,27 @@ historical sample, inspected lineage, and returned to live mode; the restricted
 inspection-only lane sent no culture request. Real-canvas perspective entry
 with in-flight responses is still exercised by the headless source/panel tests
 rather than the browser lane.
+
+## Research audit and report verification (V4-66)
+
+```bash
+uv run --frozen --python 3.12.14 pytest \
+  tests/unit/test_research_audit_contract.py \
+  tests/unit/test_research_audit_llm.py \
+  tests/unit/test_research_audit_filesystem.py \
+  tests/unit/test_research_audit_launch.py \
+  tests/unit/test_research_audit_grouped.py \
+  tests/unit/test_research_audit_verify.py \
+  tests/unit/test_research_report_publication.py \
+  tests/unit/test_research_reports_api.py \
+  tests/architecture/test_research_audit_boundaries.py -q
+uv run palimpsest-matrix research-audit inspect ROOT --run-id RUN_ID
+uv run palimpsest-matrix research-audit verify ROOT --run-id RUN_ID
+cd clients/research-ui && npm test && npm run check && npm run build
+```
+
+`research-audit verify` exits `0` for a verified complete selection, `1` for
+invalid retained evidence, and `2` for missing or incomplete evidence. It makes
+no network or model call. The pinned Godot headless suite and exported-browser
+lanes remain separate qualification checks; record an unexecuted lane as
+unexecuted rather than passed.

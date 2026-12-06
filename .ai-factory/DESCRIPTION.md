@@ -1316,3 +1316,24 @@ migration is added. Pins remain runner v4/v55/v56 with latest feature v63,
 result v2/v3, 45 commands, 73 observer semantic types, 275 metric families,
 Alembic `0018`, `/v1`, and `observer-protocol-v1`. See
 `docs/causal-interventions.md`.
+
+V4-66 (research reproducibility and Research UI, 2026-12-07) adds a local,
+immutable `research-audit-*` sidecar for trusted V4 launches. Starts freeze
+plan/fixture identity, build identity, exact runner/world config bytes,
+seed hierarchy, agent architecture, provider/model/options, prompt identities,
+recording policy, and intervention lineage. Dispositions bind one native attempt
+per immutable unit; reports bind detached analyses to native input/terminal
+digests, datasets, method versions, and report bytes. Payload-free LLM receipts
+distinguish declared and observed fake/live/record/cache/replay outcomes and
+verified object references from correlation-only aliases. Filesystem records,
+indexes, and report views are canonical, content-addressed, no-clobber, and
+revision-pinned; redacted summaries and published report views are served by GET
+under `SUBJECTIVE_DEBUG`. `palimpsest-matrix research-audit inspect|verify`
+reports integrity, endpoint verification, objective replay, and
+exact-reproduction eligibility independently. The Research UI adds audit,
+standalone experiment catalogue, macro-pattern, epidemic, and ecology views.
+No command, event, replay/runner/result schema, observer semantic, metric
+family, migration, default writer, or base observer protocol is changed; pins
+remain runner v4/v55/v56 with latest feature v63, result v2/v3, 45 commands,
+73 observer semantic types, 275 metric families, Alembic `0018`, `/v1`, and
+`observer-protocol-v1`. See `docs/research-reproducibility.md`.

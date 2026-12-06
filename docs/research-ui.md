@@ -406,3 +406,48 @@ champion/rank/score badge, performs no mutation and never advances ticks. See
 ## Science diffusion view
 
 The read-only `science-diffusion` view shows coverage, versions, transmissions, changes, and knowledge-genealogy links for a pinned publication. Carrier occurrences, owner uptake, and analytical joins are labeled separately; cursor expiry reloads the same publication.
+
+## Research audit and reproducibility views
+
+The `research-audit` run view reads
+`/v1/simulations/{run_id}/research/audit` under `SUBJECTIVE_DEBUG`. It renders
+the immutable unit summaries: workflow, experiment, execution, unit, derived
+state, attempt count, roster state, coverage, and report identity. It does not
+display prompts, messages, recording keys, or raw configuration. Integrity,
+endpoint verification, objective replay, and exact-reproduction eligibility are
+separate concepts; use the CLI in
+[Research reproducibility](research-reproducibility.md) to verify them.
+
+The standalone **Experiments** screen (`/research/experiments`) lists
+filesystem-only studies from `/v1/research/experiments` without requiring a
+manager-backed simulation run. Selecting a study uses the exact workflow,
+experiment, execution, and pinned report digest.
+
+## Macro-pattern views
+
+The `macro-patterns` run view reads
+`/v1/simulations/{run_id}/research/reports/{family}` under `SUBJECTIVE_DEBUG`.
+Families are `resilience`, `collapse-recovery`, `institution-networks`,
+`ideology-like`, and `religion-like`. Each section reports its evidence class,
+method/version, native unit, window, eligible/observed/excluded counts, coverage
+reason, and bounded rows. A partial page is labeled; no composite score,
+ranking, or client-side classification is computed.
+
+## Epidemic and ecology views
+
+The `epidemics` view reads `epidemic_infections`, `epidemic_symptoms`, and
+`epidemic_spread` from the existing
+`/v1/simulations/{run_id}/observer/research-modes` route under
+`SUBJECTIVE_DEBUG`. The `ecology` view reads `ecology_changes` and
+`ecology_disasters` under `OBJECTIVE_INSPECTION`. Pages bind to the same
+native boundary/revision; objective ecology series and symptom-visible
+epidemic channels stay separate. Missing evidence, capture-off, and partial
+coverage render as distinct states.
+
+## Evidence context strip
+
+`ResearchEvidenceContext.svelte` presents evidence class, method, unit, native
+window, pinned revision, eligible/observed/excluded denominators, coverage
+reason, and an anchor link only when a proved target exists. A descriptive
+analytical row without a proved spatial occurrence stays in the Research UI and
+does not fabricate a Godot event.
