@@ -40,6 +40,12 @@ def _seed(stack: GenerationalStack) -> None:
     FilesystemResearchReportPublisher(stack.research_report_root).publish(
         _view(run_id=_RUN)
     )
+    for root in (stack.research_audit_root, stack.research_report_root):
+        for path in root.rglob("*"):
+            try:
+                path.chmod(0o755 if path.is_dir() else 0o644)
+            except OSError:
+                pass
 
 
 def test_published_image_serves_experiments_spa_route(
