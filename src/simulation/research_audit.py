@@ -1656,7 +1656,11 @@ def decode_research_audit_disposition(payload: bytes) -> ResearchAuditDispositio
         recording=_decode_recording(record["recording"]),
         native_artifacts=_decode_reference_list(record["native_artifacts"]),
         result_reference=_reference_or_none(record["result_reference"]),
-        reason_code=_text_or_none(record["reason_code"]),
+        reason_code=(
+            None
+            if record["reason_code"] is None
+            else _decode_text(record["reason_code"])
+        ),
     )
 
 

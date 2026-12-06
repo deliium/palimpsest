@@ -314,9 +314,7 @@ class ModelRoutingReport:
                 pairs[f"{task}:{metric}"] = {
                     "pair_count": len(paired),
                     "mean_difference": (
-                        None
-                        if not paired
-                        else round(sum(paired) / len(paired), 3)
+                        None if not paired else round(sum(paired) / len(paired), 3)
                     ),
                 }
         return {
@@ -353,9 +351,7 @@ async def run_model_routing_experiment(
         cases = build_cases(seed)
         digests.extend(case.digest for case in cases)
         order = (
-            ("baseline", "treatment")
-            if ordinal % 2 == 0
-            else ("treatment", "baseline")
+            ("baseline", "treatment") if ordinal % 2 == 0 else ("treatment", "baseline")
         )
         for arm in order:
             models = (
@@ -400,9 +396,7 @@ async def run_model_routing_experiment(
                 close = getattr(provider, "close", None)
                 if close is not None:
                     await close()
-    fixture_digest = hashlib.sha256(
-        "|".join(digests).encode("utf-8")
-    ).hexdigest()
+    fixture_digest = hashlib.sha256("|".join(digests).encode("utf-8")).hexdigest()
     complete = all(
         row.structured and row.accepted and row.replay_verified is not False
         for row in rows
@@ -415,7 +409,9 @@ async def run_model_routing_experiment(
     )
 
 
-def publish_report(path: Path, report: ModelRoutingReport) -> None:
+def publish_report(
+    path: Path, report: ModelRoutingReport, *, audit_writer: object | None = None
+) -> None:
     payload = report.encode()
     if path.exists():
         if path.read_bytes() == payload:
@@ -430,3 +426,28 @@ def publish_report(path: Path, report: ModelRoutingReport) -> None:
         if path.exists() and path.read_bytes() == payload:
             return
         raise
+    if audit_writer is not None:
+        from simulation.research_audit import ResearchAuditWorkflowKind
+
+        digest = hashlib.sha256(payload).hexdigest()
+        start = audit_writer.begin_detached(  # type: ignore[attr-defined]
+            run_id=f"routing:{hashlib.sha256(report.spec.comparison_id.encode()).hexdigest()[:48]}",
+            experiment_id="model_routing@1",
+            native_execution_id=report.fixture_digest,
+            unit_id="report",
+            workflow_kind=ResearchAuditWorkflowKind.GROUPED,
+            fixture_id="model-routing",
+        )
+        audit_writer.publish_report(  # type: ignore[attr-defined]
+            start,
+            native_input_digest=report.fixture_digest,
+            native_terminal_digest=digest,
+            dataset_schema="model-routing-report-v1",
+            dataset_digest=digest,
+            dataset_payload=payload,
+            report_digest=digest,
+            report_payload=payload,
+            method_id="model-routing",
+            method_version="1",
+            coverage="complete" if report.complete else "partial",
+        )

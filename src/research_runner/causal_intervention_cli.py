@@ -64,9 +64,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         prepared = freeze_causal_payload(
             payload, code_revision=getattr(args, "code_revision", None)
         )
-        digest, report = run_causal_study(
-            prepared, artifact_root=args.artifact_root
-        )
+        digest, report = run_causal_study(prepared, artifact_root=args.artifact_root)
     except CausalDesignError as exc:
         _error(exc.code)
         return 2
@@ -149,8 +147,16 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 def _cmd_compare(args: argparse.Namespace) -> int:
     try:
+        from research_runner.research_audit_composition import (
+            create_research_audit_writer,
+        )
+
         digest, report = compare_causal_study(
-            artifact_root=args.artifact_root, ensemble_id=args.ensemble_id
+            artifact_root=args.artifact_root,
+            ensemble_id=args.ensemble_id,
+            audit_writer=create_research_audit_writer(
+                Path(args.artifact_root) / "audit", fixture_id="causal-study"
+            ),
         )
     except CausalStoreIntegrityError:
         _error("integrity_failure")

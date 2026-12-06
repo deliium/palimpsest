@@ -135,9 +135,9 @@ Authority: The original request defines coverage and audience. `AGENTS.md`, `.ai
 - [x] Task 3: Store and read immutable audit records ([details](phase-01-audit-contracts.md#task-3-store-and-read-immutable-audit-records)) (depends on 1, 2)
 
 ### Phase 2: Experiment coverage and verification
-- [ ] Task 4: Cover ordinary V4 experiment runs and matrices ([details](phase-02-experiment-coverage.md#task-4-cover-ordinary-v4-experiment-runs-and-matrices)) (depends on 1, 2, 3)
-- [ ] Task 5: Cover grouped experiments and detached publications ([details](phase-02-experiment-coverage.md#task-5-cover-grouped-experiments-and-detached-publications)) (depends on 4)
-- [ ] Task 6: Verify audit bundles and replay eligibility ([details](phase-02-experiment-coverage.md#task-6-verify-audit-bundles-and-replay-eligibility)) (depends on 4, 5)
+- [x] Task 4: Cover ordinary V4 experiment runs and matrices ([details](phase-02-experiment-coverage.md#task-4-cover-ordinary-v4-experiment-runs-and-matrices)) (depends on 1, 2, 3)
+- [x] Task 5: Cover grouped experiments and detached publications ([details](phase-02-experiment-coverage.md#task-5-cover-grouped-experiments-and-detached-publications)) (depends on 4)
+- [x] Task 6: Verify audit bundles and replay eligibility ([details](phase-02-experiment-coverage.md#task-6-verify-audit-bundles-and-replay-eligibility)) (depends on 4, 5)
 
 ### Phase 3: Research evidence and UI
 - [ ] Task 7: Publish missing evidence views and expose authorized reads ([details](phase-03-research-evidence-ui.md#task-7-publish-missing-evidence-views-and-expose-authorized-reads)) (depends on 3, 5, 6)

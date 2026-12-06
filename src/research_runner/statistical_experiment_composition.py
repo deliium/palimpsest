@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import platform
 from collections import Counter
@@ -48,6 +49,7 @@ from research_runner.statistical_experiment_store import (
     StudyIntegrityError,
     StudyStateError,
 )
+from simulation.research_audit import ResearchAuditFinality, ResearchAuditOutcome
 
 __all__ = [
     "StudyExecutionError",
@@ -138,6 +140,8 @@ async def _execute_locked(
     store: StatisticalStudyStore,
     prepared: PreparedStudy,
     manifest: FrozenStudy,
+    *,
+    audit_writer: object | None = None,
 ) -> StatisticalLedgerSnapshot:
     snapshot, cells = store.ledger_unlocked(manifest)
     _verify_retained_witnesses(manifest, cells)
@@ -145,7 +149,12 @@ async def _execute_locked(
     dispatched = 0
     skipped = 0
     for row in manifest.roster:
+        assignment = assignments.get((row.arm_id, row.seed))
+        if assignment is None:
+            raise StudyIntegrityError("assignment_missing")
         if row.exclusion is not None:
+            if audit_writer is not None:
+                audit_writer.begin_excluded(assignment)  # type: ignore[attr-defined]
             skipped += 1
             continue
         existing = cells.get(row.run_id)
@@ -154,9 +163,9 @@ async def _execute_locked(
             continue
         attempt = 1 if existing is None else existing.attempt_count + 1
         store.write_running_unlocked(row, attempt)
-        assignment = assignments.get((row.arm_id, row.seed))
-        if assignment is None:
-            raise StudyIntegrityError("assignment_missing")
+        audit_start = (
+            None if audit_writer is None else audit_writer.begin(assignment)  # type: ignore[attr-defined]
+        )
         try:
             outcome = await execute_statistical_assignment(
                 assignment,
@@ -169,10 +178,16 @@ async def _execute_locked(
             raise StudyInterrupted("interrupted") from exc
         except StatisticalExecutionError as exc:
             raise StudyExecutionError("execution_error") from exc
+        if audit_start is not None:
+            audit_writer.finish(  # type: ignore[attr-defined]
+                audit_start,
+                outcome=ResearchAuditOutcome.COMPLETED,
+                finality=ResearchAuditFinality.NATIVE_TERMINAL,
+                coverage=f"observations:{outcome.coverage_count}",
+                attempt_ordinal=attempt,
+            )
         _verify_new_witness(manifest, cells, row, outcome)
-        cell = store.write_terminal_unlocked(
-            row, outcome, attempt_count=attempt
-        )
+        cell = store.write_terminal_unlocked(row, outcome, attempt_count=attempt)
         cells[row.run_id] = cell
         dispatched += 1
     result = snapshot
@@ -203,6 +218,7 @@ def run_study(
     root: Path | str,
     *,
     code_revision: str | None = None,
+    audit_writer: object | None = None,
 ) -> StatisticalLedgerSnapshot:
     """Freeze and execute a new study; never replace an existing manifest."""
 
@@ -211,19 +227,27 @@ def run_study(
     store = StatisticalStudyStore(root)
     with store.locked(initialize=True):
         store.initialize_unlocked(prepared)
-        return _run_locked(store, prepared)
+        return _run_locked(store, prepared, audit_writer=audit_writer)
 
 
 def _run_locked(
-    store: StatisticalStudyStore, prepared: PreparedStudy
+    store: StatisticalStudyStore,
+    prepared: PreparedStudy,
+    *,
+    audit_writer: object | None = None,
 ) -> StatisticalLedgerSnapshot:
     import asyncio
 
-    return asyncio.run(_execute_locked(store, prepared, prepared.manifest))
+    return asyncio.run(
+        _execute_locked(store, prepared, prepared.manifest, audit_writer=audit_writer)
+    )
 
 
 def resume_study(
-    root: Path | str, *, code_revision: str | None = None
+    root: Path | str,
+    *,
+    code_revision: str | None = None,
+    audit_writer: object | None = None,
 ) -> StatisticalLedgerSnapshot:
     """Re-freeze against live provenance and continue pending work."""
 
@@ -232,11 +256,11 @@ def resume_study(
     with store.locked():
         retained = store.load_manifest_unlocked()
         live = prepare_statistical_study(retained.spec, provenance)
-        if canonical_json_bytes(
-            live.manifest.to_document()
-        ) != canonical_json_bytes(retained.to_document()):
+        if canonical_json_bytes(live.manifest.to_document()) != canonical_json_bytes(
+            retained.to_document()
+        ):
             raise StudyIntegrityError("provenance_mismatch")
-        return _run_locked(store, live)
+        return _run_locked(store, live, audit_writer=audit_writer)
 
 
 def read_ledger(root: Path | str) -> StatisticalLedgerSnapshot:
@@ -253,6 +277,7 @@ def publish_study_report(
     root: Path | str,
     *,
     code_revision: str | None = None,
+    audit_writer: object | None = None,
 ) -> tuple[Path, StatisticalStudyReport]:
     """Build and atomically publish the verified snapshot report under one lock."""
 
@@ -264,9 +289,35 @@ def publish_study_report(
             raise StudyIntegrityError("provenance_mismatch")
         snapshot, _cells = store.ledger_unlocked(manifest)
         report = build_statistical_report(manifest, snapshot)
-        path = store.publish_report_unlocked(
-            snapshot, report.canonical_bytes()
-        )
+        path = store.publish_report_unlocked(snapshot, report.canonical_bytes())
+        if audit_writer is not None:
+            from simulation.research_audit import ResearchAuditWorkflowKind
+
+            ledger_bytes = canonical_json_bytes(snapshot.to_document())
+            ledger_digest = hashlib.sha256(ledger_bytes).hexdigest()
+            report_bytes = report.canonical_bytes()
+            report_digest = report.report_digest()
+            start = audit_writer.begin_detached(  # type: ignore[attr-defined]
+                run_id=f"study:{manifest.study_digest}",
+                experiment_id="statistical_experiments@1",
+                native_execution_id=manifest.study_digest,
+                unit_id="report",
+                workflow_kind=ResearchAuditWorkflowKind.STATISTICAL,
+                fixture_id="statistical-study",
+            )
+            audit_writer.publish_report(  # type: ignore[attr-defined]
+                start,
+                native_input_digest=ledger_digest,
+                native_terminal_digest=report_digest,
+                dataset_schema="statistical-ledger-v1",
+                dataset_digest=ledger_digest,
+                dataset_payload=ledger_bytes,
+                report_digest=report_digest,
+                report_payload=report_bytes,
+                method_id="statistical-experiments",
+                method_version="1",
+                coverage="partial" if report.provisional else "complete",
+            )
         counts = Counter(entry.state.value for entry in snapshot.entries)
         contrasts = cast(list[dict[str, object]], report.document["contrasts"])
         contrast_counts = ",".join(

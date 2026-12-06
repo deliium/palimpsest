@@ -101,6 +101,16 @@ def _hash_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _digest_text(value: object) -> str:
+    if (
+        type(value) is not str
+        or len(value) != 64
+        or any(char not in "0123456789abcdef" for char in value)
+    ):
+        _fail("research_audit_store_invalid_digest")
+    return value
+
+
 def research_audit_unit_dirname(unit_key: Sequence[str]) -> str:
     """Return the path-safe unit directory name for a qualified unit key."""
 
@@ -393,6 +403,9 @@ class FilesystemResearchAuditStore(ResearchAuditPublisher, ResearchAuditReader):
     def _receipt_path(self, unit_hash: str, page: int, digest: str) -> Path:
         return self._namespace / "receipts" / unit_hash / f"{page:06d}-{digest}.json"
 
+    def _artifact_path(self, digest: str) -> Path:
+        return self._namespace / "artifacts" / digest[:2] / f"{digest}.json"
+
     def _index_path(self, kind: str, id_hash: str, revision: str) -> Path:
         return self._namespace / kind / id_hash / f"{revision}.json"
 
@@ -668,6 +681,47 @@ class FilesystemResearchAuditStore(ResearchAuditPublisher, ResearchAuditReader):
         )
         return digest
 
+    def publish_native_artifact(
+        self,
+        *,
+        digest: str,
+        payload: bytes,
+        maximum: int = _MAX_RECEIPT_BYTES,
+    ) -> str:
+        """Store one restricted native artifact by content digest."""
+
+        digest = _digest_text(digest)
+        if type(payload) not in {bytes, bytearray}:
+            _fail("research_audit_store_invalid_artifact")
+        raw = bytes(payload)
+        if not raw or len(raw) > maximum:
+            _fail("research_audit_store_oversize")
+        if hashlib.sha256(raw).hexdigest() != digest:
+            _fail("research_audit_store_digest_mismatch")
+        _write_no_clobber(self._artifact_path(digest), raw, root=self._root)
+        _LOG.debug(
+            "research_audit_native_artifact_published digest_prefix=%s bytes=%s",
+            digest[:12],
+            len(raw),
+        )
+        return digest
+
+    def read_native_artifact(
+        self, digest: str, *, maximum: int = _MAX_RECEIPT_BYTES
+    ) -> bytes:
+        """Read one verified restricted native artifact by digest."""
+
+        digest = _digest_text(digest)
+        path = self._artifact_path(digest)
+        if path.is_symlink() or not path.is_file():
+            _fail("research_audit_store_missing")
+        payload = path.read_bytes()
+        if len(payload) > maximum:
+            _fail("research_audit_store_oversize")
+        if hashlib.sha256(payload).hexdigest() != digest:
+            _fail("research_audit_store_digest_mismatch")
+        return payload
+
     def _current_index_revision(
         self, generation: Mapping[str, Any], kind: str, id_hash: str
     ) -> str | None:
@@ -753,6 +807,34 @@ class FilesystemResearchAuditStore(ResearchAuditPublisher, ResearchAuditReader):
         if record.run_id != run_id or record.unit_key != unit_key:
             _fail("research_audit_store_unit_mismatch")
         return record
+
+    def read_dispositions(
+        self, run_id: str, unit_key: tuple[str, str, str, str]
+    ) -> tuple[ResearchAuditDisposition, ...]:
+        generation = self._read_generation()
+        unit_hash = research_audit_unit_dirname(unit_key)
+        records = self._unit_records(generation, unit_hash)
+        digests = records.get("dispositions", [])
+        if type(digests) is not list:
+            _fail("research_audit_store_corrupt")
+        return tuple(
+            decode_research_audit_disposition(self._read_record(digest))
+            for digest in digests
+        )
+
+    def read_report(
+        self, run_id: str, unit_key: tuple[str, str, str, str]
+    ) -> ResearchAuditReport | None:
+        generation = self._read_generation()
+        unit_hash = research_audit_unit_dirname(unit_key)
+        records = self._unit_records(generation, unit_hash)
+        digest = records.get("report")
+        if type(digest) is not str:
+            return None
+        report = decode_research_audit_report(self._read_record(digest))
+        if report.run_id != run_id or report.unit_key != unit_key:
+            _fail("research_audit_store_unit_mismatch")
+        return report
 
     def rebuild_index(self) -> str:
         """Rebuild generation and index views from verified immutable records."""

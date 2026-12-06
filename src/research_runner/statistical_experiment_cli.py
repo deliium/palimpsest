@@ -71,9 +71,7 @@ def _provisional(snapshot: StatisticalLedgerSnapshot) -> bool:
     )
 
 
-def _summary(
-    snapshot: StatisticalLedgerSnapshot, *, command: str
-) -> dict[str, object]:
+def _summary(snapshot: StatisticalLedgerSnapshot, *, command: str) -> dict[str, object]:
     counts = Counter(entry.state.value for entry in snapshot.entries)
     reasons = Counter(
         entry.exclusion_code
@@ -103,6 +101,14 @@ def _code_revision(args: argparse.Namespace) -> str | None:
     return getattr(args, "code_revision", None)
 
 
+def _audit_writer(root: Path) -> object:
+    from research_runner.research_audit_composition import (
+        create_research_audit_writer,
+    )
+
+    return create_research_audit_writer(root / "audit", fixture_id="statistical-study")
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     try:
         payload = Path(args.spec).read_bytes()
@@ -112,7 +118,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
     try:
         spec = decode_statistical_study_spec(payload)
         snapshot = run_study(
-            spec, Path(args.root), code_revision=_code_revision(args)
+            spec,
+            Path(args.root),
+            code_revision=_code_revision(args),
+            audit_writer=_audit_writer(Path(args.root)),
         )
     except StatisticalDesignError as exc:
         _safe_error(exc.code)
@@ -151,7 +160,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
 def _cmd_resume(args: argparse.Namespace) -> int:
     try:
         snapshot = resume_study(
-            Path(args.root), code_revision=_code_revision(args)
+            Path(args.root),
+            code_revision=_code_revision(args),
+            audit_writer=_audit_writer(Path(args.root)),
         )
     except StudyBusyError:
         _safe_error("study_busy")
@@ -212,7 +223,9 @@ def _cmd_status(args: argparse.Namespace) -> int:
 def _cmd_report(args: argparse.Namespace) -> int:
     try:
         path, report = publish_study_report(
-            Path(args.root), code_revision=_code_revision(args)
+            Path(args.root),
+            code_revision=_code_revision(args),
+            audit_writer=_audit_writer(Path(args.root)),
         )
     except StudyBusyError:
         _safe_error("study_busy")
@@ -256,18 +269,14 @@ def add_statistical_experiment_parser(
         "statistical",
         help="Run matched ensemble studies over reusable V4 presets",
     )
-    nested = statistical.add_subparsers(
-        dest="statistical_command", required=True
-    )
+    nested = statistical.add_subparsers(dest="statistical_command", required=True)
 
     presets = nested.add_parser(
         "presets", help="Print canonical reusable preset descriptors"
     )
     presets.set_defaults(func=_cmd_presets)
 
-    run = nested.add_parser(
-        "run", help="Freeze and run a new matched study"
-    )
+    run = nested.add_parser("run", help="Freeze and run a new matched study")
     run.add_argument("--spec", required=True, help="statistical-study-spec-v1 JSON")
     run.add_argument("--root", required=True, help="Local research directory")
     run.add_argument(

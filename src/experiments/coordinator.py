@@ -12,6 +12,7 @@ from experiments.cultural_metric_artifacts import CulturalCaptureOptions
 from experiments.interventions import StoryInterventionArbiter
 from experiments.models import ExperimentDefinition
 from simulation.models import RunId
+from simulation.research_audit import ResearchAuditFinality, ResearchAuditOutcome
 from simulation.runner import SimulationRunner
 from simulation.runner_models import (
     SimulationRunnerConfig,
@@ -118,6 +119,7 @@ class ExperimentCoordinator:
     """Sequential V1 coordinator: one fresh runner per assignment."""
 
     __slots__ = (
+        "_audit_writer",
         "_cultural_capture",
         "_definition",
         "_generational_contexts",
@@ -133,6 +135,7 @@ class ExperimentCoordinator:
         generational_contexts: Mapping[str, object] | None = None,
         cultural_capture: CulturalCaptureOptions | None = None,
         source_revision: str = "unknown",
+        audit_writer: object | None = None,
     ) -> None:
         if type(definition) is not ExperimentDefinition:
             raise TypeError("definition must be ExperimentDefinition")
@@ -141,6 +144,7 @@ class ExperimentCoordinator:
         self._generational_contexts = dict(generational_contexts or {})
         self._cultural_capture = cultural_capture
         self._source_revision = source_revision
+        self._audit_writer = audit_writer
 
     async def run_all(self) -> tuple[ExperimentArmResult, ...]:
         from experiments.path_dependence_catalog import require_independent_execution
@@ -161,6 +165,11 @@ class ExperimentCoordinator:
                     }
                 },
             )
+            audit_start = (
+                None
+                if self._audit_writer is None
+                else self._audit_writer.begin(assignment)  # type: ignore[attr-defined]
+            )
             if assignment.runner_config.generational_run is not None:
                 context = self._generational_contexts.get(
                     assignment.condition_id
@@ -179,9 +188,25 @@ class ExperimentCoordinator:
                     and type(context) is GenerationalExecutionContext
                 ):
                     context = replace(context, cultural_capture=self._cultural_capture)
-                results.append(
-                    await execute_generational_assignment(assignment, context)  # type: ignore[arg-type]
-                )
+                try:
+                    arm = await execute_generational_assignment(assignment, context)  # type: ignore[arg-type]
+                except Exception as exc:
+                    if audit_start is not None:
+                        self._audit_writer.finish(  # type: ignore[attr-defined]
+                            audit_start,
+                            outcome=ResearchAuditOutcome.FAILED,
+                            finality=ResearchAuditFinality.RETRYABLE,
+                            reason_code=type(exc).__name__,
+                        )
+                    raise
+                if audit_start is not None:
+                    self._audit_writer.finish(  # type: ignore[attr-defined]
+                        audit_start,
+                        outcome=ResearchAuditOutcome.COMPLETED,
+                        finality=ResearchAuditFinality.NATIVE_TERMINAL,
+                        result=arm.runner_result,
+                    )
+                results.append(arm)
                 continue
             recorder = None
             kinship_edges: tuple[tuple[str, str], ...] = ()
@@ -281,9 +306,7 @@ class ExperimentCoordinator:
                             run_id=assignment.run_id,
                         )
                     )
-                    bind_disasters_experiment_runner(
-                        runner, assignment.runner_config
-                    )
+                    bind_disasters_experiment_runner(runner, assignment.runner_config)
                 if self._intervention is not None and assignment.condition_id.endswith(
                     "intervention"
                 ):
@@ -335,6 +358,13 @@ class ExperimentCoordinator:
             from experiments.collectors import collect_for_experiment
 
             arm = replace(arm, metrics=collect_for_experiment(arm))
+            if audit_start is not None:
+                self._audit_writer.finish(  # type: ignore[attr-defined]
+                    audit_start,
+                    outcome=ResearchAuditOutcome.COMPLETED,
+                    finality=ResearchAuditFinality.NATIVE_TERMINAL,
+                    result=runner_result,
+                )
             results.append(arm)
             _LOG.info(
                 "experiment_arm_complete",

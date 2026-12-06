@@ -34,6 +34,7 @@ from experiments.matrix_models import (
 )
 from experiments.models import EXPERIMENT_SCHEMA_VERSION, ExperimentDefinition
 from simulation.models import RunId
+from simulation.research_audit import ResearchAuditFinality, ResearchAuditOutcome
 from simulation.runner import SimulationRunner
 from simulation.runner_models import (
     RunnerStopReasonCode,
@@ -64,6 +65,7 @@ class MatrixBatchDependencies:
     civilization_finalizer: Callable[[object, object], Awaitable[object]] | None = None
     civilization_require_durable: bool = False
     civilization_publication_exists: Callable[[str], bool] | None = None
+    audit_writer: object | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -609,6 +611,10 @@ class MatrixBatchRunner:
                     cell=cell,
                     condition_ordinal=condition_ordinals[cell.condition_id],
                 )
+                audit_writer = self._deps.audit_writer
+                audit_start = (
+                    None if audit_writer is None else audit_writer.begin(assignment)
+                )
                 archive = None
                 if (
                     self._deps.archive_root is not None
@@ -621,6 +627,15 @@ class MatrixBatchRunner:
                         expected_code_revision=(self._deps.code_revision or None),
                     )
                 if archive is not None:
+                    if audit_writer is not None:
+                        adopted = audit_writer.begin(assignment)
+                        audit_writer.finish(
+                            adopted,
+                            outcome=ResearchAuditOutcome.COMPLETED,
+                            finality=ResearchAuditFinality.NATIVE_TERMINAL,
+                            reason_code="archive_adopted",
+                            attempt_ordinal=attempt,
+                        )
                     if cultural_options is not None:
                         failure = _check_existing_cultural_artifacts(
                             store,
@@ -649,9 +664,7 @@ class MatrixBatchRunner:
                             return
                     identity = RunVersionIdentity(
                         package_version=self._deps.package_version,
-                        runner_schema_version=(
-                            assignment.runner_config.schema_version
-                        ),
+                        runner_schema_version=(assignment.runner_config.schema_version),
                         experiment_schema_version=EXPERIMENT_SCHEMA_VERSION,
                         matrix_schema_version=EXPERIMENT_MATRIX_SCHEMA_VERSION,
                         derivation_version=(
@@ -776,10 +789,19 @@ class MatrixBatchRunner:
                     retryable = (
                         reason in spec.execution.retry_policy.transient_reason_codes
                     )
-                    if (
-                        retryable
-                        and attempt < spec.execution.retry_policy.max_attempts
-                    ):
+                    if audit_writer is not None and audit_start is not None:
+                        audit_writer.finish(
+                            audit_start,
+                            outcome=ResearchAuditOutcome.FAILED,
+                            finality=(
+                                ResearchAuditFinality.RETRYABLE
+                                if retryable
+                                else ResearchAuditFinality.NATIVE_TERMINAL
+                            ),
+                            reason_code=reason,
+                            attempt_ordinal=attempt,
+                        )
+                    if retryable and attempt < spec.execution.retry_policy.max_attempts:
                         store.transition(
                             cell_id,
                             state=MatrixCellState.PENDING,
@@ -809,6 +831,21 @@ class MatrixBatchRunner:
                     return
 
                 if not _stop_is_success(arm.runner_result):
+                    if audit_writer is not None and audit_start is not None:
+                        try:
+                            audit_writer.finish(
+                                audit_start,
+                                outcome=ResearchAuditOutcome.COMPLETED,
+                                finality=ResearchAuditFinality.NATIVE_TERMINAL,
+                                result=arm.runner_result,
+                                reason_code=arm.runner_result.stop_reason.value,
+                                attempt_ordinal=attempt,
+                            )
+                        except Exception:
+                            _LOG.warning(
+                                "research_audit_terminal_write_failed cell_id=%s",
+                                cell_id,
+                            )
                     store.transition(
                         cell_id,
                         state=MatrixCellState.FAILED,
@@ -822,14 +859,27 @@ class MatrixBatchRunner:
                         stop_batch = True
                     return
 
+                if audit_writer is not None and audit_start is not None:
+                    try:
+                        audit_writer.finish(
+                            audit_start,
+                            outcome=ResearchAuditOutcome.COMPLETED,
+                            finality=ResearchAuditFinality.NATIVE_TERMINAL,
+                            result=arm.runner_result,
+                            attempt_ordinal=attempt,
+                        )
+                    except Exception:
+                        _LOG.warning(
+                            "research_audit_terminal_write_failed cell_id=%s",
+                            cell_id,
+                        )
+
                 identity = RunVersionIdentity(
                     package_version=self._deps.package_version,
                     runner_schema_version=(assignment.runner_config.schema_version),
                     experiment_schema_version=EXPERIMENT_SCHEMA_VERSION,
                     matrix_schema_version=EXPERIMENT_MATRIX_SCHEMA_VERSION,
-                    derivation_version=(
-                        assignment.runner_config.derivation_version
-                    ),
+                    derivation_version=(assignment.runner_config.derivation_version),
                     matrix_fingerprint=matrix_fp,
                     cell_fingerprint=cell.cell_fingerprint,
                     config_fingerprint=cell.config_fingerprint,

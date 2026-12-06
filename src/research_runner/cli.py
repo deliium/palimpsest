@@ -60,6 +60,7 @@ from research_runner.generational_composition import (
     PostgresHistoricalBoundaryReader,
 )
 from research_runner.path_dependence_cli import add_path_dependence_parser
+from research_runner.research_audit_cli import add_research_audit_parser
 from research_runner.statistical_experiment_cli import (
     add_statistical_experiment_parser,
 )
@@ -216,6 +217,27 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return 2
     store = build_manifest_store(Path(args.manifest_root))
     deps = build_batch_dependencies(code_revision=args.code_revision)
+    from experiments.research_audit_registry import V4ResearchAuditRegistry
+
+    _definition, _ = expand_matrix(spec)
+    _registry = V4ResearchAuditRegistry()
+    _audit_required = any(
+        _registry.requires_audit(_definition.experiment_id, condition.runner_config)
+        for condition in _definition.conditions
+    )
+    if _audit_required:
+        from dataclasses import replace
+
+        from research_runner.research_audit_composition import (
+            create_research_audit_writer,
+        )
+
+        deps = replace(
+            deps,
+            audit_writer=create_research_audit_writer(
+                Path(args.manifest_root) / "audit"
+            ),
+        )
     if capture_options is not None:
         from dataclasses import replace
 
@@ -425,7 +447,25 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 }
             },
         )
-        result = asyncio.run(runner.run(spec, store))
+        launcher = None
+        if _audit_required:
+            from research_runner.research_audit_composition import (
+                ResearchAuditLauncherLock,
+            )
+
+            try:
+                launcher = ResearchAuditLauncherLock(Path(args.manifest_root))
+            except BlockingIOError:
+                _LOG.error(
+                    "cli_matrix_run_failed",
+                    extra={"experiment": {"reason_code": "matrix_in_use"}},
+                )
+                return 2
+        try:
+            result = asyncio.run(runner.run(spec, store))
+        finally:
+            if launcher is not None:
+                launcher.release()
         aggregate = build_matrix_aggregate(
             matrix_id=spec.matrix_id,
             matrix_fingerprint=result.matrix_fingerprint,
@@ -1699,10 +1739,7 @@ def _cmd_generational(args: argparse.Namespace) -> int:
                 write_supply_chain_receipt(
                     Path(args.artifact_root), assignment.run_id.value, receipt
                 )
-                print(
-                    "supply_chain_publication_status="
-                    f"{receipt['status']}"
-                )
+                print(f"supply_chain_publication_status={receipt['status']}")
                 print(f"supply_chain_publication_reason={receipt.get('reason')}")
             except Exception as exc:
                 _LOG.error(
@@ -1826,7 +1863,17 @@ def _cmd_model_routing(args: argparse.Namespace) -> int:
                 clock=time.monotonic,
             )
         )
-        publish_report(Path(args.output), report)
+        from research_runner.research_audit_composition import (
+            create_research_audit_writer,
+        )
+
+        publish_report(
+            Path(args.output),
+            report,
+            audit_writer=create_research_audit_writer(
+                Path(args.output).parent / "audit", fixture_id="model-routing"
+            ),
+        )
     except (OSError, ValueError) as exc:
         _LOG.error(
             "model_routing_experiment_failed",
@@ -2000,12 +2047,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--infrastructure-networks-max-bytes", type=int, default=8_388_608
     )
     gen_p.add_argument("--supply-chains-root", default=None)
-    gen_p.add_argument(
-        "--supply-chains-max-publications", type=int, default=16
-    )
-    gen_p.add_argument(
-        "--supply-chains-max-bytes", type=int, default=8_388_608
-    )
+    gen_p.add_argument("--supply-chains-max-publications", type=int, default=16)
+    gen_p.add_argument("--supply-chains-max-bytes", type=int, default=8_388_608)
     gen_p.add_argument("--lineage-root", default=None)
     gen_p.add_argument("--lineage-cadence", type=int, default=1)
     gen_p.add_argument("--lineage-max-publications", type=int, default=1000)
@@ -2069,6 +2112,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_civilization_benchmark_parser(sub)
     add_statistical_experiment_parser(sub)
     add_causal_intervention_parser(sub)
+    add_research_audit_parser(sub)
 
     return parser
 

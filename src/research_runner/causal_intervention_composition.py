@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from collections.abc import Mapping
 from pathlib import Path
@@ -66,9 +68,7 @@ def freeze_causal_payload(
     spec = decode_causal_spec(payload)
     preset = get_causal_preset(spec.preset_id)
     provenance = resolve_statistical_provenance(code_revision=code_revision)
-    return freeze_causal_study(
-        spec, provenance, prepare_causal_design(preset, 0)
-    )
+    return freeze_causal_study(spec, provenance, prepare_causal_design(preset, 0))
 
 
 def presets_document() -> list[dict[str, object]]:
@@ -175,6 +175,7 @@ def compare_causal_study(
     *,
     artifact_root: Path | str,
     ensemble_id: str,
+    audit_writer: object | None = None,
 ) -> tuple[str, dict[str, object]]:
     store = CausalStudyStore(study_root(artifact_root, ensemble_id))
     with store.locked():
@@ -182,6 +183,38 @@ def compare_causal_study(
         outcomes = store.read_outcomes_unlocked(manifest)
         report = build_causal_report(manifest, outcomes)
         digest = store.write_report_unlocked(report)
+        if audit_writer is not None:
+            from simulation.research_audit import ResearchAuditWorkflowKind
+
+            report_bytes = json.dumps(
+                report,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+                allow_nan=False,
+            ).encode("utf-8")
+            report_digest = hashlib.sha256(report_bytes).hexdigest()
+            start = audit_writer.begin_detached(  # type: ignore[attr-defined]
+                run_id=f"causal:{hashlib.sha256(ensemble_id.encode()).hexdigest()[:48]}",
+                experiment_id="causal_interventions@1",
+                native_execution_id=manifest.ensemble_digest,
+                unit_id="report",
+                workflow_kind=ResearchAuditWorkflowKind.CAUSAL_INTERVENTION,
+                fixture_id="causal-study",
+            )
+            audit_writer.publish_report(  # type: ignore[attr-defined]
+                start,
+                native_input_digest=manifest.ensemble_digest,
+                native_terminal_digest=digest,
+                dataset_schema="causal-report-v1",
+                dataset_digest=report_digest,
+                dataset_payload=report_bytes,
+                report_digest=report_digest,
+                report_payload=report_bytes,
+                method_id="causal-interventions",
+                method_version="1",
+                coverage="complete",
+            )
     return digest, report
 
 
@@ -287,8 +320,7 @@ def verify_causal_study(
             if (
                 replayed_terminal.revision != branch.terminal.revision
                 or replayed_terminal.artifacts != branch.terminal.artifacts
-                or replayed_terminal.infrastructure
-                != branch.terminal.infrastructure
+                or replayed_terminal.infrastructure != branch.terminal.infrastructure
                 or replayed_terminal.repositories != branch.terminal.repositories
             ):
                 raise CausalStoreIntegrityError("suffix_replay_mismatch")
