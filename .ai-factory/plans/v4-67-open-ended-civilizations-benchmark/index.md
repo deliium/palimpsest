@@ -365,9 +365,9 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 
 ### Phase 4: Disease, ecology, shocks, and integrated history
 
-- [ ] Task 9: Implement abstract epidemic and medical-learning cases ([details](phase-04-world-history.md#task-9-implement-abstract-epidemic-and-medical-learning-cases)).
-- [ ] Task 10: Implement ecology, disruption, and continuity cases ([details](phase-04-world-history.md#task-10-implement-ecology-disruption-and-continuity-cases)).
-- [ ] Task 11: Run a long-horizon multi-society composition ([details](phase-04-world-history.md#task-11-run-a-long-horizon-multi-society-composition)).
+- [x] Task 9: Implement abstract epidemic and medical-learning cases ([details](phase-04-world-history.md#task-9-implement-abstract-epidemic-and-medical-learning-cases)).
+- [x] Task 10: Implement ecology, disruption, and continuity cases ([details](phase-04-world-history.md#task-10-implement-ecology-disruption-and-continuity-cases)).
+- [x] Task 11: Run a long-horizon multi-society composition ([details](phase-04-world-history.md#task-11-run-a-long-horizon-multi-society-composition)).
 
 ### Phase 5: Population scale, cost, and distortion
 

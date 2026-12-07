@@ -14,6 +14,9 @@ from experiments.generational_artifacts import source_identity_preflight
 from experiments.open_ended_benchmark_economy import (
     extractors as economy_extractors,
 )
+from experiments.open_ended_benchmark_environment import (
+    extractors as environment_extractors,
+)
 from experiments.open_ended_benchmark_evidence import Extractor
 from experiments.open_ended_benchmark_execution import (
     OpenEndedExecutionError,
@@ -21,10 +24,17 @@ from experiments.open_ended_benchmark_execution import (
     execute_open_ended_assignment,
     execution_status,
 )
+from experiments.open_ended_benchmark_health import extractors as health_extractors
 from experiments.open_ended_benchmark_inter_society import (
     extractors as inter_society_extractors,
 )
 from experiments.open_ended_benchmark_law import extractors as law_extractors
+from experiments.open_ended_benchmark_long_history import (
+    extractors as long_history_extractors,
+)
+from experiments.open_ended_benchmark_long_history import (
+    resolve_history_config,
+)
 from experiments.open_ended_benchmark_models import (
     OpenEndedAssignment,
     OpenEndedExecutionPolicy,
@@ -75,6 +85,9 @@ def extractors_for(case_id: str) -> Mapping[str, Extractor]:
         inter_society_extractors,
         economy_extractors,
         science_extractors,
+        health_extractors,
+        environment_extractors,
+        long_history_extractors,
     ):
         merged.update(module())
     return {
@@ -96,6 +109,8 @@ def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerC
     diagnostics and CLI plumbing.
     """
     horizon = 2 if _smoke_mode() else assignment.horizon_ticks
+    if assignment.case_id == "open-ended-history":
+        return resolve_history_config(seed=assignment.seed, horizon_ticks=horizon)
     definition = regional_migration_scenario(seed=assignment.seed, max_ticks=horizon)
     by_id = {item.condition_id: item.runner_config for item in definition.conditions}
     config = by_id["ay-accurate-evidence"]
