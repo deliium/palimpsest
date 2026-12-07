@@ -69,10 +69,14 @@ async def test_terminal_owners_leave_active_scheduling_without_leaving_roster() 
     original = AgentRuntime.prepare_observation
 
     async def counting(
-        self: AgentRuntime, observation: Observation, *, token: TickToken
+        self: AgentRuntime,
+        observation: Observation,
+        *,
+        token: TickToken,
+        **kwargs: object,
     ) -> PreparedObservation | AgentStepResult:
         calls[self.agent_id.value] = calls.get(self.agent_id.value, 0) + 1
-        return await original(self, observation, token=token)
+        return await original(self, observation, token=token, **kwargs)  # type: ignore[arg-type]
 
     AgentRuntime.prepare_observation = counting  # type: ignore[method-assign]
     try:

@@ -356,8 +356,14 @@ async def test_construction_cleanup_closes_provider_on_failure(
 
     class _Factories(RunnerDependencyFactories):
         def create_provider(
-            self, settings: object, credentials: ProviderCredentials
+            self,
+            settings: object,
+            credentials: ProviderCredentials,
+            *,
+            model_router: object | None = None,
+            integrity_guard: object | None = None,
         ) -> _TrackingProvider:
+            del settings, credentials, model_router, integrity_guard
             return _TrackingProvider()
 
     def _boom(self: object, scope: object, **kwargs: object) -> None:

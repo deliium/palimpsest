@@ -124,6 +124,7 @@ ALLOWED_FLAG_REFERENCES = {
     "experiments/organization_lineage_capture.py",
     "experiments/civilization_analytics_capture.py",
     "experiments/research_audit_registry.py",
+    "experiments/open_ended_benchmark_execution.py",
     "experiments/causal_intervention_presets.py",
     "experiments/causal_intervention_runner.py",
     "experiments/statistical_presets.py",

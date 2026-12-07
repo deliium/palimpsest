@@ -55,6 +55,8 @@ async def test_matched_quiet_work_reduction(
         *,
         token: TickToken,
         fidelity_directive: CognitiveFidelityDirective | None = None,
+        routine_directive: object | None = None,
+        reflection_allowed: bool = True,
     ) -> PreparedObservation | AgentStepResult:
         preparation_ticks.append(observation.tick)
         return await prepare(
@@ -62,6 +64,8 @@ async def test_matched_quiet_work_reduction(
             observation,
             token=token,
             fidelity_directive=fidelity_directive,
+            routine_directive=routine_directive,  # type: ignore[arg-type]
+            reflection_allowed=reflection_allowed,
         )
 
     async def count_recall(

@@ -85,6 +85,7 @@ def test_only_trusted_experiments_import_collapse_capture() -> None:
     capture_module = "experiments.collapse_recovery_capture"
     allowed = {
         SRC / "experiments" / "collapse_recovery_capture.py",
+        SRC / "experiments" / "research_report_publication.py",
         SRC / "experiments" / "__init__.py",
     }
     for path in SRC.rglob("*.py"):

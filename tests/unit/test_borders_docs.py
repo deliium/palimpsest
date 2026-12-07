@@ -80,7 +80,7 @@ def test_ui_and_overlay_docs_cover_four_layers() -> None:
     ):
         assert kind in overlays
     assert "not a fourth evidence class" in overlays
-    assert "50 suites" in _read("docs/development.md")
+    assert "83 suites" in _read("docs/development.md")
 
 
 def test_v4_architecture_baseline_uses_current_pins() -> None:
@@ -97,7 +97,7 @@ def test_configuration_and_contract_docs() -> None:
     architecture = _read("docs/architecture.md")
     assert "borders-and-claims.md" in architecture
     factory = _read(".ai-factory/ARCHITECTURE.md")
-    assert "through V4-52" in factory
+    assert "through V4-56" in factory
     assert "borders-and-claims.md" in factory
     description = _read(".ai-factory/DESCRIPTION.md")
     assert "Borders and claims (V4-13)" in description

@@ -192,11 +192,17 @@ async def test_loop_runs_exact_stage_order_once(
             prospective_policy: object | None = None,
             llm_provider: object | None = None,
             budget_ledger: object | None = None,
+            critical_eligible: bool = False,
         ) -> PossibleFutures:
             _ = prospective_policy, llm_provider, budget_ledger
             calls.append("futures")
             return await super().imagine(
-                loop_input, situation, self_state, memory, goal_board
+                loop_input,
+                situation,
+                self_state,
+                memory,
+                goal_board,
+                critical_eligible=critical_eligible,
             )
 
     class TrackingMotivation(ScriptedMotivationEvaluator):
