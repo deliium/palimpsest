@@ -116,6 +116,7 @@ owner reproduction or a provider-exact reproduction.
 | Social, legal, economic, science, health and environment extractors | Focused unit tests pass |
 | Long-history 64-tick native smoke and short-horizon rejection | Integration smoke passes |
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
+| Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
 | 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unexecuted** |
 | Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
 | Selected-agent Godot symptom source, collapse history panel, headless UI suite | **Not implemented / unexecuted** |
@@ -150,6 +151,13 @@ uv run --frozen --python 3.12.14 pytest -q -m integration \
   tests/integration/test_open_ended_benchmark_cli.py \
   tests/integration/test_open_ended_benchmark_long_history.py \
   tests/integration/test_open_ended_benchmark_invariants.py
+```
+
+```bash
+PALIMPSEST_OPEN_ENDED_SCALE=1 \
+PALIMPSEST_OPEN_ENDED_SCALE_ROOT=/tmp/palimpsest/v4-67-scale \
+uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
+  tests/benchmarks/test_v4_open_ended_population.py
 ```
 
 ```bash
