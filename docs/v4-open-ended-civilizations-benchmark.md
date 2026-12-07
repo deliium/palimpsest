@@ -121,7 +121,7 @@ owner reproduction or a provider-exact reproduction.
 | 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified:** 256 in-memory founders are live at boundary 1, then cognition aborts with `extract_evidence_candidates: exceeds_max_length`; diagnostic raises of the candidate and evidence-bundle caps reached boundary 3 before an authority failure. The full 1–256 window and durable lane are not qualified. |
 | Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
-| Collapse history panel | Implemented and pinned-headless tested; `main.gd` binding and real-canvas evidence remain unexecuted |
+| Collapse history panel and `main.gd` binding | Implemented and pinned-headless tested; real-canvas evidence remains unexecuted |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
 | Full V1/V2/V3 default, integration, Compose and pinned client suites | Full default collection **14,840 passed / 5 skipped / 0 failed**; named V1/V2/V3 unit gates 31/31; V2 16-case matrix 48 cells; non-scale PostgreSQL integration **175/175**; Compose/pinned-client and V3 150-assignment execution **unexecuted** |
 | Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |
