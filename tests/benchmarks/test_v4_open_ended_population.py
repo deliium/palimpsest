@@ -18,12 +18,14 @@ import pytest
 
 from simulation.models import RunId
 from simulation.runner import SimulationRunner
+from simulation.runner_models import RunnerStopReasonCode
 from tests.benchmarks.v4_open_ended_fidelity import build_fidelity_arms
 
 pytestmark = [pytest.mark.integration, pytest.mark.scale]
 
 _ENV = "PALIMPSEST_OPEN_ENDED_SCALE"
 _ROOT_ENV = "PALIMPSEST_OPEN_ENDED_SCALE_ROOT"
+_ENV_256 = "PALIMPSEST_OPEN_ENDED_SCALE_256"
 
 
 @pytest.mark.skipif(not os.environ.get(_ENV), reason="opt-in lower-tier diagnostic")
@@ -73,5 +75,41 @@ async def test_lower_tier_fidelity_diagnostic(tmp_path: Path) -> None:
     await asyncio.to_thread(
         (root / "lower-tier-diagnostic.json").write_text,
         payload,
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.skipif(
+    not os.environ.get(_ENV_256), reason="opt-in 256-founder live-owner diagnostic"
+)
+async def test_256_founder_live_owner_diagnostic(tmp_path: Path) -> None:
+    """In-memory 256-founder/256-tick diagnostic; not the durable release gate."""
+    arm = build_fidelity_arms(founders=256, ticks=256)[0]
+    async with await SimulationRunner.from_config(
+        arm.config, run_id=RunId("run-fid-256-live")
+    ) as runner:
+        await runner.initialize_finalized_boundary()
+        counts: list[int] = []
+        for _ in range(256):
+            await runner.run_tick()
+            counts.append(runner.active_runtime_count)
+        result = await runner.finish_run(RunnerStopReasonCode.MAX_TICKS)
+        assert result.ticks_committed == 256
+        assert len(counts) == 256
+        assert min(counts) >= 200
+        payload = {
+            "schema": "open-ended-live-owner-diagnostic-v1",
+            "founders": 256,
+            "ticks": 256,
+            "minimum_live_owners": min(counts),
+            "maximum_live_owners": max(counts),
+            "objective_state_hash": result.objective_state_hash,
+            "mode": "in_memory",
+        }
+    root = Path(os.environ.get(_ROOT_ENV, str(tmp_path)))
+    await asyncio.to_thread(root.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(
+        (root / "live-owner-256-diagnostic.json").write_text,
+        json.dumps(payload, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
