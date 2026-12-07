@@ -123,7 +123,7 @@ owner reproduction or a provider-exact reproduction.
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel and `main.gd` binding | Implemented and pinned-headless tested; real-canvas evidence remains unexecuted |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
-| Full V1/V2/V3 default, integration, Compose and pinned client suites | Full default collection **14,840 passed / 5 skipped / 0 failed**; named V1/V2/V3 unit gates 31/31; V2 16-case matrix 48 cells; non-scale PostgreSQL integration **175/175**; Compose/pinned-client and V3 150-assignment execution **unexecuted** |
+| Full V1/V2/V3 default, integration, Compose and pinned client suites | Full default collection **14,840 passed / 5 skipped / 0 failed**; named V1/V2/V3 unit gates 31/31; V2 16-case matrix 48 cells; non-scale PostgreSQL integration **175/175**; Research UI **373 tests + check + build passed**; Compose/browser and V3 150-assignment execution **unexecuted** |
 | Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |
 
 ## Reproduction commands used for the focused gates
@@ -169,6 +169,14 @@ uv run --frozen --python 3.12.14 pytest -q -m 'integration and not scale'
 GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64
 "$GODOT_BIN" --headless --path clients/godot-observer \
   --script res://tests/run_protocol.gd
+```
+
+```bash
+cd clients/research-ui
+./node_modules/.bin/vitest run
+./node_modules/.bin/svelte-check --tsconfig ./tsconfig.app.json
+./node_modules/.bin/tsc -p tsconfig.node.json
+./node_modules/.bin/vite build
 ```
 
 ```bash
