@@ -119,7 +119,7 @@ owner reproduction or a provider-exact reproduction.
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
 | 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified:** 256 in-memory founders are live at boundary 1, then cognition aborts with `extract_evidence_candidates: exceeds_max_length`; diagnostic raises of the candidate and evidence-bundle caps reached boundary 3 before an authority failure. The full 1–256 window and durable lane are not qualified. |
-| Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
+| Published-image Godot browser controls, zero-install container+browser | Compose configuration resolves; source-matched image and browser execution **unexecuted** |
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel and `main.gd` binding | Implemented and pinned-headless tested; real-canvas evidence remains unexecuted |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
@@ -177,6 +177,10 @@ cd clients/research-ui
 ./node_modules/.bin/svelte-check --tsconfig ./tsconfig.app.json
 ./node_modules/.bin/tsc -p tsconfig.node.json
 ./node_modules/.bin/vite build
+```
+
+```bash
+docker compose -f compose.yaml -f compose.dev.yaml config
 ```
 
 ```bash
