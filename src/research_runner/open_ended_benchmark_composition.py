@@ -11,12 +11,20 @@ from typing import Final
 
 from analysis.seed_block_statistics import student_t_interval
 from experiments.generational_artifacts import source_identity_preflight
+from experiments.open_ended_benchmark_economy import (
+    extractors as economy_extractors,
+)
+from experiments.open_ended_benchmark_evidence import Extractor
 from experiments.open_ended_benchmark_execution import (
     OpenEndedExecutionError,
     build_cell_from_observation,
     execute_open_ended_assignment,
     execution_status,
 )
+from experiments.open_ended_benchmark_inter_society import (
+    extractors as inter_society_extractors,
+)
+from experiments.open_ended_benchmark_law import extractors as law_extractors
 from experiments.open_ended_benchmark_models import (
     OpenEndedAssignment,
     OpenEndedExecutionPolicy,
@@ -24,6 +32,12 @@ from experiments.open_ended_benchmark_models import (
     OpenEndedProfile,
     build_manifest,
     build_report,
+)
+from experiments.open_ended_benchmark_organizations import (
+    extractors as organization_extractors,
+)
+from experiments.open_ended_benchmark_science import (
+    extractors as science_extractors,
 )
 from experiments.open_ended_benchmark_suite import registry
 from experiments.regional_migration_scenario import regional_migration_scenario
@@ -50,6 +64,28 @@ class OpenEndedCompositionError(RuntimeError):
 
 def _smoke_mode() -> bool:
     return os.environ.get(_SMOKE_ENV) == "1"
+
+
+def extractors_for(case_id: str) -> Mapping[str, Extractor]:
+    """Return the registered extractors for one case, if any."""
+    merged: dict[str, Extractor] = {}
+    for module in (
+        organization_extractors,
+        law_extractors,
+        inter_society_extractors,
+        economy_extractors,
+        science_extractors,
+    ):
+        merged.update(module())
+    return {
+        check_id: extractor
+        for check_id, extractor in merged.items()
+        if _check_belongs_to(check_id, case_id)
+    }
+
+
+def _check_belongs_to(check_id: str, case_id: str) -> bool:
+    return check_id.startswith(f"{case_id}-")
 
 
 def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerConfig:
@@ -183,7 +219,9 @@ def _execute_one(
         )
         return None
     try:
-        cell = build_cell_from_observation(observation)
+        cell = build_cell_from_observation(
+            observation, extractors=extractors_for(assignment.case_id)
+        )
     except OpenEndedExecutionError as exc:
         raise OpenEndedCompositionError(exc.code) from exc
     try:

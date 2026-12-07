@@ -354,14 +354,14 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 
 ### Phase 2: Coordination, law, and inter-society cases
 
-- [ ] Task 4: Implement organization and coordination cases ([details](phase-02-social.md#task-4-implement-organization-and-coordination-cases)).
-- [ ] Task 5: Implement formal rules, law, and evidence cases ([details](phase-02-social.md#task-5-implement-formal-rules-law-and-evidence-cases)).
-- [ ] Task 6: Implement inter-society dynamics cases ([details](phase-02-social.md#task-6-implement-inter-society-dynamics-cases)).
+- [x] Task 4: Implement organization and coordination cases ([details](phase-02-social.md#task-4-implement-organization-and-coordination-cases)).
+- [x] Task 5: Implement formal rules, law, and evidence cases ([details](phase-02-social.md#task-5-implement-formal-rules-law-and-evidence-cases)).
+- [x] Task 6: Implement inter-society dynamics cases ([details](phase-02-social.md#task-6-implement-inter-society-dynamics-cases)).
 
 ### Phase 3: Economy and scientific practice
 
-- [ ] Task 7: Implement economic cases and residual controls ([details](phase-03-economy-science.md#task-7-implement-economic-cases-and-residual-controls)).
-- [ ] Task 8: Implement science cases and independent evidence checks ([details](phase-03-economy-science.md#task-8-implement-science-cases-and-independent-evidence-checks)).
+- [x] Task 7: Implement economic cases and residual controls ([details](phase-03-economy-science.md#task-7-implement-economic-cases-and-residual-controls)).
+- [x] Task 8: Implement science cases and independent evidence checks ([details](phase-03-economy-science.md#task-8-implement-science-cases-and-independent-evidence-checks)).
 
 ### Phase 4: Disease, ecology, shocks, and integrated history
 
