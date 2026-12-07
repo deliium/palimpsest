@@ -118,7 +118,7 @@ owner reproduction or a provider-exact reproduction.
 | Long-history 64-tick native smoke and short-horizon rejection | Integration smoke passes |
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
-| 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified:** 256 in-memory founders are live at boundary 1, then cognition aborts at boundary 2; the full 1–256 window and durable lane are not qualified |
+| 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified:** 256 in-memory founders are live at boundary 1, then cognition aborts with `extract_evidence_candidates: exceeds_max_length`; a diagnostic 2,048 candidate cap reached only boundary 3. The full 1–256 window and durable lane are not qualified. |
 | Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel, `main.gd` binding, real-canvas evidence | **Not implemented / unexecuted** |
