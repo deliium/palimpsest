@@ -178,6 +178,9 @@ uv run --frozen --python 3.12.14 pytest -q \
 
 ## Limits
 
+- Known legacy defect retained without masking: `tests/integration/test_v3_benchmark_llm_replay.py` fails with a
+  provider-identity recording mismatch and `owner_finalization_pending`; the
+  measurement-journal v26 fixture mismatch was repaired.
 - The bench is a research sidecar. It changes no default writer, runner schema,
   event/codec pair, observer protocol, command count or metric catalog.
 - Missing native support is an explicit `unavailable` row, not a negative result.
