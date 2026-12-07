@@ -119,7 +119,7 @@ owner reproduction or a provider-exact reproduction.
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
 | 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified:** 256 in-memory founders are live at boundary 1, then cognition aborts with `extract_evidence_candidates: exceeds_max_length`; diagnostic raises of the candidate and evidence-bundle caps reached boundary 3 before an authority failure. The full 1–256 window and durable lane are not qualified. |
-| Published-image Godot browser controls, zero-install container+browser | Source-matched `palimpsest-api:v467src` built. Research UI browser **4/4**; V4-60 science/epidemic/ecology browser **4/4**; V4-58 diplomacy/conflict **2/3**; V4-63 comparison fails. The V4-58 selection failure reproduces on a no-new-UI image; the V4-63 comparison failure reproduces on the released `palimpsest-api:v466`. Both are pre-existing browser defects, not caused by the new panels. Not complete. |
+| Published-image Godot browser controls, zero-install container+browser | Source-matched `palimpsest-api:v467src` built. Research UI browser **4/4**; V4-60 science/epidemic/ecology browser **4/4**; V4-67 collapse/symptom read-only browser **1/1**; V4-58 diplomacy/conflict **2/3**; V4-63 comparison fails. The V4-58 selection failure reproduces on a no-new-UI image; the V4-63 comparison failure reproduces on the released `palimpsest-api:v466`. Both are pre-existing browser defects, not caused by the new panels. Full overlay coverage remains incomplete. |
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel and `main.gd` binding | Implemented and pinned-headless tested; real-canvas evidence remains unexecuted |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
@@ -187,6 +187,7 @@ docker compose -f compose.yaml -f compose.dev.yaml config
 PALIMPSEST_API_IMAGE=palimpsest-api:v467src \
 PALIMPSEST_V3_ACCEPTANCE_REQUIRED=1 \
 uv run --frozen --with playwright --python 3.12.14 pytest -q -m compose \
+  tests/compose/test_open_ended_benchmark_browser.py \
   tests/compose/test_v4_research_ui_browser.py \
   tests/compose/test_observer_civilization_browser.py -k 'v460'
 ```
