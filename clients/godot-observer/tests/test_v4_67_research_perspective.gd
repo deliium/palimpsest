@@ -2,6 +2,7 @@ extends RefCounted
 
 const SourceScript := preload("res://scripts/net/agent_symptom_source.gd")
 const CollapseSourceScript := preload("res://scripts/net/collapse_history_source.gd")
+const CollapsePanel := preload("res://scripts/ui/collapse_history_panel.gd")
 
 const RUN := "run-v467"
 const AGENT := "agent-1"
@@ -18,6 +19,7 @@ func run() -> Array:
 	_hidden_state_not_read(failures)
 	_collapse_request_and_sections(failures)
 	_collapse_identity_and_perspective(failures)
+	_collapse_panel(failures)
 	return failures
 
 
@@ -215,3 +217,25 @@ func _collapse_identity_and_perspective(failures: Array) -> void:
 	source.deliver("collapse_history", 200, page, source.last_serial())
 	_expect(failures, str(source.state_snapshot().get("reason", "")) == "identity_mismatch", "collapse identity mismatch")
 	source.queue_free()
+
+
+func _collapse_panel(failures: Array) -> void:
+	var panel: Control = CollapsePanel.new()
+	_root().add_child(panel)
+	panel.open()
+	panel.set_state({
+		"revision": "b".repeat(64),
+		"boundary": 64,
+		"coverage_reason": null,
+		"sections": [
+			{"section_id": "collapse-recovery-axes", "rows": [{"label": "run:population"}]},
+			{"section_id": "collapse-recovery-episodes", "rows": []},
+			{"section_id": "collapse-recovery-lineage", "rows": []},
+		],
+	})
+	_expect(failures, panel.current_revision().length() == 64, "panel revision")
+	_expect(failures, panel.visible, "panel opens")
+	panel.set_state({"revision": "short", "sections": []})
+	_expect(failures, not panel.visible, "invalid revision clears panel")
+	_expect(failures, panel.current_revision() == "", "invalid revision cleared")
+	panel.queue_free()
