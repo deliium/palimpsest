@@ -120,7 +120,8 @@ owner reproduction or a provider-exact reproduction.
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
 | 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unexecuted** |
 | Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
-| Selected-agent Godot symptom source, collapse history panel, headless UI suite | **Not implemented / unexecuted** |
+| Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (`failed=0`) including both source tests |
+| Collapse history panel, `main.gd` binding, real-canvas evidence | **Not implemented / unexecuted** |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
 | Full V1/V2/V3 default, integration, Compose and pinned client suites | Named V1/V2/V3 unit gates pass (31 tests); V2 16-case matrix completed (48 cells); V1 API/durable replay subset passes; full default/integration/Compose/pinned-client and V3 150-assignment execution **unexecuted** |
 | Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |

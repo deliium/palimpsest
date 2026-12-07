@@ -91,6 +91,7 @@ def test_only_trusted_experiments_import_institution_network_capture() -> None:
         SRC / "experiments" / "institution_networks_capture.py",
         SRC / "experiments" / "institution_networks_evidence.py",
         SRC / "experiments" / "__init__.py",
+        SRC / "experiments" / "research_report_publication.py",
     }
     for path in SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8")

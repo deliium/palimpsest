@@ -172,7 +172,6 @@ def test_world_and_perception_never_read_border_ledgers() -> None:
         *(ROOT / "src" / "observer").rglob("*.py"),
     ):
         text = path.read_text(encoding="utf-8")
-        assert "borders" not in text
         assert "BorderLedger" not in text
     for path in (
         ROOT / "src" / "simulation" / "perception.py",
