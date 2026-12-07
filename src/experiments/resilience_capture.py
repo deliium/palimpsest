@@ -37,11 +37,13 @@ from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V63,
     RunnerAttemptStatus,
     RunnerStopReasonCode,
+    SimulationRunnerResult,
     is_failure_stop_reason,
 )
 
 __all__ = [
     "ResilienceCaptureResult",
+    "ResilienceReportCollector",
     "ResilienceSealedEvidence",
     "run_with_resilience_capture",
 ]
@@ -477,3 +479,157 @@ async def run_with_resilience_capture(
         evidence=evidence,
         reason_code=accumulator.seal_reason,
     )
+
+
+class ResilienceReportCollector:
+    """Composable collector extracted from the standalone resilience loop."""
+
+    def __init__(self, runner: SimulationRunner) -> None:
+        from simulation.runner_serialization import runner_config_fingerprint
+
+        self.runner = runner
+        self.schedule = _schedule_entries(runner.config)
+        self.accumulator = _Accumulator(
+            run_id=runner.run_id.value,
+            config_fingerprint=runner_config_fingerprint(runner.config),
+        )
+        self.status: CaptureStatus = "captured"
+
+    def supported(self) -> tuple[bool, str | None]:
+        return _capture_supported(self.runner)
+
+    @property
+    def sealed(self) -> bool:
+        return self.accumulator.sealed
+
+    @property
+    def seal_reason(self) -> str | None:
+        return self.accumulator.seal_reason
+
+    @property
+    def last_anchor(self) -> int | None:
+        if not self.accumulator.frames:
+            return None
+        return self.accumulator.frames[-1].boundary_tick
+
+    @property
+    def anchors(self) -> tuple[int, ...]:
+        return tuple(frame.boundary_tick for frame in self.accumulator.frames)
+
+    def seal(self, reason: str, *, stage: str) -> None:
+        self.accumulator.seal(reason, stage=stage)
+        if self.accumulator.sealed:
+            self.status = "sealed"
+
+    async def sample(self, *, expect_batch: bool) -> bool:
+        accepted = await _sample_boundary(
+            self.runner,
+            accumulator=self.accumulator,
+            expect_batch=expect_batch,
+        )
+        if not accepted:
+            self.status = "sealed"
+        return accepted
+
+    def needs_terminal(self, result: SimulationRunnerResult) -> bool:
+        return not self.sealed and self.last_anchor != result.ticks_committed
+
+    def seal_evidence(
+        self, *, result: SimulationRunnerResult
+    ) -> ResilienceSealedEvidence:
+        receipts: list[ShockReceipt] = []
+        for batch in self.accumulator.batches:
+            for row in batch.shock_receipts:
+                receipts.append(
+                    ShockReceipt(
+                        tick=row.tick,
+                        sequence=row.sequence,
+                        event_id=row.event_id,
+                        kind=row.kind,
+                        origin=row.origin,
+                        outcome=row.outcome,
+                        rule_id=row.rule_id,
+                    )
+                )
+        capture_through = (
+            self.accumulator.frames[-1].boundary_tick
+            if self.accumulator.frames
+            else 0
+        )
+        finalized_through = result.ticks_committed
+        try:
+            build_shock_windows(
+                tuple(receipts),
+                run_id=self.runner.run_id.value,
+                finalized_through=finalized_through,
+                capture_through=capture_through,
+                schedule=self.schedule,
+            )
+        except Exception:
+            self.seal("window_build_failed", stage="seal")
+        evidence = ResilienceSealedEvidence(
+            run_id=self.runner.run_id.value,
+            config_fingerprint=self.accumulator.config_fingerprint,
+            finalized_through=finalized_through,
+            capture_through=capture_through,
+            frames=tuple(self.accumulator.frames),
+            batches=tuple(self.accumulator.batches),
+            schedule=self.schedule,
+            seal_reason=self.accumulator.seal_reason,
+        )
+        if self.accumulator.sealed:
+            self.status = "sealed"
+        return evidence
+
+    def build_report(
+        self, evidence: ResilienceSealedEvidence
+    ) -> ResilienceReport | None:
+        try:
+            config = self.runner.config
+            location_regions: dict[str, str] = {}
+            regions = getattr(config, "regions_migration", None)
+            if regions is not None:
+                mapping = getattr(regions, "location_to_region", None)
+                if isinstance(mapping, dict):
+                    location_regions = {
+                        str(key): str(value) for key, value in mapping.items()
+                    }
+            report = build_resilience_report(
+                ResilienceReportInputs(
+                    run_id=evidence.run_id,
+                    config_fingerprint=evidence.config_fingerprint,
+                    finalized_through=evidence.finalized_through,
+                    capture_through=evidence.capture_through,
+                    capture_status=(
+                        self.status
+                        if self.status in {"captured", "sealed"}
+                        else "sealed"
+                    ),
+                    frames=evidence.frames,
+                    batches=evidence.batches,
+                    schedule=tuple(
+                        (entry.tick, entry.rule_id) for entry in evidence.schedule
+                    ),
+                    regions_migration_enabled=getattr(
+                        config, "regions_migration", None
+                    )
+                    is not None,
+                    subjective_valuation_enabled=getattr(
+                        config, "subjective_valuation", None
+                    )
+                    is not None,
+                    projects_enabled=(
+                        getattr(config, "collective_projects", None) is not None
+                    ),
+                    location_regions=location_regions,
+                )
+            )
+            encode_resilience_report(report)
+            return report
+        except Exception:
+            _LOG.warning(
+                "resilience_report_failed run_id=%s",
+                self.runner.run_id.value,
+            )
+            self.status = "report_failed"
+            return None

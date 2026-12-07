@@ -6,7 +6,7 @@ import hashlib
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Final
+from typing import Any, Final
 
 from experiments.cultural_metric_artifacts import CulturalCaptureOptions
 from experiments.interventions import StoryInterventionArbiter
@@ -144,7 +144,7 @@ class ExperimentCoordinator:
         self._generational_contexts = dict(generational_contexts or {})
         self._cultural_capture = cultural_capture
         self._source_revision = source_revision
-        self._audit_writer = audit_writer
+        self._audit_writer: Any = audit_writer
 
     async def run_all(self) -> tuple[ExperimentArmResult, ...]:
         from experiments.path_dependence_catalog import require_independent_execution
@@ -168,7 +168,7 @@ class ExperimentCoordinator:
             audit_start = (
                 None
                 if self._audit_writer is None
-                else self._audit_writer.begin(assignment)  # type: ignore[attr-defined]
+                else self._audit_writer.begin(assignment)
             )
             if assignment.runner_config.generational_run is not None:
                 context = self._generational_contexts.get(
@@ -192,7 +192,7 @@ class ExperimentCoordinator:
                     arm = await execute_generational_assignment(assignment, context)  # type: ignore[arg-type]
                 except Exception as exc:
                     if audit_start is not None:
-                        self._audit_writer.finish(  # type: ignore[attr-defined]
+                        self._audit_writer.finish(
                             audit_start,
                             outcome=ResearchAuditOutcome.FAILED,
                             finality=ResearchAuditFinality.RETRYABLE,
@@ -200,7 +200,7 @@ class ExperimentCoordinator:
                         )
                     raise
                 if audit_start is not None:
-                    self._audit_writer.finish(  # type: ignore[attr-defined]
+                    self._audit_writer.finish(
                         audit_start,
                         outcome=ResearchAuditOutcome.COMPLETED,
                         finality=ResearchAuditFinality.NATIVE_TERMINAL,
@@ -359,7 +359,7 @@ class ExperimentCoordinator:
 
             arm = replace(arm, metrics=collect_for_experiment(arm))
             if audit_start is not None:
-                self._audit_writer.finish(  # type: ignore[attr-defined]
+                self._audit_writer.finish(
                     audit_start,
                     outcome=ResearchAuditOutcome.COMPLETED,
                     finality=ResearchAuditFinality.NATIVE_TERMINAL,

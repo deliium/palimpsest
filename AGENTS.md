@@ -80,6 +80,8 @@ also cover searches and shell access; they are behavioral rules for other agents
 | Trade networks | `docs/trade-networks.md` | Event-sourced flows, corridors, dependence, lineage, snapshot and routes |
 | Experiments | `docs/experiments.md` | AY treatments, reproduction, and demographic interpretation |
 | Statistical experiments | `docs/statistical-experiments.md` | V4-64 matched ensemble studies, reusable presets, paired intervals/distributions/effect sizes, exclusions, immutable reports |
+| Research reproducibility | `docs/research-reproducibility.md` | Immutable audit sidecar, build/config/seed/model/prompt/recording provenance, offline verify, exact-reproduction eligibility, authorized reads |
+| Research UI | `docs/research-ui.md` | Thirteen-area research workspace, evidence context, report views, and Godot interoperability |
 | Causal interventions | `docs/causal-interventions.md` | V4-65 verified forked replay, typed researcher boundary treatments, matched control/treatment branches, lineage and endpoint comparison |
 | Cultural metrics | `docs/cultural-evolution-metrics.md` | Opt-in capture, six families, seed-block intervals, provenance limits |
 | Historical contingency | `docs/historical-contingency.md` | Experiment BN forked replay, intervention lineage, seven outcome domains, seed-block statistics |

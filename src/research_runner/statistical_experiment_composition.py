@@ -7,7 +7,7 @@ import logging
 import platform
 from collections import Counter
 from pathlib import Path
-from typing import Final, cast
+from typing import Any, Final, cast
 
 import numpy
 import scipy
@@ -141,7 +141,7 @@ async def _execute_locked(
     prepared: PreparedStudy,
     manifest: FrozenStudy,
     *,
-    audit_writer: object | None = None,
+    audit_writer: Any = None,
 ) -> StatisticalLedgerSnapshot:
     snapshot, cells = store.ledger_unlocked(manifest)
     _verify_retained_witnesses(manifest, cells)
@@ -154,7 +154,7 @@ async def _execute_locked(
             raise StudyIntegrityError("assignment_missing")
         if row.exclusion is not None:
             if audit_writer is not None:
-                audit_writer.begin_excluded(assignment)  # type: ignore[attr-defined]
+                audit_writer.begin_excluded(assignment)
             skipped += 1
             continue
         existing = cells.get(row.run_id)
@@ -164,7 +164,7 @@ async def _execute_locked(
         attempt = 1 if existing is None else existing.attempt_count + 1
         store.write_running_unlocked(row, attempt)
         audit_start = (
-            None if audit_writer is None else audit_writer.begin(assignment)  # type: ignore[attr-defined]
+            None if audit_writer is None else audit_writer.begin(assignment)
         )
         try:
             outcome = await execute_statistical_assignment(
@@ -179,7 +179,7 @@ async def _execute_locked(
         except StatisticalExecutionError as exc:
             raise StudyExecutionError("execution_error") from exc
         if audit_start is not None:
-            audit_writer.finish(  # type: ignore[attr-defined]
+            audit_writer.finish(
                 audit_start,
                 outcome=ResearchAuditOutcome.COMPLETED,
                 finality=ResearchAuditFinality.NATIVE_TERMINAL,
@@ -218,7 +218,7 @@ def run_study(
     root: Path | str,
     *,
     code_revision: str | None = None,
-    audit_writer: object | None = None,
+    audit_writer: Any = None,
 ) -> StatisticalLedgerSnapshot:
     """Freeze and execute a new study; never replace an existing manifest."""
 
@@ -234,7 +234,7 @@ def _run_locked(
     store: StatisticalStudyStore,
     prepared: PreparedStudy,
     *,
-    audit_writer: object | None = None,
+    audit_writer: Any = None,
 ) -> StatisticalLedgerSnapshot:
     import asyncio
 
@@ -247,7 +247,7 @@ def resume_study(
     root: Path | str,
     *,
     code_revision: str | None = None,
-    audit_writer: object | None = None,
+    audit_writer: Any = None,
 ) -> StatisticalLedgerSnapshot:
     """Re-freeze against live provenance and continue pending work."""
 
@@ -277,7 +277,7 @@ def publish_study_report(
     root: Path | str,
     *,
     code_revision: str | None = None,
-    audit_writer: object | None = None,
+    audit_writer: Any = None,
 ) -> tuple[Path, StatisticalStudyReport]:
     """Build and atomically publish the verified snapshot report under one lock."""
 
@@ -297,7 +297,7 @@ def publish_study_report(
             ledger_digest = hashlib.sha256(ledger_bytes).hexdigest()
             report_bytes = report.canonical_bytes()
             report_digest = report.report_digest()
-            start = audit_writer.begin_detached(  # type: ignore[attr-defined]
+            start = audit_writer.begin_detached(
                 run_id=f"study:{manifest.study_digest}",
                 experiment_id="statistical_experiments@1",
                 native_execution_id=manifest.study_digest,
@@ -305,7 +305,7 @@ def publish_study_report(
                 workflow_kind=ResearchAuditWorkflowKind.STATISTICAL,
                 fixture_id="statistical-study",
             )
-            audit_writer.publish_report(  # type: ignore[attr-defined]
+            audit_writer.publish_report(
                 start,
                 native_input_digest=ledger_digest,
                 native_terminal_digest=report_digest,

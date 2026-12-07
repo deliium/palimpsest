@@ -29,6 +29,7 @@ from research_runner.research_audit_composition import (
     create_research_audit_writer,
 )
 from simulation.models import RunId
+from simulation.new_agent_initialization import default_new_agent_initialization_spec
 from simulation.research_audit import (
     ResearchAuditFinality,
     ResearchAuditOutcome,
@@ -36,12 +37,15 @@ from simulation.research_audit import (
     decode_research_audit_disposition,
 )
 from simulation.runner_models import (
+    RUNNER_SCHEMA_VERSION_V25,
     AgentCognitionSpec,
     AgentRunnerSpec,
     RunnerStopReasonCode,
     SimulationRunnerConfig,
     SimulationRunnerResult,
+    V3CapabilityFlags,
     WorldScenarioSpec,
+    example_population_lifecycle_spec,
 )
 from simulation.runner_serialization import encode_runner_config
 from tests.simulation_helpers import alive_body, make_location, make_weather
@@ -110,6 +114,26 @@ def _result() -> SimulationRunnerResult:
         stop_reason=RunnerStopReasonCode.MAX_TICKS,
         attempt_receipts=(),
     )
+
+
+def test_v4_generational_configuration_uses_species_defaults_identity() -> None:
+    config = replace(
+        _base(v4=True),
+        schema_version=RUNNER_SCHEMA_VERSION_V25,
+        population_lifecycle=example_population_lifecycle_spec(),
+        new_agent_initialization=default_new_agent_initialization_spec(),
+        v3_capability_flags=V3CapabilityFlags(),
+    )
+    assignment = _assignment(config)
+    start = build_research_audit_start(
+        assignment,
+        build=resolve_research_build_identity(
+            environment={"PALIMPSEST_RESEARCH_SOURCE_STATE": "clean"}
+        ),
+    )
+    init = config.new_agent_initialization
+    assert init is not None
+    assert start.architecture.initialization_profile.value == init.species_defaults_id
 
 
 def test_registry_covers_public_v4_catalog_and_controls() -> None:

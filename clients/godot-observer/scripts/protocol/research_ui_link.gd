@@ -86,7 +86,7 @@ static func build_query(
 		"technology_id", "owner_id", "identity_owner", "evidence_class",
 		"entity_source", "native_kind", "lineage_family", "lineage_node_key",
 		"lineage_publication_id", "civilization_row_id",
-		"civilization_publication_id",
+		"civilization_publication_id", "section",
 	]:
 		if options.has(key):
 			var raw: Variant = options[key]

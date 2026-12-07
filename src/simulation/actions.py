@@ -48,6 +48,7 @@ __all__ = [
     "PHYSICAL_PURPOSE_PUBLIC_GOOD_MAINTAIN",
     "PHYSICAL_PURPOSE_SEARCH_SUCCESS",
     "PHYSICAL_PURPOSE_WEATHER",
+    "EntityId",
     "admit_agent_command",
     "canonical_admission_keys",
     "canonical_event_keys",

@@ -506,6 +506,7 @@ _KNOWN_SELECTION_KEYS: Final[frozenset[str]] = frozenset(
         "lineage_publication_id",
         "civilization_row_id",
         "civilization_publication_id",
+        "section",
     }
 )
 
@@ -570,6 +571,7 @@ _CANONICAL_SELECTION_ORDER: Final[tuple[str, ...]] = (
     "owner_id",
     "identity_owner",
     "evidence_class",
+    "section",
 )
 
 
@@ -617,6 +619,7 @@ class ResearchSelection:
     scope_owner_id: str | None = None
     evidence_class: str | None = None
     focus: ResearchEntityFocus | None = None
+    section: str | None = None
 
     def __post_init__(self) -> None:
         if self.run_id is not None:
@@ -641,6 +644,9 @@ class ResearchSelection:
             and self.evidence_class not in _EVIDENCE_CLASSES
         ):
             raise ResearchUiStateError("invalid_evidence_class")
+        if self.section is not None:
+            if self.view != "macro-patterns" or not self.section.strip():
+                raise ResearchUiStateError("invalid_section")
 
 
 def _require_nonneg_int(field: str, value: object) -> int:
@@ -1096,6 +1102,7 @@ def parse_research_selection(
         scope_owner_id=owner_id,
         evidence_class=evidence_class,
         focus=focus,
+        section=_optional_text(raw.get("section")),
     )
     _LOG.debug(
         "research_selection_parsed run_id=%s view=%s focus_kind=%s",
@@ -1161,6 +1168,8 @@ def build_research_selection_query(selection: ResearchSelection) -> str:
         values["identity_owner"] = focus.identity_owner
     if selection.evidence_class is not None:
         values["evidence_class"] = selection.evidence_class
+    if selection.section is not None:
+        values["section"] = selection.section
 
     pairs = [(key, values[key]) for key in _CANONICAL_SELECTION_ORDER if key in values]
     if not pairs:

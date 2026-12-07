@@ -11,6 +11,7 @@
     type ReplicationSummary,
   } from '../api/replication'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -189,6 +190,12 @@
       <button type="button" onclick={() => void load()}>Reload</button>
     </div>
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="owner_scoped"
+    method="scientific-replication"
+    unit="attempts"
+  />
 
   {#if status === 'loading'}
     <p role="status">Loading replication evidence…</p>

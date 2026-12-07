@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ from simulation.civilization_boundaries import CivilizationCaptureSink
 from simulation.civilization_capture import CivilizationCaptureOptions
 from simulation.civilization_models import CivilizationPublicationRef
 from simulation.civilization_ports import CivilizationReadBudget
+from simulation.research_audit import ResearchAuditWorkflowKind
 
 __all__ = [
     "CivilizationProducerOptions",
@@ -32,6 +34,20 @@ __all__ = [
 ]
 
 _LOG = logging.getLogger("research_runner.civilization_composition")
+_AUDIT_EXPERIMENT_ID = "civilization_capture@1"
+_AUDIT_METHOD_ID = "civilization-capture"
+_AUDIT_FIXTURE_ID = "civilization-capture"
+
+
+def _canonical_digest(payload: object) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class _RunnerSink(Protocol):
@@ -72,6 +88,8 @@ async def finalize_civilization_capture(
     arm: object,
     recorder: CivilizationEvidenceRecorder,
     options: CivilizationProducerOptions,
+    *,
+    audit_writer: object | None = None,
 ) -> CivilizationPublicationReceipt:
     runner_result = getattr(arm, "runner_result", None)
     run_id = getattr(runner_result, "run_id", None)
@@ -128,6 +146,60 @@ async def finalize_civilization_capture(
             None,
             published,
             "civilization_publication_failed",
+        )
+    if audit_writer is not None and status.publication is not None:
+        capture_status = source.status
+        anchor = _canonical_digest(
+            {
+                "schema_version": "civilization-source-anchor-v1",
+                "run_id": status.run_id,
+                "world_id": source.world_id,
+                "boundary_tick": status.boundary_tick,
+                "record_count": capture_status.record_count,
+                "byte_count": capture_status.byte_count,
+                "first_boundary": capture_status.first_boundary,
+                "last_boundary": capture_status.last_boundary,
+            }
+        )
+        proof_payload = json.dumps(
+            {
+                "schema_version": "civilization-publication-proof-v1",
+                "run_id": status.run_id,
+                "world_id": source.world_id,
+                "boundary_tick": status.boundary_tick,
+                "published_boundaries": status.published_boundaries,
+                "publication": {
+                    "publication_id": status.publication.publication_id,
+                    "digest": status.publication.digest,
+                    "policy_version": status.publication.policy_version,
+                },
+            },
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        digest = hashlib.sha256(proof_payload).hexdigest()
+        start = audit_writer.begin_detached(  # type: ignore[attr-defined]
+            run_id=status.run_id,
+            experiment_id=_AUDIT_EXPERIMENT_ID,
+            native_execution_id=f"{status.run_id}:{status.boundary_tick}",
+            unit_id="report",
+            workflow_kind=ResearchAuditWorkflowKind.GROUPED,
+            fixture_id=_AUDIT_FIXTURE_ID,
+        )
+        audit_writer.publish_report(  # type: ignore[attr-defined]
+            start,
+            native_input_digest=anchor,
+            native_terminal_digest=status.publication.digest,
+            dataset_schema="civilization-publication-proof-v1",
+            dataset_digest=digest,
+            dataset_payload=proof_payload,
+            report_digest=digest,
+            report_payload=proof_payload,
+            method_id=_AUDIT_METHOD_ID,
+            method_version=status.publication.policy_version,
+            coverage="complete",
         )
     _write_status(options.status_root, status)
     return status

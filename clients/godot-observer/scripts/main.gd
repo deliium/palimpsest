@@ -3214,6 +3214,7 @@ func _request_research_modes() -> void:
 	)
 	_research_modes_source.set_mode(_research_mode)
 	var window_start := maxi(0, tick - 32)
+	_ui.set_research_modes_context(_session.run_id)
 	_ui.set_research_modes_scope(tick, window_start)
 	for family in _research_modes_families():
 		var query := {
@@ -3505,6 +3506,7 @@ func _on_diplomacy_conflict_filter(enabled: Dictionary) -> void:
 
 
 func _request_diplomacy_conflict() -> void:
+	_ui.set_diplomacy_conflict_context(_session.run_id)
 	if not _diplomacy_conflict_enabled:
 		return
 	var tick := int(_navigation_scope.get("tick", -1))

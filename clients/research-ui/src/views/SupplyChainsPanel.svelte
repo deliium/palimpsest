@@ -17,6 +17,7 @@
     type SupplyStage,
   } from '../api/supplyChains'
   import EpistemicBadge from '../components/EpistemicBadge.svelte'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -108,6 +109,12 @@
       onchange={changeWindow}
     />
   </label>
+
+  <ResearchEvidenceContext
+    evidenceClass="analytical"
+    method="supply-chain-analysis"
+    unit="stages"
+  />
 
   {#if status === 'loading' || status === 'idle'}
     <p>Loading supply-chain evidence…</p>

@@ -20,8 +20,13 @@ from experiments.organization_publication import build_organization_harvest_resu
 from persistence.observer_institutions_filesystem import create_institution_writer
 from simulation.clock import Tick
 from simulation.models import RunId
+from simulation.observer_institutions_codec import (
+    encode_institutions_publication,
+    institutions_publication_digest,
+)
 from simulation.organization_lineage_models import OrganizationLineageSnapshot
 from simulation.persistence import TickJournalRepository
+from simulation.research_audit import ResearchAuditWorkflowKind
 from simulation.runner_models import SimulationRunnerResult
 
 __all__ = [
@@ -44,6 +49,9 @@ _INCOMPLETE_STOP_CODES: Final[frozenset[str]] = frozenset(
     }
 )
 _MAX_EVENTS: Final[int] = 2_000
+_AUDIT_EXPERIMENT_ID: Final[str] = "observer_institutions@1"
+_AUDIT_METHOD_ID: Final[str] = "observer-institutions"
+_AUDIT_FIXTURE_ID: Final[str] = "observer-institutions"
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +162,7 @@ async def publish_observer_institutions(
     *,
     entity_to_agent: dict[str, str] | None = None,
     organization_lineage: object | None = None,
+    audit_writer: object | None = None,
 ) -> dict[str, object]:
     """Publish one exact finalized boundary; never mutate the run result."""
 
@@ -229,6 +238,30 @@ async def publish_observer_institutions(
         )
         assert options.root is not None
         create_institution_writer(options.root).publish(publication)
+        if audit_writer is not None:
+            payload = encode_institutions_publication(publication)
+            digest = institutions_publication_digest(publication)
+            start = audit_writer.begin_detached(  # type: ignore[attr-defined]
+                run_id=run_id,
+                experiment_id=_AUDIT_EXPERIMENT_ID,
+                native_execution_id=f"{run_id}:{boundary}",
+                unit_id="report",
+                workflow_kind=ResearchAuditWorkflowKind.GROUPED,
+                fixture_id=_AUDIT_FIXTURE_ID,
+            )
+            audit_writer.publish_report(  # type: ignore[attr-defined]
+                start,
+                native_input_digest=predecessor,
+                native_terminal_digest=digest,
+                dataset_schema=publication.schema_version,
+                dataset_digest=digest,
+                dataset_payload=payload,
+                report_digest=digest,
+                report_payload=payload,
+                method_id=_AUDIT_METHOD_ID,
+                method_version="1",
+                coverage="complete",
+            )
         _LOG.info(
             "observer_institutions_published run_id=%s boundary=%s rows=%s",
             run_id,

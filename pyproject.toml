@@ -494,6 +494,9 @@ ignore_imports = [
     # Provider composition is the same permitted LLM boundary as llm.factory;
     # recording remains provider-owned and must never expose raw payloads.
     "simulation.runner -> llm.recording",
+    # The optional run-scoped audit sink is a public LLM contract; it carries
+    # payload-free receipts only and never changes provider selection.
+    "simulation.runner -> llm.audit",
 ]
 
 [[tool.importlinter.contracts]]

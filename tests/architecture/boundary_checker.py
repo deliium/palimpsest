@@ -61,7 +61,11 @@ ALLOWED_IMPORTS: Final[dict[str, frozenset[str]]] = {
     "simulation": frozenset(
         {"world", "agents", "agents.cognition", "memory", "social", "llm"}
     ),
-    "experiments": frozenset({"simulation", "analysis", "agents", "world", "memory"}),
+    # Detached reports may parse pure mediation testimony; experiments still
+    # never submit commands or read another owner's live cognition state.
+    "experiments": frozenset(
+        {"simulation", "analysis", "agents", "agents.cognition", "world", "memory"}
+    ),
     "research_runner": frozenset(
         {
             "experiments",
@@ -101,6 +105,7 @@ PRIVATE_WORLD_MODULES: Final[frozenset[str]] = frozenset(
         "world._ambient",
         "world._measurement",
         "world._disease",
+        "world._causal_boundary",
         "world._ecological_resources",
         "world._disasters",
     }
@@ -123,6 +128,7 @@ PRIVATE_WORLD_IMPORTERS: Final[frozenset[str]] = frozenset(
         "world._disasters",
         "simulation.engine",
         "simulation.bootstrap",
+        "simulation.replay",
         "simulation.runner",
         "simulation.disasters_resolve",
         "simulation.disasters_checkpoint",

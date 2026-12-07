@@ -226,3 +226,15 @@ def test_legacy_cohort_resolution_never_takes_first_match() -> None:
     assert resolve_cohort_candidate("cohort-a", (first, second)) == "ambiguous"
     assert resolve_cohort_candidate("missing", (first, second)) is None
     assert resolve_cohort_candidate("cohort-a", (first,)) == first
+
+
+def test_macro_pattern_section_is_scoped_to_its_view() -> None:
+    selection = parse_research_selection(
+        "run_id=run-1&view=macro-patterns&section=response"
+    )
+    assert selection.section == "response"
+    assert "section=response" in build_research_selection_query(selection)
+    with pytest.raises(ResearchUiStateError):
+        parse_research_selection("run_id=run-1&view=epidemics&section=response")
+    with pytest.raises(ResearchUiStateError):
+        ResearchSelection(run_id="run-1", view="macro-patterns", section=" ")

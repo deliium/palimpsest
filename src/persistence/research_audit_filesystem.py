@@ -497,6 +497,8 @@ class FilesystemResearchAuditStore(ResearchAuditPublisher, ResearchAuditReader):
                     _fail("research_audit_store_start_conflict")
                 start_digest = digest
             elif kind == "disposition":
+                if not isinstance(record, ResearchAuditDisposition):
+                    _fail("research_audit_store_invalid_record")
                 if type(start_digest) is not str:
                     _fail("research_audit_store_start_missing")
                 ordinal = record.native_attempt_ordinal

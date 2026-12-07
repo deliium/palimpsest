@@ -17,6 +17,7 @@
     type ScientificHypothesisCoverageRow,
   } from '../api/scientificHypotheses'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -90,6 +91,12 @@
       </p>
     {/if}
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="owner_scoped"
+    method="scientific-hypotheses"
+    unit="hypotheses"
+  />
 
   {#if status === 'loading'}
     <p>Loading…</p>

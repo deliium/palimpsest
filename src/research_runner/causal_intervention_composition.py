@@ -222,7 +222,7 @@ def _terminal_from_replayed(
     state: object, *, targets: Mapping[str, str], horizon: int
 ) -> CausalTerminalEvidence:
     from experiments.causal_intervention_report import CausalTerminalEvidence
-    from world.identifiers import EntityId
+    from simulation.actions import EntityId
 
     artifacts_state = cast(Any, state).artifacts
     infrastructure_state = cast(Any, state).infrastructure or {}

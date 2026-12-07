@@ -54,7 +54,7 @@ from simulation.persistence import SnapshotId
 from simulation.runner import (
     RunnerDependencyFactories,
     SimulationRunner,
-    _engine_snapshot,
+    engine_snapshot,
 )
 from simulation.runner_models import runner_stop_is_failure
 from world.actions import AgentCommand, Wait
@@ -289,9 +289,9 @@ def _resolve_payload(
 
 
 def _engine_snapshot_digest(engine: WorldEngine) -> str:
-    from simulation.runner import _engine_snapshot
+    from simulation.runner import engine_snapshot
 
-    snapshot = _engine_snapshot(
+    snapshot = engine_snapshot(
         engine,
         snapshot_id=SnapshotId(f"causal-boundary-{engine.run_id.value}"),
         next_tick=Tick(engine.tick.value),
@@ -650,7 +650,7 @@ class CausalInterventionBatchRunner:
                     terminal=None,
                 )
             base_snapshot_bytes = encode_persistence(
-                _engine_snapshot(
+                engine_snapshot(
                     engine,
                     snapshot_id=SnapshotId(f"causal-base-{row.child_run_id}"),
                     next_tick=Tick(fork_tick),

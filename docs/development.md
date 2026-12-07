@@ -1312,3 +1312,13 @@ invalid retained evidence, and `2` for missing or incomplete evidence. It makes
 no network or model call. The pinned Godot headless suite and exported-browser
 lanes remain separate qualification checks; record an unexecuted lane as
 unexecuted rather than passed.
+
+Local V4-66 qualification on 2026-12-07: the focused Python unit/architecture
+selection passed (`299 passed`), the V4-66 and statistical/causal integration
+lanes passed (`2 passed`, `7 passed`), Ruff/mypy/import-linter were green on the
+changed files, the Research UI suite passed (`373 passed`), and `svelte-check`
+plus the production build passed. The pinned Godot `4.7.2-stable` editor pass
+and protocol suite passed with `godot_protocol_tests failed=0`. The published
+image browser/Compose lane passed `8 passed` against the retained
+`palimpsest-api:v466` image. The image predates the final local source edits, so
+a fresh image build remains the release prerequisite.

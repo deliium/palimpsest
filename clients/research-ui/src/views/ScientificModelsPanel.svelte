@@ -9,6 +9,7 @@
     type ScientificModelsSummary,
   } from '../api/scientificModels'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -120,6 +121,12 @@
       comparable and insufficient samples remain distinct; zero is not unavailable.
     </p>
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="owner_scoped"
+    method="scientific-models"
+    unit="forecasts"
+  />
 
   {#if status === 'loading'}
     <p>Loading scientific models…</p>

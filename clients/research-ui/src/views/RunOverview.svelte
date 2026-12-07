@@ -369,7 +369,7 @@
   {:else if view === 'research-audit'}
     <ResearchAuditPanel {runId} />
   {:else if view === 'macro-patterns'}
-    <MacroPatternsPanel {runId} />
+    <MacroPatternsPanel {runId} section={selection.section ?? null} />
   {:else if view === 'epidemics'}
     <EpidemicAnalysisPanel {runId} {selection} />
   {:else if view === 'ecology'}

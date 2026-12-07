@@ -40,12 +40,14 @@ from simulation.runner import SimulationRunner
 from simulation.runner_models import (
     RunnerAttemptStatus,
     RunnerStopReasonCode,
+    SimulationRunnerResult,
     is_failure_stop_reason,
 )
 from world.events import WorldEvent
 
 __all__ = [
     "InstitutionNetworkCaptureResult",
+    "InstitutionNetworkReportCollector",
     "run_with_institution_network_capture",
 ]
 
@@ -514,3 +516,161 @@ async def run_with_institution_network_capture(
         reason_code=accumulator.seal_reason,
         evidence=evidence,
     )
+
+
+class InstitutionNetworkReportCollector:
+    """Composable collector extracted from the standalone institution loop."""
+
+    def __init__(
+        self,
+        runner: SimulationRunner,
+        *,
+        baseline_end: int | None = None,
+        seed_ids: Sequence[str] = (),
+        study: object | None = None,
+    ) -> None:
+        from simulation.runner_serialization import runner_config_fingerprint
+
+        self.runner = runner
+        self.baseline_end = baseline_end
+        self.seed_ids = tuple(seed_ids)
+        self.study_spec = _study_from_arg(study)
+        self.include_controlled = bool(
+            self.study_spec is not None and self.study_spec.paired_trials
+        )
+        self.accumulator = _Accumulator(
+            run_id=runner.run_id.value,
+            config_fingerprint=runner_config_fingerprint(runner.config),
+            batches=[],
+            snapshots=[],
+            entity_to_agent={},
+        )
+        self.status: CaptureStatus = "captured"
+
+    def supported(self) -> tuple[bool, str | None]:
+        return _capture_supported(self.runner)
+
+    @property
+    def sealed(self) -> bool:
+        return self.accumulator.sealed
+
+    @property
+    def seal_reason(self) -> str | None:
+        return self.accumulator.seal_reason
+
+    @property
+    def last_anchor(self) -> int | None:
+        if not self.accumulator.snapshots:
+            return None
+        return self.accumulator.snapshots[-1].standing_before_tick
+
+    @property
+    def anchors(self) -> tuple[int, ...]:
+        return tuple(row.standing_before_tick for row in self.accumulator.snapshots)
+
+    def seal(self, reason: str, *, stage: str) -> None:
+        self.accumulator.seal(reason, stage=stage)
+        if self.accumulator.sealed:
+            self.status = "partial"
+
+    async def sample(self, *, expect_batch: bool) -> bool:
+        accepted = await _sample_boundary(
+            self.runner,
+            accumulator=self.accumulator,
+            expect_batch=expect_batch,
+            include_controlled_custody=self.include_controlled,
+        )
+        if not accepted:
+            self.status = "partial"
+        return accepted
+
+    def needs_terminal(self, result: SimulationRunnerResult) -> bool:
+        return not self.sealed and self.last_anchor != result.ticks_committed
+
+    def seal_evidence(
+        self, *, result: SimulationRunnerResult
+    ) -> InstitutionNetworkEvidence | None:
+        try:
+            evidence = project_institution_network_evidence(
+                InstitutionNetworkProjectionRequest(
+                    run_id=self.accumulator.run_id,
+                    config_fingerprint=self.accumulator.config_fingerprint,
+                    batches=tuple(self.accumulator.batches),
+                    snapshots=tuple(self.accumulator.snapshots),
+                    entity_to_agent=dict(self.accumulator.entity_to_agent),
+                    study=self.study_spec,
+                    seal_reason=self.accumulator.seal_reason,
+                )
+            )
+        except Exception:
+            _LOG.warning(
+                "institution_networks_evidence_seal_failed run_id=%s",
+                self.runner.run_id.value,
+            )
+            self.status = "unavailable"
+            self.accumulator.seal(
+                self.accumulator.seal_reason or "evidence_invalid",
+                stage="seal",
+            )
+            return None
+        if self.accumulator.sealed and self.status == "captured":
+            self.status = "partial"
+        return evidence
+
+    def build_report(
+        self,
+        evidence: InstitutionNetworkEvidence,
+        *,
+        result: SimulationRunnerResult,
+    ) -> InstitutionNetworkReport | None:
+        bindings: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = ()
+        inventory: tuple[str, ...] = ()
+        if self.study_spec is not None:
+            inventory = self.study_spec.slot_inventory
+            bindings = tuple(
+                (
+                    bundle.node_id,
+                    bundle.indispensable_slot_keys,
+                    bundle.outgoing_slot_keys,
+                )
+                for bundle in self.study_spec.bundles
+            )
+        try:
+            report = build_institution_network_report(
+                evidence,
+                committed_through=result.ticks_committed,
+                captured_through=evidence.finalized_high_water_tick,
+                capture_status=self.status,
+                capture_reason=self.accumulator.seal_reason,
+                baseline_end=self.baseline_end,
+                seed_ids=self.seed_ids,
+                study_slot_inventory=inventory,
+                bundle_bindings=bindings,
+                observed_losses=_observed_losses(evidence),
+            )
+            encode_institution_network_report(report)
+        except InstitutionNetworkReportCodecError as exc:
+            _LOG.warning(
+                "institution_networks_report_failed run_id=%s reason=%s",
+                self.runner.run_id.value,
+                exc.reason_code,
+            )
+            self.status = "unavailable"
+            return None
+        except Exception:
+            _LOG.warning(
+                "institution_networks_report_failed run_id=%s",
+                self.runner.run_id.value,
+            )
+            self.status = "unavailable"
+            return None
+        if (
+            report.capture_status == "unavailable"
+            and report.selected_baseline_end is None
+        ):
+            self.status = "unavailable"
+        elif report.observed_truncated or any(
+            row.get("status") != "complete" for row in report.lane_coverage
+        ):
+            self.status = "partial"
+        return report

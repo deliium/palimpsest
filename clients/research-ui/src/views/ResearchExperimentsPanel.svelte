@@ -1,7 +1,10 @@
 <script lang="ts">
   import { ApiClientError } from '../api/client'
   import {
+    getResearchExperiment,
     getResearchExperiments,
+    type ResearchAuditRow,
+    type ResearchExperimentExecution,
     type ResearchExperimentSummary,
   } from '../api/researchAudit'
   import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
@@ -11,6 +14,11 @@
   let status = $state<Status>('loading')
   let reason = $state<string | null>(null)
   let experiments = $state<ResearchExperimentSummary[]>([])
+  let selected = $state<ResearchExperimentExecution | null>(null)
+  let selectedExperiment = $state<string | null>(null)
+  let rows = $state<ResearchAuditRow[]>([])
+  let detailStatus = $state<'idle' | 'loading' | 'available' | 'error'>('idle')
+  let detailReason = $state<string | null>(null)
 
   async function load(): Promise<void> {
     status = 'loading'
@@ -27,6 +35,42 @@
       }
       reason = 'research_experiments_read_failed'
       status = 'error'
+    }
+  }
+
+  async function selectExecution(
+    experiment: ResearchExperimentSummary,
+    execution: ResearchExperimentExecution,
+  ): Promise<void> {
+    selected = execution
+    selectedExperiment = experiment.experiment_id
+    rows = []
+    detailStatus = 'loading'
+    detailReason = null
+    try {
+      const detail = await getResearchExperiment(
+        execution.workflow_kind,
+        experiment.experiment_id,
+        execution.native_execution_id,
+      )
+      if (
+        selected !== execution ||
+        selectedExperiment !== experiment.experiment_id
+      ) {
+        return
+      }
+      rows = detail.rows
+      detailStatus = 'available'
+    } catch (error) {
+      if (
+        selected !== execution ||
+        selectedExperiment !== experiment.experiment_id
+      ) {
+        return
+      }
+      detailReason =
+        error instanceof ApiClientError ? error.code : 'research_experiment_read_failed'
+      detailStatus = 'error'
     }
   }
 
@@ -72,11 +116,67 @@
           <tr>
             <td>{experiment.experiment_id}</td>
             <td>{experiment.workflow_kinds.join(', ')}</td>
-            <td>{experiment.executions}</td>
+            <td>
+              {#each experiment.execution_rows as execution (`${execution.workflow_kind}:${execution.native_execution_id}`)}
+                <button
+                  type="button"
+                  onclick={() => void selectExecution(experiment, execution)}
+                >
+                  {execution.native_execution_id} · {execution.units} unit(s)
+                </button>
+              {/each}
+            </td>
             <td>{experiment.units}</td>
           </tr>
         {/each}
       </tbody>
     </table>
+
+    {#if selected !== null && selectedExperiment !== null}
+      <h2>{selectedExperiment} · {selected.native_execution_id}</h2>
+      <ResearchEvidenceContext
+        evidenceClass="analytical"
+        method={`${selected.workflow_kind}-audit`}
+        unit="units"
+        observed={selected.units}
+        coverageReason="provenance only; native report remains authoritative"
+      />
+      {#if detailStatus === 'loading'}
+        <p>Loading execution rows…</p>
+      {:else if detailStatus === 'error'}
+        <p class="error">Execution read failed ({detailReason}).</p>
+      {:else if rows.length === 0}
+        <p class="empty">No audit rows published for this execution.</p>
+      {:else}
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Unit</th>
+              <th scope="col">State</th>
+              <th scope="col">Attempts</th>
+              <th scope="col">Outcome</th>
+              <th scope="col">Coverage</th>
+              <th scope="col">Report</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each rows as row (row.start_digest)}
+              <tr>
+                <td>{row.unit_id}</td>
+                <td>{row.unit_state}</td>
+                <td>{row.attempt_count}</td>
+                <td>{row.outcome ?? 'pending'}</td>
+                <td>{row.coverage}</td>
+                <td>
+                  {row.latest_report_digest === null
+                    ? 'not published'
+                    : `${row.latest_report_digest.slice(0, 12)}…`}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+    {/if}
   {/if}
 </section>

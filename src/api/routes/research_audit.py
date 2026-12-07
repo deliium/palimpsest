@@ -117,6 +117,24 @@ async def list_research_experiments(
                     "units": len(rows),
                     "workflow_kinds": sorted({row.workflow_kind.value for row in rows}),
                     "executions": len({row.native_execution_id for row in rows}),
+                    "execution_rows": [
+                        {
+                            "workflow_kind": kind,
+                            "native_execution_id": execution_id,
+                            "units": sum(
+                                1
+                                for row in rows
+                                if row.workflow_kind.value == kind
+                                and row.native_execution_id == execution_id
+                            ),
+                        }
+                        for kind, execution_id in sorted(
+                            {
+                                (row.workflow_kind.value, row.native_execution_id)
+                                for row in rows
+                            }
+                        )[:50]
+                    ],
                 }
             )
     except ResearchAuditStoreError:

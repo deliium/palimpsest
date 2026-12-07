@@ -43,11 +43,13 @@ from simulation.runner import SimulationRunner
 from simulation.runner_models import (
     RunnerAttemptStatus,
     RunnerStopReasonCode,
+    SimulationRunnerResult,
     is_failure_stop_reason,
 )
 
 __all__ = [
     "CollapseCaptureResult",
+    "CollapseReportCollector",
     "CollapseSealedEvidence",
     "frame_from_resilience_boundary",
     "project_collapse_batch_events",
@@ -924,3 +926,108 @@ async def run_with_collapse_recovery_capture(
         evidence=sealed,
         reason_code=accumulator.seal_reason,
     )
+
+
+class CollapseReportCollector:
+    """Composable collector extracted from the standalone collapse loop."""
+
+    def __init__(self, runner: SimulationRunner) -> None:
+        from simulation.runner_serialization import runner_config_fingerprint
+
+        self.runner = runner
+        self.location_regions = _location_regions(runner.config)
+        self.region_ids = _configured_region_ids(self.location_regions)
+        self.accumulator = _Accumulator(
+            run_id=runner.run_id.value,
+            config_fingerprint=runner_config_fingerprint(runner.config),
+            region_ids=self.region_ids,
+            location_regions=self.location_regions,
+            source_coverage=_source_coverage(
+                runner.config, infrastructure_channel=OwnerLaneState.OFF
+            ),
+        )
+        self.status: CaptureStatus = "captured"
+
+    def supported(self) -> tuple[bool, str | None]:
+        return _capture_supported(self.runner)
+
+    @property
+    def sealed(self) -> bool:
+        return self.accumulator.sealed
+
+    @property
+    def seal_reason(self) -> str | None:
+        return self.accumulator.seal_reason
+
+    @property
+    def last_anchor(self) -> int | None:
+        if not self.accumulator.frames:
+            return None
+        return self.accumulator.frames[-1].tick
+
+    @property
+    def anchors(self) -> tuple[int, ...]:
+        return tuple(frame.tick for frame in self.accumulator.frames)
+
+    def seal(self, reason: str, *, stage: str) -> None:
+        self.accumulator.seal(reason, stage=stage)
+        if self.accumulator.sealed:
+            self.status = "sealed"
+
+    async def sample(self, *, expect_batch: bool) -> bool:
+        accepted = await _sample_boundary(
+            self.runner,
+            accumulator=self.accumulator,
+            expect_batch=expect_batch,
+        )
+        if not accepted:
+            self.status = "sealed"
+        return accepted
+
+    def needs_terminal(self, result: SimulationRunnerResult) -> bool:
+        return not self.sealed and self.last_anchor != result.ticks_committed
+
+    def begin_baseline_coverage(self) -> None:
+        if self.accumulator.frames:
+            self.accumulator.source_coverage = _source_coverage(
+                self.runner.config,
+                infrastructure_channel=self.accumulator.frames[
+                    0
+                ].infrastructure_channel,
+            )
+
+    def seal_evidence(
+        self, *, result: SimulationRunnerResult
+    ) -> CollapseSealedEvidence | None:
+        try:
+            evidence = self.accumulator.build_evidence(
+                committed_through=result.ticks_committed
+            )
+        except Exception:
+            self.seal("evidence_invalid", stage="seal")
+            _LOG.warning(
+                "collapse_evidence_seal_failed run_id=%s",
+                self.runner.run_id.value,
+            )
+            return None
+        if self.accumulator.sealed:
+            self.status = "sealed"
+        return CollapseSealedEvidence(evidence=evidence)
+
+    def build_report(
+        self, sealed: CollapseSealedEvidence
+    ) -> CollapseRecoveryReport | None:
+        try:
+            report = build_collapse_recovery_report(
+                sealed.evidence,
+                capture_reason=self.accumulator.seal_reason,
+            )
+            encode_collapse_recovery_report(report)
+            return report
+        except Exception:
+            _LOG.warning(
+                "collapse_report_failed run_id=%s",
+                self.runner.run_id.value,
+            )
+            self.status = "report_failed"
+            return None

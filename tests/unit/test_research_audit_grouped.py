@@ -12,6 +12,7 @@ from experiments.research_audit_registry import (
     V4ResearchAuditRegistry,
     build_detached_research_audit_start,
 )
+from persistence.research_audit_filesystem import FilesystemResearchAuditStore
 from research_runner.research_audit_build import resolve_research_build_identity
 from research_runner.research_audit_composition import create_research_audit_writer
 from simulation.research_audit import (
@@ -19,7 +20,6 @@ from simulation.research_audit import (
     ResearchAuditWorkflowKind,
     decode_research_audit_report,
 )
-from persistence.research_audit_filesystem import FilesystemResearchAuditStore
 
 pytestmark = pytest.mark.unit
 

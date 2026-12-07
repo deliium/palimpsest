@@ -15,6 +15,7 @@
     type PriceUnit,
   } from '../api/emergentPrices'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -104,6 +105,12 @@
       <input aria-label="Window filter" bind:value={windowInput} />
     </label>
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="owner_scoped"
+    method="emergent-prices-analysis"
+    unit="prices"
+  />
 
   {#if status === 'loading'}
     <p>Loading emergent-price distributions…</p>

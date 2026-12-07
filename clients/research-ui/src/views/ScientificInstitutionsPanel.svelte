@@ -9,6 +9,7 @@
     type ScientificInstitutionsSummary,
   } from '../api/scientificInstitutions'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -169,6 +170,12 @@
     Action facts, owner claims and analytical links stay separate. Coverage
     unknown is never the same as a complete empty window.
   </p>
+
+  <ResearchEvidenceContext
+    evidenceClass="analytical"
+    method="scientific-institutions"
+    unit="episodes"
+  />
 
   {#if status === 'loading'}
     <p class="status">Loading scientific practice evidence…</p>

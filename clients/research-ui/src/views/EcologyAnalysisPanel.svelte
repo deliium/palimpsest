@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ApiClientError } from '../api/client'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
   import {
     ECOLOGY_FAMILIES,
     getObserverResearchModes,
@@ -64,6 +65,11 @@
       {/each}
     </select>
   </label>
+  <ResearchEvidenceContext
+    evidenceClass="objective"
+    method="ecology-research-modes"
+    unit="observations"
+  />
   {#if status === 'loading'}
     <p>Loading ecology evidence…</p>
   {:else if status === 'unavailable'}

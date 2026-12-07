@@ -12,6 +12,7 @@
     type SocialMobilitySummary,
   } from '../api/socialMobility'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -107,6 +108,12 @@
       />
     </label>
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="analytical"
+    method="social-mobility-analysis"
+    unit="outcomes"
+  />
 
   {#if status === 'loading'}
     <p>loading</p>

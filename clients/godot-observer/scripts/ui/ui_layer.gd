@@ -1095,6 +1095,12 @@ func multiscale_research_enabled() -> bool:
 	return panel != null and panel.has_method("research_enabled") and bool(panel.research_enabled())
 
 
+func set_diplomacy_conflict_context(run_id: String) -> void:
+	var panel = get_node_or_null("DiplomacyConflictPanel")
+	if panel != null and panel.has_method("set_run_id"):
+		panel.set_run_id(run_id)
+
+
 func set_diplomacy_conflict_visible(enabled: bool) -> void:
 	var panel = get_node_or_null("DiplomacyConflictPanel")
 	if panel != null:
@@ -1176,6 +1182,12 @@ func apply_research_modes(states: Dictionary) -> void:
 	var panel = get_node_or_null("ResearchModesPanel")
 	if panel != null and panel.has_method("apply_states"):
 		panel.apply_states(states)
+
+
+func set_research_modes_context(run_id: String) -> void:
+	var panel = get_node_or_null("ResearchModesPanel")
+	if panel != null and panel.has_method("set_run_id"):
+		panel.set_run_id(run_id)
 
 
 func set_research_modes_scope(tick: int, window_start: int) -> void:

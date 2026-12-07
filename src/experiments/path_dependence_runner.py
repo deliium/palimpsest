@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from experiments.coordinator import ExperimentAssignment
 from experiments.interventions import MilestoneInterventionArbiter, MilestoneOverride
 from experiments.path_dependence_identity import assign_branch_arms, build_branch_slots
 from experiments.path_dependence_interventions import (
@@ -26,6 +28,7 @@ from experiments.path_dependence_scenario import (
 from simulation.engine import WorldEngine
 from simulation.fork_checkpoint import RunnerForkCheckpoint
 from simulation.models import RunId
+from simulation.research_audit import ResearchAuditFinality, ResearchAuditOutcome
 from simulation.runner import RunnerDependencyFactories, SimulationRunner
 from simulation.runner_models import runner_stop_is_failure
 from world.actions import AgentCommand
@@ -168,11 +171,28 @@ def _arm_actions(
     return arm.actions_for(Tick(fork_tick))
 
 
+def _audit_assignment(
+    spec: PathDependenceSpec, parent_run_id: RunId
+) -> ExperimentAssignment:
+    return ExperimentAssignment(
+        experiment_id=spec.experiment_id,
+        condition_id="grouped",
+        condition_ordinal=0,
+        seed=spec.base.seed,
+        seed_ordinal=0,
+        replicate_index=0,
+        run_id=parent_run_id,
+        runner_config=spec.base,
+    )
+
+
 class PathDependenceBatchRunner:
     async def run(
         self,
         spec: PathDependenceSpec,
         context: PathDependenceExecutionContext,
+        *,
+        audit_writer: object | None = None,
     ) -> PathDependenceExecutionSummary:
         from experiments.path_dependence_serialization import (
             path_dependence_spec_fingerprint,
@@ -184,9 +204,37 @@ class PathDependenceBatchRunner:
             raise TypeError("context must be PathDependenceExecutionContext")
         fingerprint = path_dependence_spec_fingerprint(spec)
         parent_run_id = RunId(f"pd-parent-{fingerprint[:24]}")
-        parent = await SimulationRunner.from_config(
-            spec.base, run_id=parent_run_id, factories=context.factories
+        audit_start = (
+            None
+            if audit_writer is None
+            else audit_writer.begin(  # type: ignore[attr-defined]
+                _audit_assignment(spec, parent_run_id)
+            )
         )
+        try:
+            parent = await SimulationRunner.from_config(
+                spec.base, run_id=parent_run_id, factories=context.factories
+            )
+        except asyncio.CancelledError:
+            if audit_start is not None:
+                assert audit_writer is not None
+                audit_writer.finish(  # type: ignore[attr-defined]
+                    audit_start,
+                    outcome=ResearchAuditOutcome.INTERRUPTED,
+                    finality=ResearchAuditFinality.RETRYABLE,
+                    reason_code="cancelled",
+                )
+            raise
+        except Exception as exc:
+            if audit_start is not None:
+                assert audit_writer is not None
+                audit_writer.finish(  # type: ignore[attr-defined]
+                    audit_start,
+                    outcome=ResearchAuditOutcome.FAILED,
+                    finality=ResearchAuditFinality.RETRYABLE,
+                    reason_code=type(exc).__name__,
+                )
+            raise
         try:
             parent.set_intervention_arbiter(_setup_arbiter(spec.common_setup))
             await parent.initialize_finalized_boundary()
@@ -379,9 +427,52 @@ class PathDependenceBatchRunner:
                         parent_unchanged=parent_unchanged,
                     )
                 )
-            return PathDependenceExecutionSummary(
+            summary = PathDependenceExecutionSummary(
                 spec_fingerprint=fingerprint, prefixes=tuple(prefixes)
             )
+        except asyncio.CancelledError:
+            if audit_start is not None:
+                assert audit_writer is not None
+                audit_writer.finish(  # type: ignore[attr-defined]
+                    audit_start,
+                    outcome=ResearchAuditOutcome.INTERRUPTED,
+                    finality=ResearchAuditFinality.RETRYABLE,
+                    reason_code="cancelled",
+                )
+            raise
+        except Exception as exc:
+            if audit_start is not None:
+                assert audit_writer is not None
+                audit_writer.finish(  # type: ignore[attr-defined]
+                    audit_start,
+                    outcome=ResearchAuditOutcome.FAILED,
+                    finality=ResearchAuditFinality.RETRYABLE,
+                    reason_code=type(exc).__name__,
+                )
+            raise
+        else:
+            if audit_start is not None:
+                assert audit_writer is not None
+                completed_count = summary.completed_count
+                failed_count = summary.failed_count
+                audit_writer.finish(  # type: ignore[attr-defined]
+                    audit_start,
+                    outcome=(
+                        ResearchAuditOutcome.COMPLETED
+                        if failed_count == 0
+                        else ResearchAuditOutcome.FAILED
+                    ),
+                    finality=ResearchAuditFinality.NATIVE_TERMINAL,
+                    reason_code=(
+                        None if failed_count == 0 else "child_execution_failed"
+                    ),
+                    coverage=(
+                        f"prefixes:{len(summary.prefixes)};"
+                        f"completed:{completed_count};failed:{failed_count};"
+                        f"ineligible:{summary.ineligible_count}"
+                    ),
+                )
+            return summary
         finally:
             await parent.aclose()
 

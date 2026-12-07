@@ -4,16 +4,27 @@
     getOrganizationCandidate,
     getOrganizationCandidates,
     getOrganizationCollectiveAgency,
+    getOrganizationHistoricalLineage,
+    getOrganizationHistoricalNode,
     getOrganizationLineage,
     getOrganizationOperations,
     getOrganizationSummary,
     type OrganizationCandidate,
     type OrganizationCandidateDetail,
     type OrganizationCollectiveDecision,
+    type OrganizationHistoricalNode,
+    type OrganizationHistoricalNodeHistory,
     type OrganizationLineageEdge,
     type OrganizationOperation,
     type OrganizationSummary,
   } from '../api/organizations'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
+  import LineageGraph from '../graphs/LineageGraph.svelte'
+  import type {
+    LineageEdge,
+    LineageGraph as LineageGraphData,
+    LineageNode,
+  } from '../api/researchSchemas'
   import type { ResearchSelection } from '../research/selection'
 
   interface Props {
@@ -34,6 +45,10 @@
   let collectiveDecisions = $state<OrganizationCollectiveDecision[]>([])
   let collectiveRecognition = $state<string>('')
   let detail = $state<OrganizationCandidateDetail | null>(null)
+  let historicalNodes = $state<OrganizationHistoricalNode[]>([])
+  let historicalHistory = $state<OrganizationHistoricalNodeHistory | null>(null)
+  let historicalReason = $state<string | null>(null)
+  let graphVisible = $state(false)
   let statusFilter = $state<string>('')
   let operationDomain = $state<string>('')
 
@@ -53,6 +68,18 @@
         limit: 200,
       })
       collectiveDecisions = agencyPage.items
+      try {
+        const historical = await getOrganizationHistoricalLineage(runId, {
+          limit: 50,
+        })
+        historicalNodes = historical.items
+        historicalReason = null
+      } catch (error) {
+        historicalNodes = []
+        historicalHistory = null
+        historicalReason =
+          error instanceof ApiClientError ? error.code : 'history_unavailable'
+      }
       status = candidates.length === 0 ? 'empty' : 'available'
     } catch (error) {
       if (error instanceof ApiClientError) {
@@ -67,6 +94,13 @@
 
   async function selectCandidate(organizationId: string): Promise<void> {
     detail = await getOrganizationCandidate(runId, organizationId)
+  }
+
+  async function selectHistoricalNode(nodeId: string): Promise<void> {
+    historicalHistory = await getOrganizationHistoricalNode(runId, nodeId, {
+      view: 'transitions',
+      limit: 50,
+    })
   }
 
   $effect(() => {
@@ -86,6 +120,75 @@
       : operations.filter((item) => item.domain === operationDomain),
   )
 
+  const organizationGraph = $derived.by((): LineageGraphData | null => {
+    if (summary === null || lineage.length === 0) {
+      return null
+    }
+    const keys = new Set<string>()
+    for (const edge of lineage) {
+      if (edge.from_id !== null) keys.add(edge.from_id)
+      if (edge.to_id !== null) keys.add(edge.to_id)
+    }
+    if (keys.size === 0) {
+      return null
+    }
+    const nodes: LineageNode[] = Array.from(keys).map((key) => ({
+      ref: {
+        run_id: runId,
+        family: 'institution',
+        evidence_class: 'analytical',
+        native_kind: 'organization_candidate',
+        native_id: key,
+        identity_owner: null,
+        key,
+      },
+      state: 'analytical_candidate',
+      living: null,
+      observed_tick: null,
+      evidence_refs: [],
+      counts: {},
+    }))
+    const edges: LineageEdge[] = lineage
+      .filter((edge) => edge.from_id !== null && edge.to_id !== null)
+      .map((edge, index) => ({
+        edge_key: `${edge.kind}:${edge.from_id}:${edge.to_id}:${edge.tick}:${index}`,
+        source_key: edge.from_id as string,
+        target_key: edge.to_id as string,
+        relation: edge.kind,
+        native_kind: 'organization_candidate',
+        native_id: `${edge.from_id}:${edge.to_id}`,
+        claim_owner_id: null,
+        observed_tick: edge.tick,
+        status_code: null,
+        confidence_code: null,
+        confidence_value: edge.jaccard,
+        source_presence: 'present',
+        evidence_refs: [],
+      }))
+    return {
+      schema_version: 'lineage-graph-page-v1',
+      root: nodes[0]!.ref,
+      snapshot: {
+        publication_id: summary.publication_id,
+        digest: summary.snapshot_digest,
+        boundary_tick: summary.generated_tick,
+        schema_version: 'lineage-snapshot-v1',
+      },
+      nodes,
+      edges,
+      matched_node_keys: nodes.map((node) => node.ref.key),
+      context_only_node_keys: [],
+      stop_reasons: [],
+      coverage: {},
+      next_cursor: null,
+      captured_boundary_tick: summary.generated_tick,
+      effective_max_depth: 1,
+      effective_max_nodes: nodes.length,
+      effective_max_edges: edges.length,
+      effective_page_size: nodes.length,
+    }
+  })
+
   const filteredDecisions = $derived(
     collectiveRecognition === ''
       ? collectiveDecisions
@@ -104,6 +207,16 @@
       overlap and self-identification is optional.
     </p>
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="analytical"
+    method="organization-candidate-analysis"
+    unit="candidates"
+    window={summary === null ? null : `0–${summary.generated_tick}`}
+    observed={summary?.coverage.observed ?? null}
+    eligible={summary?.coverage.expected ?? null}
+    coverageReason={summary?.provenance_code ?? null}
+  />
 
   {#if status === 'loading'}
     <p>Loading organization snapshot…</p>
@@ -334,6 +447,14 @@
     </table>
 
     <h3>Lineage</h3>
+    {#if organizationGraph !== null}
+      <button type="button" onclick={() => (graphVisible = !graphVisible)}>
+        {graphVisible ? 'Hide lineage graph' : 'Show lineage graph'}
+      </button>
+      {#if graphVisible}
+        <LineageGraph graph={organizationGraph} family="institution" />
+      {/if}
+    {/if}
     <ul class="lineage">
       {#each lineage as edge (`${edge.kind}-${edge.from_id}-${edge.to_id}-${edge.tick}`)}
         <li>
@@ -341,6 +462,58 @@
         </li>
       {/each}
     </ul>
+
+    <h3>Historical lineage</h3>
+    {#if historicalReason !== null}
+      <p class="note">
+        Historical lineage is unavailable for this run ({historicalReason}). The
+        candidate lineage above remains analytical, not an as-of history.
+      </p>
+    {:else}
+      <p class="note">
+        As-of organization continuity from the native historical-lineage store.
+        Continuity never inherits legitimacy, and owner declarations remain
+        distinct from native edges.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Node</th>
+            <th>Organization</th>
+            <th>Owner</th>
+            <th>Created</th>
+            <th>First seen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each historicalNodes as node (node.node_id)}
+            <tr>
+              <td>
+                <button type="button" onclick={() => void selectHistoricalNode(node.node_id)}>
+                  <code>{node.node_id}</code>
+                </button>
+              </td>
+              <td>{node.organization_id}</td>
+              <td>{node.owner_agent_id}</td>
+              <td>{node.creation_tick}</td>
+              <td>{node.first_seen_boundary}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      {#if historicalHistory !== null}
+        <h4>Transitions for {historicalHistory.node_id}</h4>
+        <ul>
+          {#each historicalHistory.items as transition (String(transition['transition_id']))}
+            <li>
+              {String(transition['kind'])} · {String(transition['status'])} ·
+              predecessors {(transition['predecessor_node_ids'] as string[]).join(', ') || '—'}
+              → successors {(transition['successor_node_ids'] as string[]).join(', ') || '—'}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
   {/if}
 </section>
 

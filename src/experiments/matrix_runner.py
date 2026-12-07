@@ -7,7 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from experiments.collectors import collect_for_experiment
 from experiments.coordinator import ExperimentArmResult, ExperimentAssignment
@@ -611,7 +611,7 @@ class MatrixBatchRunner:
                     cell=cell,
                     condition_ordinal=condition_ordinals[cell.condition_id],
                 )
-                audit_writer = self._deps.audit_writer
+                audit_writer: Any = self._deps.audit_writer
                 audit_start = (
                     None if audit_writer is None else audit_writer.begin(assignment)
                 )

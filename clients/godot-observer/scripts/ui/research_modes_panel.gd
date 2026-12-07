@@ -3,6 +3,7 @@ extends Control
 ## Default-closed researcher workspace for SCIENCE, EPIDEMIC and ECOLOGY.
 
 const ObserverLog := preload("res://scripts/log.gd")
+const ResearchUiLink := preload("res://scripts/protocol/research_ui_link.gd")
 
 signal closed
 signal research_mode_selected(mode: String)
@@ -23,6 +24,7 @@ const MODE_FAMILIES := {
 }
 
 var _mode := ""
+var _run_id := ""
 var _tick := 0
 var _window_start := 0
 var _mode_buttons := {}
@@ -31,6 +33,7 @@ var _more_buttons := {}
 var _play: Button
 var _pause: Button
 var _close: Button
+var _research: Button
 var _coverage: Label
 var _rows_list: ItemList
 var _row_ticks: Dictionary = {}
@@ -53,6 +56,11 @@ func _build() -> void:
 	title.text = "Research modes"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
+	_research = Button.new()
+	_research.name = "ResearchModesOpenResearch"
+	_research.text = "Research UI"
+	_research.pressed.connect(_open_research)
+	header.add_child(_research)
 	_close = Button.new()
 	_close.name = "ResearchModesClose"
 	_close.text = "Close"
@@ -137,6 +145,10 @@ func _select_mode(mode: String) -> void:
 	call_deferred("log_acceptance_controls")
 
 
+func set_run_id(value: String) -> void:
+	_run_id = value.strip_edges()
+
+
 func set_scope(tick: int, window_start: int) -> void:
 	_tick = tick
 	_window_start = window_start
@@ -179,6 +191,15 @@ func apply_states(states: Dictionary) -> void:
 		parts.append(label)
 	_coverage.text = " · ".join(parts)
 	call_deferred("log_acceptance_controls")
+
+
+func _open_research() -> void:
+	var view := "scientific-hypotheses"
+	if _mode == "EPIDEMIC":
+		view = "epidemics"
+	elif _mode == "ECOLOGY":
+		view = "ecology"
+	ResearchUiLink.open(_run_id, _tick, "", null, "", view)
 
 
 func set_busy(busy: bool) -> void:

@@ -16,8 +16,9 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from enum import StrEnum
-from typing import Any, Final, NoReturn, Protocol
+from typing import Any, Final, NoReturn, Protocol, cast
 
+from llm.contracts import LLMProvider
 from llm.models import EffectiveOptions
 
 __all__ = [
@@ -416,6 +417,8 @@ class InMemoryLLMAuditSink:
 class AuditedLLMProvider:
     """Delegating wrapper that emits receipts for fake/live/disabled paths."""
 
+    _inner: LLMProvider
+
     __slots__ = (
         "_adapter",
         "_declared_mode",
@@ -442,7 +445,7 @@ class AuditedLLMProvider:
             raise TypeError("sink must expose record")
         if defaults is not None and type(defaults) is not ProviderDefaults:
             raise TypeError("defaults must be ProviderDefaults")
-        self._inner = inner
+        self._inner = cast(LLMProvider, inner)
         self._sink = sink
         self._declared_mode = declared_mode
         self._adapter = adapter
@@ -466,7 +469,7 @@ class AuditedLLMProvider:
             raise TypeError("request must be LLMRequest")
         ordinal = self._next_ordinal()
         try:
-            result = await self._inner.generate(request)  # type: ignore[attr-defined]
+            result = await self._inner.generate(request)
         except LLMError as exc:
             self._emit_failure(request, ordinal, exc)
             raise
@@ -479,7 +482,7 @@ class AuditedLLMProvider:
             else LLMAuditOutcome.LIVE_UNRECORDED
         )
         self._emit(request, ordinal, outcome=outcome, result=result)
-        return result  # type: ignore[return-value]
+        return cast(T, result)
 
     def _emit_failure(
         self, request: object, ordinal: int, error: object | None

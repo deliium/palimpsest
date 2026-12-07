@@ -779,11 +779,18 @@ class RunnerDependencyFactories:
 
         if model_router is not None:
             provider = RoutedSelectionProvider(provider, model_router)
-        provider = wrap_llm_concurrency(  # type: ignore[return-value]
-            provider, max_concurrency=self._llm_max_concurrency
+        provider = cast(
+            AsyncCloseable,
+            wrap_llm_concurrency(
+                provider, max_concurrency=self._llm_max_concurrency
+            ),
         )
         if self._llm_audit_sink is not None and self._provider_factory is None:
-            from llm.audit import AuditedLLMProvider, LLMAuditDeclaredMode
+            from llm.audit import (
+                AuditedLLMProvider,
+                LLMAuditDeclaredMode,
+                LLMAuditSink,
+            )
 
             if settings.recording_policy not in _RECORDING_STORE_POLICIES:
                 declared = (
@@ -793,7 +800,7 @@ class RunnerDependencyFactories:
                 )
                 provider = AuditedLLMProvider(
                     provider,
-                    sink=self._llm_audit_sink,
+                    sink=cast(LLMAuditSink, self._llm_audit_sink),
                     declared_mode=declared,
                     adapter=settings.adapter_kind.value,
                     defaults=ProviderDefaults(temperature=settings.temperature),
@@ -6336,7 +6343,7 @@ class SimulationRunner:
             evidence_class=LineageEvidenceClass.OBJECTIVE,
         )
         try:
-            sample = _engine_snapshot(
+            sample = engine_snapshot(
                 self._engine,
                 snapshot_id=SnapshotId(f"lineage-{self._run_id.value}-{boundary_tick}"),
                 next_tick=Tick(boundary_tick),
@@ -6547,7 +6554,7 @@ class SimulationRunner:
                 "fork_roster_mismatch", "captured roster is incomplete"
             )
         boundary_tick = Tick(self._ticks_committed)
-        snapshot = _engine_snapshot(
+        snapshot = engine_snapshot(
             self._engine,
             snapshot_id=SnapshotId(
                 f"fork-{self._run_id.value}-t{self._ticks_committed}"
@@ -6772,7 +6779,7 @@ class SimulationRunner:
                 raise ResilienceEvidenceError("resilience_evidence_body_hash_mismatch")
             body_hash = live_hash
 
-        snapshot = _engine_snapshot(
+        snapshot = engine_snapshot(
             self._engine,
             snapshot_id=SnapshotId(f"resilience-{self._run_id.value}-t{boundary_tick}"),
             next_tick=Tick(boundary_tick),
@@ -10863,14 +10870,14 @@ def _construct_agent_bundle(
 
 def _bootstrap_snapshot(engine: WorldEngine) -> WorldSnapshot:
     """Build the tick-0 durable bootstrap checkpoint from a live engine."""
-    return _engine_snapshot(
+    return engine_snapshot(
         engine,
         snapshot_id=SnapshotId(f"bootstrap-{engine.run_id.value}"),
         next_tick=Tick(0),
     )
 
 
-def _engine_snapshot(
+def engine_snapshot(
     engine: WorldEngine,
     *,
     snapshot_id: SnapshotId,
@@ -11341,6 +11348,10 @@ def _engine_snapshot(
     from dataclasses import replace as _dc_replace_final
 
     return _dc_replace_final(draft, integrity_hash=hash_snapshot(draft))
+
+
+# Historical private alias retained for in-repository callers and tests.
+_engine_snapshot = engine_snapshot
 
 
 def _blank_slate_counts(cognitive_loop: object) -> BlankSlateStoreCounts:

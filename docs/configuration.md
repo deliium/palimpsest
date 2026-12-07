@@ -854,7 +854,7 @@ is attached. Publish with
 | --- | --- |
 | `PALIMPSEST_RESEARCH_AUDIT_ROOT` | Reader-only root for promoted redacted research-audit summaries and indexes. Absent leaves `/v1/simulations/{run_id}/research/audit` and `/v1/research/experiments` unavailable. |
 | `PALIMPSEST_RESEARCH_REPORT_ROOT` | Reader-only root for immutable `research-report-view-v1` revisions. Absent leaves `/v1/simulations/{run_id}/research/reports/{family}` unavailable. |
-| `PALIMPSEST_RESEARCH_CURSOR_KEY` | Reserved signing key of at least 32 UTF-8 bytes for research continuations. |
+| `PALIMPSEST_RESEARCH_CURSOR_KEY` | Reserved signing key of at least 32 UTF-8 bytes for research-report continuations. A cursor request without this key fails closed with `research_cursor_key_missing`. |
 
 All three routes are GET-only and require `SUBJECTIVE_DEBUG`. Supported report
 families are `resilience`, `collapse-recovery`, `institution-networks`,

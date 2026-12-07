@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
+import inspect
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -45,3 +48,54 @@ def test_default_writers_and_versions_are_unchanged() -> None:
     assert RESULT_SCHEMA_VERSION == "runner-result-v2"
     assert "runner-config-v63" in SUPPORTED_RUNNER_SCHEMA_VERSIONS
     assert "runner-result-v3" in SUPPORTED_RESULT_SCHEMA_VERSIONS
+
+
+@pytest.mark.parametrize(
+    ("module_name", "function_name"),
+    (
+        (
+            "research_runner.observer_culture_knowledge_composition",
+            "run_and_publish_observer_culture_knowledge",
+        ),
+        (
+            "research_runner.observer_comparison_composition",
+            "run_and_publish_observer_comparison",
+        ),
+        (
+            "research_runner.observer_institutions_composition",
+            "publish_observer_institutions",
+        ),
+        (
+            "research_runner.civilization_composition",
+            "finalize_civilization_capture",
+        ),
+        (
+            "experiments.path_dependence_runner",
+            "PathDependenceBatchRunner",
+        ),
+        (
+            "research_runner.civilization_benchmark_composition",
+            "execute_selection",
+        ),
+    ),
+)
+def test_public_producer_paths_expose_optional_audit_writer(
+    module_name: str, function_name: str
+) -> None:
+    module = importlib.import_module(module_name)
+    target = getattr(module, function_name)
+    if inspect.isclass(target):
+        target = cast(Any, target).run
+    parameter = inspect.signature(target).parameters["audit_writer"]
+    assert parameter.default is None
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_fixed_v3_benchmark_fixtures_remain_out_of_v4_scope() -> None:
+    from experiments.civilization_benchmark_visual import build_v3_visual_benchmark
+
+    config = build_v3_visual_benchmark(seed=23).config
+    registry = V4ResearchAuditRegistry()
+    assert not registry.requires_audit(
+        "v3-generational-civilization-benchmark", config
+    )

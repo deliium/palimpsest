@@ -28,6 +28,7 @@ from simulation.research_audit import (
     ResearchAuditReference,
     ResearchAuditReferenceKind,
     ResearchAuditReport,
+    ResearchAuditRosterStatus,
     ResearchAuditStart,
     ResearchAuditText,
     ResearchAuditTextList,
@@ -165,7 +166,7 @@ class FilesystemResearchAuditAttemptWriter:
             workflow_kind=ResearchAuditWorkflowKind.EXPERIMENT,
             plan_id=self._plan_id,
             fixture_id=self._fixture_id,
-            roster_status="protocol_excluded",
+            roster_status=ResearchAuditRosterStatus.PROTOCOL_EXCLUDED,
         )
         self._store.publish_start(start)
         return start

@@ -18,6 +18,7 @@
   } from '../api/tradeNetworks'
   import EpistemicBadge from '../components/EpistemicBadge.svelte'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -113,6 +114,12 @@
       onchange={() => void load()}
     />
   </label>
+
+  <ResearchEvidenceContext
+    evidenceClass="analytical"
+    method="trade-networks-analysis"
+    unit="links"
+  />
 
   {#if status === 'loading'}
     <p>Loading exchange evidence…</p>

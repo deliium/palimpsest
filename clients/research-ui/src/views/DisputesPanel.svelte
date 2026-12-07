@@ -15,6 +15,7 @@
     type DisputeSummary,
   } from '../api/disputes'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -98,6 +99,12 @@
       declaration.
     </p>
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="owner_scoped"
+    method="dispute-resolution-analysis"
+    unit="rows"
+  />
 
   {#if status === 'loading'}
     <p>Loading dispute snapshot…</p>

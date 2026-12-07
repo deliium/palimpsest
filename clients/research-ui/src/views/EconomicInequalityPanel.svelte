@@ -11,6 +11,7 @@
     type EconomicSociety,
   } from '../api/economicInequality'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -96,6 +97,12 @@
       <input aria-label="Window filter" bind:value={windowInput} />
     </label>
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="analytical"
+    method="economic-inequality-analysis"
+    unit="dimensions"
+  />
 
   {#if status === 'loading'}
     <p>Loading economic inequality…</p>

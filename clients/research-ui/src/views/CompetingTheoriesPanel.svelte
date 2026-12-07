@@ -9,6 +9,7 @@
     type CompetingTheoriesSummary,
   } from '../api/competingTheories'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -159,6 +160,12 @@
       category. No champion, rank or truth verdict is selected.
     </p>
   {/if}
+
+  <ResearchEvidenceContext
+    evidenceClass="owner_scoped"
+    method="competing-theories"
+    unit="theories"
+  />
 
   {#if status === 'loading'}
     <p class="status">Loading competing theory evidence…</p>

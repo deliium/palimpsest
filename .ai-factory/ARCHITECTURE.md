@@ -1924,7 +1924,11 @@ API reads are GET-only under `SUBJECTIVE_DEBUG`: run audit and report views,
 standalone experiment catalogue/detail, and exact report revisions. Routes
 never serve prompts, messages, recording keys, configs, or report bodies; the
 UI receives redacted summaries and explicitly labeled sections. The Research UI
-adds audit, standalone experiments, macro-pattern, epidemic, and ecology views.
+adds audit, standalone experiment catalogue/detail, macro-pattern, epidemic, and
+ecology views plus a shared evidence-context strip across governance, conflict,
+economy, science, and environment panels; the organizations view adds an as-of
+historical-lineage section. Report continuations are signed and bound to the run,
+family, revision, and section.
 `research_runner.research_audit_cli` provides offline `inspect|verify` with
 separate integrity, endpoint, objective replay, and exact-reproduction status.
 

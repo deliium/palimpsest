@@ -266,3 +266,87 @@ export function getOrganizationCollectiveAgency(
     },
   )
 }
+
+export type OrganizationHistoricalNode = {
+  node_id: string
+  owner_agent_id: string
+  organization_id: string
+  creation_tick: number
+  first_seen_boundary: number
+}
+
+export type OrganizationHistoricalNodes = {
+  snapshot_digest: string
+  publication_id: string
+  as_of: number
+  ticks_committed: number
+  last_covered_boundary: number
+  coverage: Array<{ status: string; count: number }>
+  items: OrganizationHistoricalNode[]
+  next_cursor: string | null
+}
+
+export type OrganizationHistoricalTransition = {
+  transition_id: string
+  kind: string
+  provenance: string
+  status: string
+  predecessor_node_ids: string[]
+  successor_node_ids: string[]
+  effective_tick: number | null
+  observed_boundary: number
+  owner_agent_id: string | null
+  source_id: string
+  carrier: string | null
+  notices: string[]
+}
+
+export type OrganizationHistoricalNodeHistory = {
+  snapshot_digest: string
+  publication_id: string
+  node_id: string
+  view: string
+  as_of: number
+  ticks_committed: number
+  last_covered_boundary: number
+  coverage: Array<{ status: string; count: number }>
+  items: Array<Record<string, unknown>>
+  next_cursor: string | null
+}
+
+export function getOrganizationHistoricalLineage(
+  runId: string,
+  options: { asOf?: number; firstSeenBoundary?: number; limit?: number; cursor?: string } = {},
+): Promise<OrganizationHistoricalNodes> {
+  return apiFetch<OrganizationHistoricalNodes>(
+    `${base(runId)}/organizations/historical-lineage`,
+    {
+      capability: CAPABILITY,
+      query: {
+        as_of: options.asOf,
+        first_seen_boundary: options.firstSeenBoundary,
+        limit: options.limit,
+        cursor: options.cursor,
+      },
+    },
+  )
+}
+
+export function getOrganizationHistoricalNode(
+  runId: string,
+  nodeId: string,
+  options: { asOf?: number; view?: string; limit?: number; cursor?: string } = {},
+): Promise<OrganizationHistoricalNodeHistory> {
+  return apiFetch<OrganizationHistoricalNodeHistory>(
+    `${base(runId)}/organizations/historical-lineage/${encodeURIComponent(nodeId)}`,
+    {
+      capability: CAPABILITY,
+      query: {
+        as_of: options.asOf,
+        view: options.view,
+        limit: options.limit,
+        cursor: options.cursor,
+      },
+    },
+  )
+}

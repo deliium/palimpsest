@@ -11,6 +11,7 @@
     type OrganizedConflictSummary,
   } from '../api/organizedConflict'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -66,6 +67,12 @@
 
 <section class="organized-conflict">
   <h2>Organized conflict</h2>
+  <ResearchEvidenceContext
+    evidenceClass="analytical"
+    method="organized-conflict-analysis"
+    unit="episodes"
+  />
+
   {#if status === 'loading'}
     <p>Loading conflict evidence…</p>
   {:else if status === 'unavailable'}
@@ -87,11 +94,17 @@
     </dl>
 
     <h3>Episodes</h3>
+    <p class="note">
+      Timeline ordered by native boundary, then episode start. Interval and scope
+      are analytical; planned outcomes do not imply a physical closure.
+    </p>
     <ul>
-      {#each episodes as episode (episode.episode_id)}
+      {#each [...episodes].sort((a, b) => a.start_tick - b.start_tick || a.end_tick - b.end_tick) as episode (episode.episode_id)}
         <li>
           <span>{episode.episode_id}</span>
           <span>{label(episode.classification)}</span>
+          <span>ticks {episode.start_tick}–{episode.end_tick}</span>
+          <span>scope org {episode.org_ids.length} / society {episode.msoc_ids.length}</span>
           <span>participants {episode.participant_tokens.length}</span>
           <span>sustained {episode.sustained ? 'yes' : 'no'}</span>
         </li>

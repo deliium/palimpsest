@@ -156,7 +156,7 @@ def _digest(value: object) -> str:
     return value
 
 
-def _enum_value(enum_type: type[StrEnum], value: object) -> StrEnum:
+def _enum_value[EnumT: StrEnum](enum_type: type[EnumT], value: object) -> EnumT:
     if isinstance(value, enum_type):
         return value
     if type(value) is str:
@@ -1007,7 +1007,7 @@ def encode_research_audit_summary(summary: ResearchAuditSummary) -> bytes:
     if type(summary) is not ResearchAuditSummary:
         _fail("research_audit_invalid_summary")
     encoded = canonical_research_audit_json(
-        {"summary": summary}  # type: ignore[dict-item]
+        {"summary": summary}
     ).encode("utf-8")
     if len(encoded) > MAX_RESEARCH_AUDIT_RECORD_BYTES:
         _fail("research_audit_limit_exceeded")
@@ -1066,7 +1066,7 @@ def decode_research_audit_summary(payload: bytes) -> ResearchAuditSummary:
             if row["latest_report_digest"] is None
             else _text(row["latest_report_digest"])
         ),
-        attempt_count=row["attempt_count"],  # type: ignore[arg-type]
+        attempt_count=_nonneg_int("attempt_count", row["attempt_count"]),
         outcome=(
             None if outcome is None else _enum_value(ResearchAuditOutcome, outcome)
         ),
@@ -1127,7 +1127,7 @@ def research_audit_science_input_digest(payload: Mapping[str, object]) -> str:
 
 def _encode_record(record: object) -> bytes:
     encoded = canonical_research_audit_json(
-        {"record": record}  # type: ignore[dict-item]
+        {"record": record}
     ).encode("utf-8")
     if len(encoded) > MAX_RESEARCH_AUDIT_RECORD_BYTES:
         _fail("research_audit_limit_exceeded")
@@ -1302,10 +1302,10 @@ def _decode_reference(value: object) -> ResearchAuditReference:
         _fail("research_audit_invalid_reference")
     return ResearchAuditReference(
         reference_kind=_enum_value(ResearchAuditReferenceKind, row["reference_kind"]),
-        reference_id=row["reference_id"],  # type: ignore[arg-type]
-        schema_version=row["schema_version"],  # type: ignore[arg-type]
-        digest=row["digest"],  # type: ignore[arg-type]
-        byte_size=row["byte_size"],  # type: ignore[arg-type]
+        reference_id=row["reference_id"],
+        schema_version=row["schema_version"],
+        digest=row["digest"],
+        byte_size=row["byte_size"],
         restricted=restricted,
     )
 
@@ -1646,7 +1646,9 @@ def decode_research_audit_disposition(payload: bytes) -> ResearchAuditDispositio
         experiment_id=_identifier(record["experiment_id"]),
         native_execution_id=_identifier(record["native_execution_id"]),
         unit_id=_identifier(record["unit_id"]),
-        native_attempt_ordinal=record["native_attempt_ordinal"],  # type: ignore[arg-type]
+        native_attempt_ordinal=_nonneg_int(
+            "native_attempt_ordinal", record["native_attempt_ordinal"]
+        ),
         outcome=_enum_value(ResearchAuditOutcome, record["outcome"]),
         finality=_enum_value(ResearchAuditFinality, record["finality"]),
         selected_schemas=_decode_schemas(record["selected_schemas"]),
@@ -1730,7 +1732,7 @@ def _texts_or_empty(value: object) -> tuple[str, ...]:
 def _reason_or_none(value: object) -> ResearchAuditReasonCode | None:
     if value is None:
         return None
-    return _enum_value(ResearchAuditReasonCode, value)  # type: ignore[return-value]
+    return _enum_value(ResearchAuditReasonCode, value)
 
 
 def _digest_or_none(value: object) -> ResearchAuditDigest | None:

@@ -7,6 +7,7 @@
     type ResearchModeEnvelope,
   } from '../api/environmentalResearch'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -67,6 +68,11 @@
       {/each}
     </select>
   </label>
+  <ResearchEvidenceContext
+    evidenceClass="owner_scoped"
+    method="epidemic-research-modes"
+    unit="observations"
+  />
   {#if status === 'loading'}
     <p>Loading epidemic evidence…</p>
   {:else if status === 'unavailable'}

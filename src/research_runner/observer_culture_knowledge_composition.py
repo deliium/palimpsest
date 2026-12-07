@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from experiments.coordinator import ExperimentAssignment
 from experiments.observer_culture_knowledge_capture import (
     CultureKnowledgeCapture,
     CultureKnowledgeCaptureOptions,
@@ -28,11 +32,19 @@ from simulation.observer_culture_knowledge import (
     CultureKnowledgeError,
     CultureKnowledgeManifest,
     CultureTerminalProof,
+    encode_culture_knowledge_manifest,
 )
 from simulation.persistence import ReplayFallbackPolicy, ReplayRequest, ReplayStatus
 from simulation.replay import ReplayService
+from simulation.research_audit import (
+    ResearchAuditFinality,
+    ResearchAuditOutcome,
+    ResearchAuditStart,
+    ResearchAuditWorkflowKind,
+    research_audit_start_digest,
+)
 from simulation.runner import SimulationRunner
-from simulation.runner_models import SimulationRunnerResult
+from simulation.runner_models import SimulationRunnerResult, runner_stop_is_failure
 
 __all__ = [
     "CultureKnowledgeProducerOptions",
@@ -54,6 +66,9 @@ _INCOMPLETE_STOP_CODES: Final[frozenset[str]] = frozenset(
         "historical_artifact_failure",
     }
 )
+_AUDIT_EXPERIMENT_ID: Final[str] = "observer_culture_knowledge@1"
+_AUDIT_METHOD_ID: Final[str] = "observer-culture-knowledge"
+_AUDIT_FIXTURE_ID: Final[str] = "observer-culture-knowledge"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +83,61 @@ class CultureKnowledgeProducerOptions:
 def _stop_code(result: SimulationRunnerResult) -> str:
     value = getattr(result.stop_reason, "value", result.stop_reason)
     return value if type(value) is str else ""
+
+
+def _audit_assignment(runner: SimulationRunner) -> ExperimentAssignment:
+    config = runner.config
+    return ExperimentAssignment(
+        experiment_id=_AUDIT_EXPERIMENT_ID,
+        condition_id="observer",
+        condition_ordinal=0,
+        seed=config.seed,
+        seed_ordinal=0,
+        replicate_index=0,
+        run_id=runner.run_id,
+        runner_config=config,
+    )
+
+
+def _anchor_digest(run_id: str, boundary: int, predecessor: str) -> str:
+    payload = json.dumps(
+        {
+            "schema_version": "observer-culture-anchor-v1",
+            "run_id": run_id,
+            "boundary": boundary,
+            "predecessor_commit_hash": predecessor,
+        },
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _source_audit_digest(start: object | None, fallback: str) -> str:
+    if type(start) is ResearchAuditStart:
+        return research_audit_start_digest(start)
+    return fallback
+
+
+def _finish_native_run(
+    audit_writer: object,
+    start: object,
+    result: SimulationRunnerResult,
+) -> None:
+    failed = runner_stop_is_failure(result.stop_reason)
+    audit_writer.finish(  # type: ignore[attr-defined]
+        start,
+        outcome=(
+            ResearchAuditOutcome.FAILED
+            if failed
+            else ResearchAuditOutcome.COMPLETED
+        ),
+        finality=ResearchAuditFinality.NATIVE_TERMINAL,
+        result=result,
+        reason_code=_stop_code(result) if failed else None,
+    )
 
 
 def _verified_terminal(
@@ -102,6 +172,9 @@ async def publish_observer_culture_knowledge(
     capture: CultureKnowledgeCapture,
     replay: ReplayService,
     writer: object,
+    *,
+    audit_writer: object | None = None,
+    audit_start: object | None = None,
 ) -> dict[str, object]:
     """Verify exact retained samples and publish one immutable sidecar."""
 
@@ -201,6 +274,46 @@ async def publish_observer_culture_knowledge(
             getattr(exc, "code", ""),
         )
         return {"status": "failed", "reason": "culture_knowledge_publication_failed"}
+    if audit_writer is not None:
+        report_start = audit_start
+        if report_start is None:
+            report_start = audit_writer.begin_detached(  # type: ignore[attr-defined]
+                run_id=manifest.run_id,
+                experiment_id=_AUDIT_EXPERIMENT_ID,
+                native_execution_id=(
+                    f"{manifest.run_id}:{manifest.terminal.boundary}"
+                ),
+                unit_id="report",
+                workflow_kind=ResearchAuditWorkflowKind.GROUPED,
+                fixture_id=_AUDIT_FIXTURE_ID,
+            )
+        payload = encode_culture_knowledge_manifest(manifest)
+        digest = hashlib.sha256(payload).hexdigest()
+        source_digest = _source_audit_digest(
+            audit_start,
+            _anchor_digest(
+                manifest.run_id,
+                manifest.terminal.boundary,
+                manifest.terminal.predecessor_commit_hash,
+            ),
+        )
+        audit_writer.publish_report(  # type: ignore[attr-defined]
+            report_start,
+            native_input_digest=source_digest,
+            native_terminal_digest=digest,
+            dataset_schema=manifest.schema_version,
+            dataset_digest=digest,
+            dataset_payload=payload,
+            report_digest=digest,
+            report_payload=payload,
+            method_id=_AUDIT_METHOD_ID,
+            method_version="1",
+            coverage=(
+                "complete"
+                if not capture.failed_boundaries
+                else "partial"
+            ),
+        )
     _LOG.info(
         "culture_knowledge_published run_id=%s boundary=%s projections=%s",
         manifest.run_id,
@@ -222,12 +335,50 @@ async def run_and_publish_observer_culture_knowledge(
     replay: ReplayService,
     root: Path | None,
     options: CultureKnowledgeCaptureOptions | None,
+    audit_writer: object | None = None,
 ) -> dict[str, object]:
     """Capture one run, then publish only after successful completion."""
 
-    captured: CultureKnowledgeCaptureResult = await run_with_culture_knowledge_capture(
-        runner, options
+    audit_start = (
+        None
+        if audit_writer is None
+        else audit_writer.begin(_audit_assignment(runner))  # type: ignore[attr-defined]
     )
+    try:
+        captured: CultureKnowledgeCaptureResult = (
+            await run_with_culture_knowledge_capture(runner, options)
+        )
+    except asyncio.CancelledError:
+        if audit_start is not None:
+            assert audit_writer is not None
+            audit_writer.finish(  # type: ignore[attr-defined]
+                audit_start,
+                outcome=ResearchAuditOutcome.INTERRUPTED,
+                finality=ResearchAuditFinality.RETRYABLE,
+                reason_code="cancelled",
+            )
+        raise
+    except Exception as exc:
+        if audit_start is not None:
+            assert audit_writer is not None
+            audit_writer.finish(  # type: ignore[attr-defined]
+                audit_start,
+                outcome=ResearchAuditOutcome.FAILED,
+                finality=ResearchAuditFinality.RETRYABLE,
+                reason_code=type(exc).__name__,
+            )
+        raise
+    if audit_start is not None:
+        assert audit_writer is not None
+        if type(captured.result) is SimulationRunnerResult:
+            _finish_native_run(audit_writer, audit_start, captured.result)
+        else:
+            audit_writer.finish(  # type: ignore[attr-defined]
+                audit_start,
+                outcome=ResearchAuditOutcome.FAILED,
+                finality=ResearchAuditFinality.UNRESOLVED,
+                reason_code="culture_knowledge_result_invalid",
+            )
     if root is None:
         return {"status": "disabled", "reason": "culture_knowledge_disabled"}
     if captured.capture is None:
@@ -239,4 +390,6 @@ async def run_and_publish_observer_culture_knowledge(
         captured.capture,
         replay,
         create_culture_knowledge_writer(root),
+        audit_writer=audit_writer,
+        audit_start=audit_start,
     )

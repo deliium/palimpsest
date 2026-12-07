@@ -8,6 +8,7 @@ never starts HTTP.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from experiments.civilization_benchmark_artifacts import (
     BenchmarkArtifactStore,
     BenchmarkRunReference,
     build_run_document,
+    encode_document,
 )
 from experiments.civilization_benchmark_evidence import BenchmarkBoundaryProbe
 from experiments.civilization_benchmark_execution import (
@@ -50,6 +52,7 @@ from experiments.generational_execution import (
     GenerationalExecutionContext,
 )
 from simulation.models import RunId
+from simulation.research_audit import ResearchAuditFinality, ResearchAuditOutcome
 from simulation.runner import RunnerDependencyFactories
 from simulation.runner_models import SimulationRunnerConfig, runner_stop_is_failure
 from simulation.runner_serialization import runner_config_fingerprint
@@ -303,6 +306,7 @@ async def execute_selection(
     output_root: Path,
     source_identity: Mapping[str, object],
     timeout_seconds: int,
+    audit_writer: object | None = None,
 ) -> tuple[dict[str, object], ...]:
     """Execute selected independent attempts and publish verified artifacts."""
     store = BenchmarkArtifactStore(
@@ -332,6 +336,11 @@ async def execute_selection(
             replicate_index=0,
             run_id=_run_id(item, str(source_identity.get("code_revision", ""))),
             runner_config=config,
+        )
+        audit_start = (
+            None
+            if audit_writer is None
+            else audit_writer.begin(assignment)  # type: ignore[attr-defined]
         )
         probe = BenchmarkBoundaryProbe()
         try:
@@ -450,6 +459,42 @@ async def execute_selection(
                 item.scenario_id,
                 item.arm_id,
             )
+        except asyncio.CancelledError:
+            if audit_start is not None:
+                assert audit_writer is not None
+                audit_writer.finish(  # type: ignore[attr-defined]
+                    audit_start,
+                    outcome=ResearchAuditOutcome.INTERRUPTED,
+                    finality=ResearchAuditFinality.RETRYABLE,
+                    reason_code="cancelled",
+                )
+            raise
+        except Exception as exc:
+            if audit_start is not None:
+                assert audit_writer is not None
+                audit_writer.finish(  # type: ignore[attr-defined]
+                    audit_start,
+                    outcome=ResearchAuditOutcome.FAILED,
+                    finality=ResearchAuditFinality.RETRYABLE,
+                    reason_code=type(exc).__name__,
+                )
+            raise
+        if audit_start is not None:
+            assert audit_writer is not None
+            completed = (
+                result.execution_status is V3BenchmarkExecutionStatus.COMPLETED
+            )
+            audit_writer.finish(  # type: ignore[attr-defined]
+                audit_start,
+                outcome=(
+                    ResearchAuditOutcome.COMPLETED
+                    if completed
+                    else ResearchAuditOutcome.FAILED
+                ),
+                finality=ResearchAuditFinality.NATIVE_TERMINAL,
+                reason_code=None if completed else result.execution_status.value,
+                coverage=result.coverage.value,
+            )
         document = build_run_document(
             scenario_id=item.scenario_id,
             lane=item.lane,
@@ -470,7 +515,24 @@ async def execute_selection(
             result=result,
         )
         documents.append(document)
-        references.append(store.publish_run(document))
+        reference = store.publish_run(document)
+        references.append(reference)
+        if audit_writer is not None and audit_start is not None:
+            payload = encode_document(document)
+            digest = hashlib.sha256(payload).hexdigest()
+            audit_writer.publish_report(  # type: ignore[attr-defined]
+                audit_start,
+                native_input_digest=runner_config_fingerprint(config),
+                native_terminal_digest=reference.artifact_hash,
+                dataset_schema=str(document.get("schema_id", "v3-benchmark-run-v1")),
+                dataset_digest=digest,
+                dataset_payload=payload,
+                report_digest=digest,
+                report_payload=payload,
+                method_id="v3-generational-civilization-benchmark",
+                method_version="1",
+                coverage=result.coverage.value,
+            )
     required = tuple((item.scenario_id, item.lane.value) for item in items)
     store.publish_suite(
         source_identity=source_identity,

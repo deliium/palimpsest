@@ -216,6 +216,14 @@ explicit new-tab anchor is the fallback when bootstrap fails.
 
 ## Organizations panel
 
+The Organizations view renders summary, candidates, operations, collective
+agency, and lineage. V4-66 adds an as-of **Historical lineage** section backed by
+`/organizations/historical-lineage`; node selection loads that node's native
+transitions. A candidate-lineage graph is available behind an explicit
+`Show lineage graph` control so canvas rendering stays opt-in. Historical
+continuity never inherits legitimacy, and analytical edges stay separate from
+owner operation claims.
+
 Read-only summary, candidate table, candidate detail, lineage, and an operations
 table from the five `/v1/simulations/{run_id}/organizations` routes
 (`subjective_debug`). The operations view shows operation id, domain, act,
@@ -420,8 +428,9 @@ separate concepts; use the CLI in
 
 The standalone **Experiments** screen (`/research/experiments`) lists
 filesystem-only studies from `/v1/research/experiments` without requiring a
-manager-backed simulation run. Selecting a study uses the exact workflow,
-experiment, execution, and pinned report digest.
+manager-backed simulation run. Expanding an execution reads the exact
+workflow/experiment/execution audit rows, including attempt counts, derived
+state, coverage, and pinned report digest, without inventing a manager-run row.
 
 ## Macro-pattern views
 
@@ -431,7 +440,10 @@ Families are `resilience`, `collapse-recovery`, `institution-networks`,
 `ideology-like`, and `religion-like`. Each section reports its evidence class,
 method/version, native unit, window, eligible/observed/excluded counts, coverage
 reason, and bounded rows. A partial page is labeled; no composite score,
-ranking, or client-side classification is computed.
+ranking, or client-side classification is computed. A run-scoped `section`
+selection is accepted only on this view and is forwarded to the report read.
+Signed `next_cursor` continuations bind the run, family, report revision, and
+section; a cursor cannot be replayed against another section or revision.
 
 ## Epidemic and ecology views
 
@@ -448,6 +460,7 @@ coverage render as distinct states.
 
 `ResearchEvidenceContext.svelte` presents evidence class, method, unit, native
 window, pinned revision, eligible/observed/excluded denominators, coverage
-reason, and an anchor link only when a proved target exists. A descriptive
-analytical row without a proved spatial occurrence stays in the Research UI and
-does not fabricate a Godot event.
+reason, and an anchor link only when a proved target exists. The governance,
+conflict, economy, science, environment, epidemiology, and macro-pattern views
+all reuse this strip; a descriptive analytical row without a proved spatial
+occurrence stays in the Research UI and does not fabricate a Godot event.

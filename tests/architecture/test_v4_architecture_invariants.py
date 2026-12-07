@@ -123,6 +123,7 @@ ALLOWED_FLAG_REFERENCES = {
     "experiments/organization_politics_capture.py",
     "experiments/organization_lineage_capture.py",
     "experiments/civilization_analytics_capture.py",
+    "experiments/research_audit_registry.py",
     "experiments/causal_intervention_presets.py",
     "experiments/causal_intervention_runner.py",
     "experiments/statistical_presets.py",

@@ -186,6 +186,7 @@ export type ResearchSelection = Readonly<{
   scopeOwnerId: string | null
   evidenceClass: EvidenceClass | null
   focus: EntityFocus | null
+  section?: string | null
 }>
 
 export type SelectionParseResult =
@@ -231,6 +232,7 @@ const KNOWN_KEYS = new Set([
   'lineage_publication_id',
   'civilization_row_id',
   'civilization_publication_id',
+  'section',
 ])
 
 const OBJECTIVE_FAMILIES: ReadonlySet<LineageFamily> = new Set(['genealogy', 'record'])
@@ -612,6 +614,10 @@ export function parseResearchSelection(
     }
     evidenceClass = evidenceRaw
   }
+  const sectionRaw = optionalText(params.get('section'))
+  if (sectionRaw !== null && view !== 'macro-patterns') {
+    return { ok: false, reasonCode: 'invalid_section' }
+  }
 
   const focusValues = FOCUS_KEYS.map(
     (key) =>
@@ -931,6 +937,7 @@ export function parseResearchSelection(
     scopeOwnerId: ownerId,
     evidenceClass,
     focus,
+    section: sectionRaw,
   }
 
   if (import.meta.env.DEV) {
@@ -1033,6 +1040,9 @@ export function buildResearchSelectionQuery(selection: ResearchSelection): strin
   }
   if (selection.evidenceClass !== null) {
     params.set('evidence_class', selection.evidenceClass)
+  }
+  if (selection.section) {
+    params.set('section', selection.section)
   }
   const text = params.toString()
   return text === '' ? '' : `?${text}`

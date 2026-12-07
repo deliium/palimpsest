@@ -13,6 +13,7 @@ signal more_requested(family: String)
 signal event_jump_requested(tick: int, sequence: int)
 
 const _Log := preload("res://scripts/log.gd")
+const ResearchUiLink := preload("res://scripts/protocol/research_ui_link.gd")
 
 const CATEGORIES: Array[String] = [
 	"claim", "agreement", "physical_control", "analytical_society_boundary",
@@ -54,6 +55,30 @@ var _close: Button
 var _go: Button
 var _jump_tick := -1
 var _jump_sequence := -1
+var _run_id := ""
+var _research: Button
+
+
+func set_run_id(value: String) -> void:
+	_run_id = value.strip_edges()
+
+
+func _open_research() -> void:
+	var diplomacy_families := {
+		"diplomatic_agreements": true,
+		"treaties": true,
+		"ceasefires": true,
+		"representatives": true,
+		"diplomatic_communication": true,
+	}
+	var view := "diplomacy" if diplomacy_families.has(_selected_family) else "conflict"
+	var tick: Variant = null
+	var sequence: Variant = null
+	if _jump_tick >= 0:
+		tick = _jump_tick
+	if _jump_sequence >= 0:
+		sequence = _jump_sequence
+	ResearchUiLink.open(_run_id, tick, "", sequence, "", view)
 
 
 func _ready() -> void:
@@ -79,6 +104,11 @@ func _build() -> void:
 	title.text = "Diplomacy & conflict"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
+	_research = Button.new()
+	_research.name = "DiplomacyConflictOpenResearch"
+	_research.text = "Research UI"
+	_research.pressed.connect(_open_research)
+	header.add_child(_research)
 	_close = Button.new()
 	_close.text = "Close"
 	_close.pressed.connect(func() -> void: closed.emit())

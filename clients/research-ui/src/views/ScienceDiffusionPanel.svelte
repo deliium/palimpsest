@@ -9,6 +9,7 @@
     type ScienceDiffusionSummary,
   } from '../api/scienceDiffusion'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -171,6 +172,12 @@
     Objective carrier events, owner-scoped uptake and analytical joins are
     labeled separately. Unavailable evidence is not an observed zero.
   </p>
+
+  <ResearchEvidenceContext
+    evidenceClass="analytical"
+    method="science-diffusion"
+    unit="edges"
+  />
 
   {#if status === 'loading'}
     <p class="status">Loading science diffusion evidence…</p>

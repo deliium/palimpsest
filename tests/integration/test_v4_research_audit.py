@@ -1,3 +1,4 @@
+# mypy: ignore-errors
 """Integration: real statistical study through the V4 research audit."""
 
 from __future__ import annotations

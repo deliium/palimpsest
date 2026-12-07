@@ -38,6 +38,7 @@ __all__ = [
     "MAX_IDEOLOGY_LIKE_HORIZON",
     "MAX_IDEOLOGY_LIKE_INPUT_BYTES",
     "MIN_IDEOLOGY_LIKE_HORIZON",
+    "IdeologyLikeReportCollector",
     "IdeologyLikeSystemsCaptureResult",
     "IdeologyLikeSystemsCaptureStatus",
     "IdeologyLikeSystemsCollectionStatus",
@@ -654,3 +655,135 @@ async def run_with_ideology_like_systems_capture(
         report=report,
         reason_code=reason_code,
     )
+
+
+class IdeologyLikeReportCollector:
+    """Composable collector extracted from the standalone ideology loop."""
+
+    def __init__(
+        self, runner: SimulationRunner, *, codebook: BeliefThemeCodebook
+    ) -> None:
+        if type(codebook) is not BeliefThemeCodebook:
+            raise TypeError("codebook must be a BeliefThemeCodebook")
+        self.runner = runner
+        self.codebook = codebook
+        self.accumulator = _Accumulator(
+            run_id=runner.run_id.value,
+            codebook_digest=codebook.digest,
+            boundaries=[],
+        )
+        self.status: str = "captured"
+        self.reason_code: str | None = None
+        self.last_sampled_tick = 0
+
+    def supported(self) -> tuple[bool, str | None]:
+        return _capture_supported(self.runner, self.codebook)
+
+    @property
+    def sealed(self) -> bool:
+        return self.accumulator.sealed
+
+    @property
+    def seal_reason(self) -> str | None:
+        return self.accumulator.seal_reason
+
+    @property
+    def last_anchor(self) -> int | None:
+        if not self.accumulator.boundaries:
+            return None
+        return self.accumulator.boundaries[-1].boundary_tick
+
+    @property
+    def anchors(self) -> tuple[int, ...]:
+        return tuple(row.boundary_tick for row in self.accumulator.boundaries)
+
+    def seal(self, reason: str, *, stage: str) -> None:
+        self.accumulator.seal(reason, stage=stage)
+        if self.accumulator.sealed:
+            if self.status == "captured":
+                self.status = "partial"
+            if self.reason_code is None:
+                self.reason_code = reason
+
+    async def sample(self, *, expect_batch: bool) -> bool:
+        del expect_batch
+        accepted = await _sample_boundary(
+            self.runner,
+            accumulator=self.accumulator,
+            codebook=self.codebook,
+        )
+        if accepted:
+            self.last_sampled_tick = self.runner.ticks_committed
+        else:
+            self.status = "partial"
+            if self.reason_code is None:
+                self.reason_code = self.accumulator.seal_reason
+        return accepted
+
+    def needs_terminal(self, result: SimulationRunnerResult) -> bool:
+        return (
+            not self.sealed
+            and result.ticks_committed > self.last_sampled_tick
+        )
+
+    def seal_inputs(
+        self, *, result: SimulationRunnerResult
+    ) -> IdeologyLikeSystemsSealedInputs | None:
+        if result.ticks_committed < MIN_IDEOLOGY_LIKE_HORIZON:
+            self.status = "unavailable"
+            self.reason_code = "short_run"
+            return None
+        if not self.accumulator.boundaries:
+            self.status = "unavailable"
+            self.reason_code = (
+                self.accumulator.seal_reason or "no_captured_boundary"
+            )
+            return None
+        if self.accumulator.sealed and self.status == "captured":
+            self.status = "partial"
+        if self.reason_code is None:
+            self.reason_code = self.accumulator.seal_reason
+        return _seal_inputs(
+            self.accumulator, ticks_committed=result.ticks_committed
+        )
+
+    def build_report(
+        self, sealed: IdeologyLikeSystemsSealedInputs
+    ) -> IdeologyLikeSystemsReport | None:
+        from analysis.ideology_like_systems import (
+            IdeologyLikeSystemsError,
+            build_ideology_like_systems_report,
+        )
+
+        if not sealed.boundaries:
+            self.status = "unavailable"
+            self.reason_code = sealed.seal_reason or "no_captured_boundary"
+            return None
+        try:
+            series = IdeologyBeliefSeries(
+                run_id=sealed.run_id,
+                codebook_digest=sealed.codebook_digest,
+                boundaries=sealed.boundaries,
+                seal_reason=sealed.seal_reason,
+            )
+            report = build_ideology_like_systems_report(series)
+        except IdeologyLikeSystemsError as exc:
+            self.status = "report_error"
+            self.reason_code = exc.reason_code
+            return None
+        except Exception:
+            self.status = "report_error"
+            self.reason_code = "report_failed"
+            return None
+        if not report.windows:
+            self.status = "unavailable"
+            self.reason_code = sealed.seal_reason or "no_complete_window"
+            return None
+        self.status = {
+            "complete": "available",
+            "partial": "partial",
+            "unavailable": "unavailable",
+        }[report.coverage_status]
+        if self.reason_code is None and report.coverage_reason_codes:
+            self.reason_code = report.coverage_reason_codes[0]
+        return report

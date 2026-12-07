@@ -20,6 +20,7 @@
     type DiplomacyTreatyDetail,
   } from '../api/diplomacy'
   import type { ResearchSelection } from '../research/selection'
+  import ResearchEvidenceContext from '../components/ResearchEvidenceContext.svelte'
 
   interface Props {
     runId: string
@@ -107,6 +108,12 @@
     <h2>Diplomacy</h2>
     <button type="button" onclick={load}>Refresh</button>
   </header>
+
+  <ResearchEvidenceContext
+    evidenceClass="owner_scoped"
+    method="diplomacy-analysis"
+    unit="rows"
+  />
 
   {#if status === 'loading'}
     <p>Loading diplomacy beliefs…</p>

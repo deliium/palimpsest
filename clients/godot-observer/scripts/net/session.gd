@@ -3325,7 +3325,8 @@ func _on_http(route: String, status: int, body: Variant, reason_code: String) ->
 			request_causal_trace(probe_id, probe_tick, probe_sequence)
 		seek_event(probe_tick, probe_sequence, proved_event)
 		return
-	if kind == "events_window":		var window = Protocol.parse_event_page(body)
+	if kind == "events_window":
+		var window = Protocol.parse_event_page(body)
 		if not window.ok:
 			ObserverLog.error("session", "seek_failed reason_code=%s" % window.reason_code)
 			return

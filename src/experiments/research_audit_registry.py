@@ -222,25 +222,33 @@ def _present(value: str | None) -> ResearchAuditText:
     return ResearchAuditText.present(value)
 
 
-def _na(reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE):
+def _na(
+    reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE,
+) -> ResearchAuditText:
     return ResearchAuditText.not_applicable(reason)
 
 
-def _na_list(reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE):
+def _na_list(
+    reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE,
+) -> ResearchAuditTextList:
     return ResearchAuditTextList.not_applicable(reason)
 
 
-def _na_digest(reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE):
+def _na_digest(
+    reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE,
+) -> ResearchAuditDigest:
     return ResearchAuditDigest.not_applicable(reason)
 
 
 def _na_digest_list(
     reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE,
-):
+) -> ResearchAuditDigestList:
     return ResearchAuditDigestList.not_applicable(reason)
 
 
-def _na_int(reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE):
+def _na_int(
+    reason: ResearchAuditReasonCode = ResearchAuditReasonCode.NO_CAPTURE,
+) -> ResearchAuditInteger:
     return ResearchAuditInteger.not_applicable(reason)
 
 
@@ -300,7 +308,7 @@ def _seeds(assignment: ExperimentAssignment) -> ResearchAuditSeeds:
         agent_initialization_origin=_present(
             None
             if config.new_agent_initialization is None
-            else config.new_agent_initialization.profile_id
+            else config.new_agent_initialization.species_defaults_id
         ),
     )
 
@@ -331,7 +339,7 @@ def _architecture(config: SimulationRunnerConfig) -> ResearchAuditAgentArchitect
         initialization_profile=_present(
             None
             if config.new_agent_initialization is None
-            else config.new_agent_initialization.profile_id
+            else config.new_agent_initialization.species_defaults_id
         ),
         scheduler_policy=_present(
             None if config.hierarchical_scheduler is None else "hierarchical"
