@@ -118,7 +118,7 @@ owner reproduction or a provider-exact reproduction.
 | Long-history 64-tick native smoke and short-horizon rejection | Integration smoke passes |
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
-| 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unexecuted** |
+| 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified:** 256 in-memory founders are live at boundary 1, then cognition aborts at boundary 2; the full 1–256 window and durable lane are not qualified |
 | Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel, `main.gd` binding, real-canvas evidence | **Not implemented / unexecuted** |
@@ -176,6 +176,13 @@ PALIMPSEST_OPEN_ENDED_SCALE=1 \
 PALIMPSEST_OPEN_ENDED_SCALE_ROOT=/tmp/palimpsest/v4-67-scale \
 uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
   tests/benchmarks/test_v4_open_ended_population.py
+```
+
+```bash
+PALIMPSEST_OPEN_ENDED_SCALE_256=1 \
+PALIMPSEST_OPEN_ENDED_SCALE_ROOT=/tmp/palimpsest/v4-67-scale \
+uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
+  tests/benchmarks/test_v4_open_ended_population.py::test_256_founder_live_owner_diagnostic
 ```
 
 ```bash
