@@ -81,7 +81,7 @@ class _RecordingFake:
         return LLMResult(
             output=output,
             metadata=LLMResultMetadata(
-                provider_name="fake",
+                provider_name="openai_compatible",
                 model_name="scripted",
                 finish_reason=FinishReason.STOP,
             ),
