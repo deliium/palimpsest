@@ -132,5 +132,7 @@ def test_experiments_browser_renders_authenticated_catalogue(
         )
         page.goto(f"{stack.base_url}/research/experiments", wait_until="networkidle")
         page.get_by_role("heading", name="Experiments").wait_for(timeout=30_000)
-        page.get_by_text("infrastructure_networks@1").wait_for(timeout=30_000)
+        page.get_by_role(
+            "cell", name="infrastructure_networks@1", exact=True
+        ).wait_for(timeout=30_000)
         browser.close()
