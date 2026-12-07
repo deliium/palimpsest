@@ -120,7 +120,7 @@ owner reproduction or a provider-exact reproduction.
 | Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
 | Selected-agent Godot symptom source, collapse history panel, headless UI suite | **Not implemented / unexecuted** |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
-| Full V1/V2/V3 default, integration, Compose and pinned client suites | Harness implemented; full execution **unexecuted** |
+| Full V1/V2/V3 default, integration, Compose and pinned client suites | Named V1/V2/V3 unit gates pass (31 tests); receipt harness implemented; full default/integration/Compose/pinned-client execution **unexecuted** |
 | Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |
 
 ## Reproduction commands used for the focused gates
@@ -150,6 +150,14 @@ uv run --frozen --python 3.12.14 pytest -q -m integration \
   tests/integration/test_open_ended_benchmark_cli.py \
   tests/integration/test_open_ended_benchmark_long_history.py \
   tests/integration/test_open_ended_benchmark_invariants.py
+```
+
+```bash
+uv run --frozen --python 3.12.14 pytest -q \
+  tests/unit/test_v1_regression_gate.py \
+  tests/unit/test_v2_scientific_invariants.py \
+  tests/unit/test_v3_generational_scientific_invariants.py \
+  tests/unit/test_v3_v2_replay_compat.py
 ```
 
 ## Limits
