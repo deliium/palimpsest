@@ -305,6 +305,8 @@ def test_v463_browser_comparison(
                 page.wait_for_timeout(100)
             pytest.fail(
                 f"no comparison request for {label}; recent={requests[-12:]}"
+                "\n--- CONSOLE ---\n"
+                + redact_secrets("\n".join(console[-400:]))
             )
 
         set_text("comparison_run_b", str(seed_b["run_id"]))
