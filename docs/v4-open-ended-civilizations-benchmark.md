@@ -123,7 +123,7 @@ owner reproduction or a provider-exact reproduction.
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel and `main.gd` binding | Implemented and pinned-headless tested; real-canvas evidence remains unexecuted |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
-| Full V1/V2/V3 default, integration, Compose and pinned client suites | Full default collection **14,840 passed / 5 skipped / 0 failed**; named V1/V2/V3 unit gates 31/31; V2 16-case matrix 48 cells; **V3 30-case/150-research harness passed 4/4 in 24:38**; non-scale PostgreSQL integration **175/175**; Research UI **373 tests + check + build passed**; Compose/browser and V3 long-horizon/scale lanes **unexecuted** |
+| Full V1/V2/V3 default, integration, Compose and pinned client suites | Full default collection **14,840 passed / 5 skipped / 0 failed**; named V1/V2/V3 unit gates 31/31; V2 16-case matrix 48 cells; **V3 30-case/150-research harness passed 4/4 in 24:38**; V3 historical-query/scale lane **3/3 passed**; non-scale PostgreSQL integration **175/175**; Research UI **373 tests + check + build passed**; Compose/browser and V3 long-horizon lanes **unexecuted** |
 | Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |
 
 ## Reproduction commands used for the focused gates
@@ -207,6 +207,12 @@ palimpsest-matrix run \
 PALIMPSEST_V3_BENCHMARK_ROOT=/tmp/palimpsest/v3-bench \
 uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
   tests/benchmarks/test_v3_civilization_benchmark.py
+```
+
+```bash
+PALIMPSEST_TEST_DATABASE_URL=<disposable-palimpsest-test-dsn> \
+uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
+  tests/benchmarks/test_v3_historical_queries.py
 ```
 
 ```bash
