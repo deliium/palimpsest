@@ -123,7 +123,7 @@ owner reproduction or a provider-exact reproduction.
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel, `main.gd` binding, real-canvas evidence | **Not implemented / unexecuted** |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
-| Full V1/V2/V3 default, integration, Compose and pinned client suites | Named V1/V2/V3 unit gates pass (31 tests); V2 16-case matrix completed (48 cells); non-scale PostgreSQL integration suite **175/175 passed**; full default suite running; Compose/pinned-client and V3 150-assignment execution **unexecuted** |
+| Full V1/V2/V3 default, integration, Compose and pinned client suites | Full default collection **14,840 passed / 5 skipped / 0 failed**; named V1/V2/V3 unit gates 31/31; V2 16-case matrix 48 cells; non-scale PostgreSQL integration **175/175**; Compose/pinned-client and V3 150-assignment execution **unexecuted** |
 | Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |
 
 ## Reproduction commands used for the focused gates
@@ -153,6 +153,11 @@ uv run --frozen --python 3.12.14 pytest -q -m integration \
   tests/integration/test_open_ended_benchmark_cli.py \
   tests/integration/test_open_ended_benchmark_long_history.py \
   tests/integration/test_open_ended_benchmark_invariants.py
+```
+
+```bash
+uv run --frozen --python 3.12.14 pytest -q \
+  --junitxml=/tmp/palimpsest/v4-67-default.xml
 ```
 
 ```bash
