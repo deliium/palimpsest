@@ -120,7 +120,7 @@ owner reproduction or a provider-exact reproduction.
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
 | 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unexecuted** |
 | Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
-| Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (`failed=0`) including both source tests |
+| Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel, `main.gd` binding, real-canvas evidence | **Not implemented / unexecuted** |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
 | Full V1/V2/V3 default, integration, Compose and pinned client suites | Named V1/V2/V3 unit gates pass (31 tests); V2 16-case matrix completed (48 cells); non-scale PostgreSQL integration suite **175/175 passed**; full default suite running; Compose/pinned-client and V3 150-assignment execution **unexecuted** |
@@ -158,6 +158,12 @@ uv run --frozen --python 3.12.14 pytest -q -m integration \
 ```bash
 PALIMPSEST_TEST_DATABASE_URL=<disposable-palimpsest-test-dsn> \
 uv run --frozen --python 3.12.14 pytest -q -m 'integration and not scale'
+```
+
+```bash
+GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64
+"$GODOT_BIN" --headless --path clients/godot-observer \
+  --script res://tests/run_protocol.gd
 ```
 
 ```bash
