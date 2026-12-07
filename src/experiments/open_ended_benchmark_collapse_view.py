@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Final
 
 from analysis.collapse_recovery_report import CollapseRecoveryReport
@@ -271,4 +271,39 @@ def build_collapse_view(
     return view
 
 
-__all__ = ["CollapseViewError", "build_collapse_view"]
+def publish_collapse_view(
+    report: CollapseRecoveryReport,
+    *,
+    publisher: Callable[[ResearchReportView], str],
+    boundary: int,
+    report_schema: str,
+    report_digest: str,
+    dataset_versions: tuple[tuple[str, str], ...],
+    dataset_digests: tuple[str, ...],
+    audit_report_digest: str | None = None,
+    coverage_reason: str | None = None,
+) -> str:
+    """Map and hand one verified native report to the caller's publisher.
+
+    The caller owns native verification and the report root. The publisher is
+    injected so the experiments package does not import the research runner.
+    """
+    if not callable(publisher):
+        raise TypeError("publisher must be callable")
+    view = build_collapse_view(
+        report,
+        boundary=boundary,
+        report_schema=report_schema,
+        report_digest=report_digest,
+        dataset_versions=dataset_versions,
+        dataset_digests=dataset_digests,
+        audit_report_digest=audit_report_digest,
+        coverage_reason=coverage_reason,
+    )
+    digest = publisher(view)
+    if type(digest) is not str or not digest:
+        raise CollapseViewError("publisher_digest_invalid")
+    return digest
+
+
+__all__ = ["CollapseViewError", "build_collapse_view", "publish_collapse_view"]

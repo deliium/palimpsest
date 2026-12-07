@@ -19,6 +19,9 @@ const ResearchModesSource := preload("res://scripts/net/research_modes_source.gd
 const CultureKnowledgeSource := preload("res://scripts/net/culture_knowledge_source.gd")
 const ComparisonSource := preload("res://scripts/net/comparison_source.gd")
 const ComparisonPanel := preload("res://scripts/ui/comparison_panel.gd")
+const CollapseHistorySource := preload("res://scripts/net/collapse_history_source.gd")
+const CollapseHistoryPanel := preload("res://scripts/ui/collapse_history_panel.gd")
+const AgentSymptomSource := preload("res://scripts/net/agent_symptom_source.gd")
 const CultureKnowledgeView := preload("res://scripts/presentation/culture_knowledge_view.gd")
 const CultureHistoryController := preload("res://scripts/presentation/culture_history_controller.gd")
 const ResearchOccurrencesSource := preload("res://scripts/net/research_occurrences_source.gd")
@@ -69,6 +72,12 @@ var _economy_families_enabled := {
 	"inequality": false,
 }
 var _research_modes_source: Node
+var _collapse_source: Node
+var _collapse_panel: Control
+var _collapse_enabled := false
+var _symptom_source: Node
+var _symptom_label: Label
+var _symptom_enabled := false
 var _research_occurrences_source: Node
 var _research_occurrences: Array = []
 var _ecology_levels_source: Node
@@ -238,6 +247,43 @@ func _ready() -> void:
 	_session.credentials_changed.connect(_on_v4_credentials_changed)
 	_session.source_cleared.connect(_v4_panel.clear)
 	_v4_panel.set_credentials(Origin.resolve(), _session.inspection_token())
+	_collapse_source = CollapseHistorySource.new()
+	_collapse_source.name = "CollapseHistorySource"
+	add_child(_collapse_source)
+	_collapse_source.configure(
+		Origin.resolve(),
+		func(capability: String) -> String: return _session._token_for(capability)
+	)
+	_collapse_source.set_supported(true)
+	_collapse_source.set_enabled(false)
+	_collapse_source.state_changed.connect(func(state: Dictionary) -> void:
+		if _collapse_panel != null:
+			_collapse_panel.set_state(state)
+	)
+	_collapse_panel = CollapseHistoryPanel.new()
+	_collapse_panel.name = "CollapseHistoryPanel"
+	_collapse_panel.position = Vector2(16.0, 360.0)
+	_ui.add_child(_collapse_panel)
+	_collapse_panel.closed.connect(func() -> void:
+		_collapse_enabled = false
+		if _collapse_source != null:
+			_collapse_source.set_enabled(false)
+	)
+	_symptom_source = AgentSymptomSource.new()
+	_symptom_source.name = "AgentSymptomSource"
+	add_child(_symptom_source)
+	_symptom_source.configure(
+		Origin.resolve(),
+		func(capability: String) -> String: return _session._token_for(capability)
+	)
+	_symptom_source.set_supported(true)
+	_symptom_source.set_enabled(false)
+	_symptom_source.state_changed.connect(_on_symptom_state)
+	_symptom_label = Label.new()
+	_symptom_label.name = "AgentSymptomCue"
+	_symptom_label.position = Vector2(16.0, 400.0)
+	_symptom_label.visible = false
+	_ui.add_child(_symptom_label)
 	_economy_source = EconomySource.new()
 	_economy_source.name = "EconomySource"
 	add_child(_economy_source)
@@ -816,6 +862,16 @@ func _text_field_focused() -> bool:
 
 
 func _on_run_loaded(record: Dictionary) -> void:
+	if _collapse_source != null:
+		_collapse_source.set_context(
+			_session.run_id, _session._http_epoch, _session._credential_generation
+		)
+		_collapse_source.set_credentials(_session._token_for("debug") != "")
+	if _symptom_source != null:
+		_symptom_source.set_context(
+			_session.run_id, _session._http_epoch, _session._credential_generation
+		)
+		_symptom_source.set_credentials(_session._token_for("agent_visible") != "")
 	_ui.note_live_tick(int(record.get("tick", 0)))
 	_ui.note_civilization_timeline_tick(_session.transport.tick, int(record.get("tick", 0)))
 	if not _timeline_initialized:
@@ -855,6 +911,14 @@ func _input(event: InputEvent) -> void:
 		_on_culture_toggled(not _culture_enabled)
 	if key.keycode == KEY_C:
 		_on_comparison_toggled(not _comparison_enabled)
+		get_viewport().set_input_as_handled()
+		return
+	if key.keycode == KEY_Y:
+		_toggle_collapse_history()
+		get_viewport().set_input_as_handled()
+		return
+	if key.keycode == KEY_U:
+		_toggle_symptom_cue()
 		get_viewport().set_input_as_handled()
 		return
 	if _culture_enabled and key.keycode == KEY_F:
@@ -3594,6 +3658,66 @@ func _rebuild_diplomacy_conflict_layout() -> void:
 			}
 		)
 	)
+
+func _toggle_collapse_history() -> void:
+	if _collapse_source == null or _collapse_panel == null:
+		return
+	_collapse_enabled = not _collapse_enabled
+	_collapse_source.set_enabled(_collapse_enabled)
+	if not _collapse_enabled:
+		_collapse_panel.clear()
+		return
+	if _session.run_id.is_empty():
+		_collapse_enabled = false
+		_collapse_source.set_enabled(false)
+		return
+	_collapse_source.set_context(
+		_session.run_id, _session._http_epoch, _session._credential_generation
+	)
+	_collapse_source.set_credentials(_session._token_for("debug") != "")
+	_collapse_source.set_perspective(false, _session._credential_generation)
+	_collapse_panel.open()
+	_collapse_source.request()
+
+
+func _toggle_symptom_cue() -> void:
+	if _symptom_source == null or _symptom_label == null:
+		return
+	_symptom_enabled = not _symptom_enabled
+	_symptom_source.set_enabled(_symptom_enabled)
+	if not _symptom_enabled:
+		_symptom_label.visible = false
+		return
+	if _session.run_id.is_empty() or _selected_agent_id.is_empty():
+		_symptom_enabled = false
+		_symptom_source.set_enabled(false)
+		_symptom_label.visible = false
+		return
+	_symptom_source.set_context(
+		_session.run_id, _session._http_epoch, _session._credential_generation
+	)
+	_symptom_source.set_credentials(_session._token_for("agent_visible") != "")
+	_symptom_source.set_target(_selected_agent_id, _session.transport.tick)
+	_symptom_label.visible = true
+	_symptom_label.text = "Symptom cue: loading"
+	_symptom_source.request()
+
+
+func _on_symptom_state(state: Dictionary) -> void:
+	if _symptom_label == null:
+		return
+	var availability := str(state.get("availability", "unavailable"))
+	var cue: Variant = state.get("cue", null)
+	var reason: Variant = state.get("reason", null)
+	if availability != "available":
+		_symptom_label.text = "Symptom cue: unavailable%s" % (
+			"" if reason == null else " (%s)" % str(reason)
+		)
+	elif cue == null:
+		_symptom_label.text = "No observable symptom cue"
+	else:
+		_symptom_label.text = "Symptom cue: Unwell"
+
 
 func _on_comparison_toggled(enabled: bool) -> void:
 	ObserverLog.info("comparison", "toggle enabled=%s" % enabled)

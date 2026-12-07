@@ -139,3 +139,30 @@ def test_invalid_report_digest_fails_closed() -> None:
             dataset_versions=(("collapse-recovery", "1"),),
             dataset_digests=("c" * 64,),
         )
+
+
+def test_publish_injects_publisher_and_rejects_missing_native_windows() -> None:
+    from experiments.open_ended_benchmark_collapse_view import publish_collapse_view
+
+    published = []
+    digest = publish_collapse_view(
+        _report(),
+        publisher=lambda view: published.append(view) or "d" * 64,
+        boundary=64,
+        report_schema="collapse-recovery-report-v1",
+        report_digest="b" * 64,
+        dataset_versions=(("collapse-recovery", "1"),),
+        dataset_digests=("c" * 64,),
+    )
+    assert digest == "d" * 64
+    assert len(published) == 1
+    with pytest.raises(CollapseViewError):
+        publish_collapse_view(
+            _report(windows=()),
+            publisher=lambda _view: "d" * 64,
+            boundary=64,
+            report_schema="collapse-recovery-report-v1",
+            report_digest="b" * 64,
+            dataset_versions=(("collapse-recovery", "1"),),
+            dataset_digests=("c" * 64,),
+        )
