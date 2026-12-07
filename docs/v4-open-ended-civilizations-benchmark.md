@@ -113,6 +113,7 @@ owner reproduction or a provider-exact reproduction.
 | Benchmark contracts, assignment identity, canonical documents | Focused unit tests pass |
 | Ordinary execution, boundary evidence, deterministic twins | Focused unit/architecture tests pass |
 | Resumable CLI, source assertion, tamper rejection, selection diagnostics | Integration CLI test passes (smoke profile) |
+| Durable ordinary-run replay | Integration probe passes against disposable PostgreSQL |
 | Social, legal, economic, science, health and environment extractors | Focused unit tests pass |
 | Long-history 64-tick native smoke and short-horizon rejection | Integration smoke passes |
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
@@ -121,7 +122,7 @@ owner reproduction or a provider-exact reproduction.
 | Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
 | Selected-agent Godot symptom source, collapse history panel, headless UI suite | **Not implemented / unexecuted** |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
-| Full V1/V2/V3 default, integration, Compose and pinned client suites | Named V1/V2/V3 unit gates pass (31 tests); receipt harness implemented; full default/integration/Compose/pinned-client execution **unexecuted** |
+| Full V1/V2/V3 default, integration, Compose and pinned client suites | Named V1/V2/V3 unit gates pass (31 tests); V2 16-case matrix completed (48 cells); V1 API/durable replay subset passes; full default/integration/Compose/pinned-client and V3 150-assignment execution **unexecuted** |
 | Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |
 
 ## Reproduction commands used for the focused gates
@@ -158,6 +159,12 @@ PALIMPSEST_OPEN_ENDED_SCALE=1 \
 PALIMPSEST_OPEN_ENDED_SCALE_ROOT=/tmp/palimpsest/v4-67-scale \
 uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
   tests/benchmarks/test_v4_open_ended_population.py
+```
+
+```bash
+palimpsest-matrix run \
+  --matrix tests/fixtures/matrices/v2-benchmark-suite.json \
+  --manifest-root /tmp/palimpsest/v2-matrix
 ```
 
 ```bash
