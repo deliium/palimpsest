@@ -87,6 +87,8 @@ def _snapshot(engine: WorldEngine, *, snapshot_id: str) -> WorldSnapshot:
         derivation_version=engine._config.derivation_version or "v2",
         integrity_hash=PayloadHash("a" * 64),
         predecessor_commit_hash=None,
+        infrastructure=(),
+        travel_network=(),
         instrument_states=tuple(state.instrument_states.values()),
         measurement_references=tuple(state.measurement_references.values()),
     )
@@ -125,6 +127,9 @@ async def test_measurement_event_and_v26_snapshot_are_durable(
             config=engine._config,
             bootstrap=_snapshot(engine, snapshot_id=_unique("snap")),
             derivation_version=engine._config.derivation_version or "v2",
+            event_schema_version=EVENT_SCHEMA_REPLAY_V28,
+            projector_version=PROJECTOR_VERSION,
+            persistence_codec_version=MEASUREMENT_WRITE_PAIR_CODEC,
         )
     )
     journal = create_tick_journal_repository(database_resources.session_factory)
