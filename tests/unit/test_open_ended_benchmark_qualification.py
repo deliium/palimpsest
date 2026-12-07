@@ -120,3 +120,66 @@ def test_duplicate_requirement_and_incomplete_categories_fail_closed() -> None:
             ),
             required_ids=("only",),
         )
+
+
+def test_receipt_roster_round_trip_and_no_clobber(tmp_path) -> None:
+    from experiments.open_ended_benchmark_qualification import (
+        evaluate_qualification,
+        load_receipt_roster,
+        read_qualification,
+        write_qualification,
+    )
+
+    roster = {
+        "source_identity": _SOURCE,
+        "rows": [
+            {
+                "requirement_id": f"req-{category}",
+                "category": category,
+                "status": "passed",
+                "evidence_ref": f"evidence-{category}",
+                "reason_code": None,
+            }
+            for category in _CATEGORIES
+        ],
+        "required_ids": [f"req-{category}" for category in _CATEGORIES],
+    }
+    source, rows, required = load_receipt_roster(roster)
+    matrix = evaluate_qualification(
+        source_identity=source, rows=rows, required_ids=required
+    )
+    path = write_qualification(tmp_path, matrix)
+    assert path.exists()
+    decoded = read_qualification(tmp_path)
+    assert decoded["status"] == "passed"
+    blocked_rows = list(rows)
+    first = blocked_rows[0]
+    blocked_rows[0] = QualificationRow(
+        requirement_id=first.requirement_id,
+        category=first.category,
+        status=OpenEndedQualificationStatus.UNEXECUTED,
+        evidence_ref=None,
+        reason_code="not_run",
+    )
+    with pytest.raises(QualificationError, match="qualification_overwrite"):
+        write_qualification(
+            tmp_path,
+            evaluate_qualification(
+                source_identity=source,
+                rows=tuple(blocked_rows),
+                required_ids=required,
+            ),
+        )
+
+
+def test_duplicate_required_ids_fail_closed() -> None:
+    from experiments.open_ended_benchmark_qualification import load_receipt_roster
+
+    with pytest.raises(QualificationError, match="duplicate_required_id"):
+        load_receipt_roster(
+            {
+                "source_identity": _SOURCE,
+                "rows": [],
+                "required_ids": ["x", "x"],
+            }
+        )
