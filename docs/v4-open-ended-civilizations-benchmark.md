@@ -1,0 +1,173 @@
+# V4-67 Open-Ended Civilizations Benchmark
+
+Status: implementation and focused qualification are in progress. **M8 remains
+open** until the scale, browser, full legacy-regression and full V4 qualification
+gates are executed against one attested source.
+
+## Purpose
+
+V4-67 is the integrated acceptance and research benchmark for M8. It composes
+ordinary runner execution, finalized evidence, verified replay, immutable
+research sidecars and read-only clients. It does not add a civilization actor,
+a global organization/market/state registry, or a new objective authority.
+
+- Suite ID: `v4-67-open-ended-civilizations-benchmark`
+- Controlled case groups: 27 across eight requested domains
+- Integrated autonomous case: `open-ended-history` at 1,024 physical ticks
+- Predeclared checks: 84 (`case_id` + endpoint/negative suffix)
+- Mechanism seed: `23`
+- Research seeds: `11, 23, 37, 53, 71`
+- Default horizons: controlled `192`, autonomous `384`, history `1,024`
+
+## Authority legend
+
+| Layer | Meaning |
+|---|---|
+| `objective_world` | `WorldEngine`-owned physical facts and committed events |
+| `owner_scoped` | One owner's beliefs, testimony, procedures or claims |
+| `detached_analysis` | Researcher-only classifications over retained evidence |
+| `presentation_only` | Godot/Research UI rendering; never advances or mutates a run |
+
+Analytical `org-`, `msoc-`, `civ-`, `trd-net-` and similar IDs never enter
+`WorldEngine`, admission, cognition, prompts, memory or stop selectors.
+
+## Case matrix
+
+| Domain | Case IDs |
+|---|---|
+| Organizations and coordination | `organization-growth`, `organization-decision`, `organization-representation`, `organization-continuity` |
+| Rules and legal systems | `formalized-norm`, `contract-dispute`, `fallible-evidence` |
+| Inter-society dynamics | `diplomacy-treaty`, `contested-border`, `conflict-ceasefire`, `migration-contact` |
+| Economy | `trade-supply`, `market-price`, `credit-accounting`, `distribution-mobility`, `economic-cascade` |
+| Science | `hypothesis-experiment`, `replication-measurement`, `theory-prediction`, `knowledge-institution` |
+| Disease | `epidemic-visibility`, `medical-learning` |
+| Ecology | `renewal-overdraw`, `commons-response` |
+| Shock and collapse | `disaster-infrastructure`, `shock-knowledge-loss`, `fragmentation-recovery` |
+| Integrated history | `open-ended-history` |
+
+Each controlled case has a mechanism variant and a research variant. Declared
+treatment variants are separate research-profile arms (for example
+`route-closure@1`, `infrastructure-removal@1`, `archive-loss@1`). The integrated
+history case is autonomous-only.
+
+## CLI
+
+```bash
+palimpsest-matrix open-ended-benchmark list
+palimpsest-matrix open-ended-benchmark run \
+  --root "$OUT/v4/mechanism" --profile mechanism \
+  --source-revision "$REVISION" --source-clean
+palimpsest-matrix open-ended-benchmark run \
+  --root "$OUT/v4/research" --profile research \
+  --source-revision "$REVISION" --source-clean --seed 23
+palimpsest-matrix open-ended-benchmark resume --root "$OUT/v4/research"
+palimpsest-matrix open-ended-benchmark inspect --root "$OUT/v4/research"
+palimpsest-matrix open-ended-benchmark verify --root "$OUT/v4/research" --require-complete
+palimpsest-matrix open-ended-benchmark compare --root "$OUT/v4/research"
+```
+
+`run` refuses an ambiguous source assertion and freezes the selection in
+`manifest.json`. A strict subset is marked `selective` and `diagnostic`. The
+store uses one POSIX root lock, canonical no-clobber cells, append-only attempts
+and immutable report revisions. `--require-complete` refuses missing or
+incomplete required rows while retaining a legal research null.
+
+For CLI plumbing only, `PALIMPSEST_OPEN_ENDED_BENCHMARK_SMOKE=1` shortens the
+diagnostic horizon. Smoke cells are never release evidence.
+
+## Evidence model
+
+A cell records execution (`pending`, `interrupted`, `failed`, `completed`)
+separately from evidence (`complete`, `partial`, `unavailable`) and each check
+(`pass`, `fail`, `observed`, `not_observed`, `unavailable`). An unqualified
+endpoint is never encoded as zero. A replay-verified objective hash is not an
+owner reproduction or a provider-exact reproduction.
+
+## Implemented seams
+
+- `src/experiments/open_ended_benchmark_models.py`: closed registry, assignments,
+  canonical manifest/cell/report/qualification documents, false-zero guard.
+- `src/experiments/open_ended_benchmark_suite.py`: 27 controlled cases plus the
+  integrated history case, variants, lanes and check authorities.
+- `src/experiments/open_ended_benchmark_execution.py`: codec/runner preflight,
+  stepped ordinary execution, boundary sampling and cell folding.
+- `src/experiments/open_ended_benchmark_evidence.py`: detached boundary facts,
+  typed receipts and explicit unavailable evidence.
+- Domain extractors: `open_ended_benchmark_{organizations,law,inter_society,
+  economy,science,health,environment,long_history}.py`.
+- `src/research_runner/open_ended_benchmark_{store,composition,cli}.py`:
+  resumable publication, verification and `palimpsest-matrix` dispatch.
+- `tests/benchmarks/v4_open_ended_fidelity.py`: frozen reviewed-v4 and
+  provider-capable arm matrix (`v4`, `v64`, `v65`, `v66`, `v67`, `v68`).
+- `src/api/routes/inspection.py` and `src/api/persistence_services.py`: selected
+  owner `symptom-cue` read under `AGENT_VISIBLE`, with exact tick/identity checks.
+- `src/experiments/open_ended_benchmark_collapse_view.py`: native
+  `CollapseRecoveryReport` to analytical report-view mapping.
+- `tests/architecture/test_open_ended_benchmark_invariants.py`: 18 separately
+  selectable invariant rows.
+
+## Current qualification status
+
+| Gate | Status |
+|---|---|
+| Benchmark contracts, assignment identity, canonical documents | Focused unit tests pass |
+| Ordinary execution, boundary evidence, deterministic twins | Focused unit/architecture tests pass |
+| Resumable CLI, source assertion, tamper rejection, selection diagnostics | Integration CLI test passes (smoke profile) |
+| Social, legal, economic, science, health and environment extractors | Focused unit tests pass |
+| Long-history 64-tick native smoke and short-horizon rejection | Integration smoke passes |
+| Fidelity design matrix and exact config round-trips | Focused unit tests pass |
+| 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unexecuted** |
+| Published-image Godot browser controls, zero-install container+browser | **Unexecuted** |
+| Selected-agent Godot symptom source, collapse history panel, headless UI suite | **Not implemented / unexecuted** |
+| 18 invariant rows | Architecture rows pass; native integration witness rows pass |
+| Full V1/V2/V3 default, integration, Compose and pinned client suites | Harness implemented; full execution **unexecuted** |
+| Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |
+
+## Reproduction commands used for the focused gates
+
+```bash
+uv run --frozen --python 3.12.14 pytest -q \
+  tests/unit/test_open_ended_benchmark_contracts.py \
+  tests/unit/test_open_ended_benchmark_execution.py \
+  tests/unit/test_open_ended_benchmark_organizations.py \
+  tests/unit/test_open_ended_benchmark_law.py \
+  tests/unit/test_open_ended_benchmark_inter_society.py \
+  tests/unit/test_open_ended_benchmark_economy.py \
+  tests/unit/test_open_ended_benchmark_science.py \
+  tests/unit/test_open_ended_benchmark_health.py \
+  tests/unit/test_open_ended_benchmark_environment.py \
+  tests/unit/test_open_ended_benchmark_fidelity_design.py \
+  tests/unit/test_open_ended_benchmark_collapse_view.py \
+  tests/unit/test_open_ended_observer_symptom_cue.py \
+  tests/unit/test_open_ended_benchmark_regression.py \
+  tests/unit/test_open_ended_benchmark_qualification.py \
+  tests/architecture/test_open_ended_benchmark_boundaries.py \
+  tests/architecture/test_open_ended_benchmark_invariants.py
+```
+
+```bash
+uv run --frozen --python 3.12.14 pytest -q -m integration \
+  tests/integration/test_open_ended_benchmark_cli.py \
+  tests/integration/test_open_ended_benchmark_long_history.py \
+  tests/integration/test_open_ended_benchmark_invariants.py
+```
+
+## Limits
+
+- The bench is a research sidecar. It changes no default writer, runner schema,
+  event/codec pair, observer protocol, command count or metric catalog.
+- Missing native support is an explicit `unavailable` row, not a negative result.
+- The smoke profile is diagnostic only.
+- Godot and browser rows are presentation acceptance; a structural/API test is
+  not a substitute for a real-canvas interaction.
+- Exact external LLM reproduction requires recorded outputs or stubs.
+
+## See also
+
+- [Development](development.md)
+- [V3 benchmark suite](v3-benchmark-suite.md)
+- [Statistical experiments](statistical-experiments.md)
+- [Causal interventions](causal-interventions.md)
+- [Research reproducibility](research-reproducibility.md)
+- [Observer](observer.md)
+- [Disease mechanics](disease-mechanics.md)

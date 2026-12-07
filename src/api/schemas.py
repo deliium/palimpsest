@@ -141,6 +141,19 @@ class AgentVisibleOut(StrictModel):
     communication_count: int = Field(ge=0)
 
 
+class AgentSymptomCueOut(StrictModel):
+    """One selected owner's allowed self-symptom cue, never infection state."""
+
+    run_id: str
+    tick: int = Field(ge=0)
+    agent_id: str
+    entity_id: str
+    surface: Literal["agent_visible"] = "agent_visible"
+    availability: AvailabilityOut
+    symptom_cue: Literal["unwell"] | None = None
+    reason_code: str | None = None
+
+
 class ExperimentalStateOut(StrictModel):
     """Metadata-only experiment membership (never condition values/seeds)."""
 

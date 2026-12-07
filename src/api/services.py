@@ -6,6 +6,7 @@ from typing import Literal
 
 from api.errors import forbidden, gone, not_found
 from api.schemas import (
+    AgentSymptomCueOut,
     AgentVisibleOut,
     AvailabilityOut,
     CausalTraceOut,
@@ -40,6 +41,11 @@ class InspectionService:
         raise not_found(code="run_not_found", run_id=run_id)
 
     async def agent_visible(self, run_id: str, agent_id: str) -> AgentVisibleOut:
+        raise not_found(code="run_not_found", run_id=run_id)
+
+    async def agent_symptom_cue(
+        self, run_id: str, agent_id: str, *, tick: int
+    ) -> AgentSymptomCueOut:
         raise not_found(code="run_not_found", run_id=run_id)
 
     async def experimental_state(self, run_id: str) -> ExperimentalStateOut:

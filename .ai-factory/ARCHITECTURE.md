@@ -1936,3 +1936,37 @@ V4-66 adds no command, event, replay/runner/result schema, observer semantic
 type, metric family, capability flag, default writer, base observer protocol,
 or SQL migration. Alembic stays `0018`, `/v1` and `observer-protocol-v1` remain
 stable, and existing native artifacts stay readable.
+
+### V4-67 open-ended benchmark seam
+
+`experiments.open_ended_benchmark_models` and
+`experiments.open_ended_benchmark_suite` own the closed case/variant/check
+registry and canonical `open-ended-benchmark-{manifest,cell,report,qualification}-v1`
+documents. `experiments.open_ended_benchmark_execution` only constructs ordinary
+`SimulationRunner` instances from frozen native configs and samples public
+committed boundaries; `experiments.open_ended_benchmark_evidence` folds detached
+facts into typed receipts and explicit unavailable rows. Domain extractor
+modules under `open_ended_benchmark_{organizations,law,inter_society,economy,
+science,health,environment,long_history}.py` never import private world
+authority, never mutate a runner and never feed a result back into cognition.
+
+`research_runner.open_ended_benchmark_{store,composition,cli}` own the single
+POSIX-locked, no-clobber filesystem publication and the
+`palimpsest-matrix open-ended-benchmark` sibling command family. A strict subset
+is diagnostic; `--require-complete` refuses missing or incomplete required rows
+while retaining legal research nulls. The selected-agent
+`GET /v1/simulations/{run_id}/agents/{agent_id}/observation/symptom-cue` read
+uses the existing `AGENT_VISIBLE` capability and exposes only `unwell` or null
+after exact tick/agent/body checks; it never reads raw disease storage.
+`experiments.open_ended_benchmark_collapse_view` maps a native
+`CollapseRecoveryReport` to the detached analytical report-view contract.
+
+The benchmark adds no capability flag, command, event, replay/codec pair,
+runner/result schema, observer semantic type, metric family, API version,
+default writer or SQL migration. The fidelity-treatment design matrix is
+test-only (`tests/benchmarks/v4_open_ended_fidelity.py`) and freezes reviewed-v4
+`v64`/`v65`/`v66`/`v67` arms and provider-capable `v68` routing arms without
+claiming capacity. The 256-founder capacity matrix, full V1/V2/V3 execution,
+published-image browser/Godot acceptance and final qualification remain
+unexecuted; M8 stays open. See
+`docs/v4-open-ended-civilizations-benchmark.md`.

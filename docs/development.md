@@ -415,6 +415,26 @@ Both are synthetic measurement lanes. They are reported separately and are
 never counted as required-gate passes or as 10k/100k scientific-scale
 certification.
 
+## V4-67 open-ended benchmark
+
+The integrated M8 benchmark is documented in
+[V4-67 open-ended civilizations benchmark](v4-open-ended-civilizations-benchmark.md).
+
+```bash
+palimpsest-matrix open-ended-benchmark list
+palimpsest-matrix open-ended-benchmark run \
+  --root /tmp/palimpsest/v4-67/mechanism --profile mechanism \
+  --source-revision <revision> --source-clean
+palimpsest-matrix open-ended-benchmark verify \
+  --root /tmp/palimpsest/v4-67/mechanism --require-complete
+```
+
+The focused contract, extractor, fidelity-design, symptom-cue, collapse-view and
+invariant gates are listed in that document. The 256-founder durable capacity
+lane, full V1/V2/V3 regression execution, published-image browser acceptance and
+Godot symptom/collapse UI remain explicit release gates; M8 stays open until
+they are executed against one attested source.
+
 ## Macro-society verification
 
 | Command | Coverage |

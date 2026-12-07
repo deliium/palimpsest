@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import time
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from api.dependencies import (
     get_inspection_service,
@@ -15,6 +15,7 @@ from api.dependencies import (
 )
 from api.errors import bad_request
 from api.schemas import (
+    AgentSymptomCueOut,
     AgentVisibleOut,
     AvailabilityOut,
     CulturalNarrativesProjectionOut,
@@ -211,6 +212,36 @@ async def get_agent_observation(
         status=200,
         run_id=run_id,
         availability=result.availability.value,
+    )
+    return result
+
+
+@router.get(
+    "/{run_id}/agents/{agent_id}/observation/symptom-cue",
+    response_model=AgentSymptomCueOut,
+)
+async def get_agent_symptom_cue(
+    run_id: str,
+    agent_id: str,
+    request: Request,
+    response: Response,
+    tick: int = Query(ge=0),
+    _: None = Depends(_agent_visible),
+    service: InspectionService = Depends(get_inspection_service),
+) -> AgentSymptomCueOut:
+    del request
+    response.headers["Cache-Control"] = "no-store"
+    result = await service.agent_symptom_cue(run_id, agent_id, tick=tick)
+    _LOGGER.info(
+        "route_agent_symptom_cue",
+        route_template=(
+            "GET /v1/simulations/{run_id}/agents/{agent_id}/observation/symptom-cue"
+        ),
+        status=200,
+        run_id=run_id,
+        tick=tick,
+        availability=result.availability.value,
+        has_cue=result.symptom_cue is not None,
     )
     return result
 

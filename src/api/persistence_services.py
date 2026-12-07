@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 from api.errors import bad_request, forbidden, gone, not_found, unprocessable
 from api.schemas import (
+    AgentSymptomCueOut,
     AgentVisibleOut,
     AvailabilityOut,
     CausalTraceNodeOut,
@@ -218,6 +219,72 @@ def _agent_visible_out(
     )
 
 
+def _symptom_cue_out(
+    *,
+    run_id: str,
+    agent_id: str,
+    tick: int,
+    view: object | None,
+    availability: AvailabilityOut,
+) -> AgentSymptomCueOut:
+    """Return only the selected owner's allowed self cue, never hidden state."""
+    if view is None:
+        raise not_found(code="unknown_agent", run_id=run_id)
+    observed_tick = int(getattr(view, "tick", -1))
+    entity_id = str(getattr(view, "entity_id", "") or "")
+    base = {
+        "run_id": run_id,
+        "tick": tick,
+        "agent_id": str(getattr(view, "agent_id", agent_id) or agent_id),
+        "entity_id": entity_id,
+    }
+    if observed_tick != tick:
+        return AgentSymptomCueOut(
+            **base,
+            availability=AvailabilityOut.UNAVAILABLE,
+            symptom_cue=None,
+            reason_code="stale_tick",
+        )
+    if not entity_id:
+        return AgentSymptomCueOut(
+            **base,
+            availability=AvailabilityOut.UNAVAILABLE,
+            symptom_cue=None,
+            reason_code="missing_identity",
+        )
+    observation = getattr(view, "observation", None)
+    self_body = getattr(observation, "self_body", None)
+    if self_body is None:
+        return AgentSymptomCueOut(
+            **base,
+            availability=AvailabilityOut.UNAVAILABLE,
+            symptom_cue=None,
+            reason_code="self_body_unavailable",
+        )
+    body_entity_id = str(getattr(self_body, "entity_id", "") or "")
+    if body_entity_id != entity_id:
+        return AgentSymptomCueOut(
+            **base,
+            availability=AvailabilityOut.UNAVAILABLE,
+            symptom_cue=None,
+            reason_code="identity_mismatch",
+        )
+    cue = getattr(self_body, "symptom_cue", None)
+    if cue not in (None, "unwell"):
+        return AgentSymptomCueOut(
+            **base,
+            availability=AvailabilityOut.UNAVAILABLE,
+            symptom_cue=None,
+            reason_code="invalid_cue",
+        )
+    return AgentSymptomCueOut(
+        **base,
+        availability=availability,
+        symptom_cue=cue,
+        reason_code=None,
+    )
+
+
 def _encode_memory_cursor(cursor: MemoryKeysetCursor | None) -> str | None:
     if cursor is None:
         return None
@@ -378,6 +445,31 @@ class PersistenceInspectionService(InspectionService):
         if view is None:
             raise not_found(code="unknown_agent", run_id=run_id)
         return view
+
+    async def agent_symptom_cue(
+        self, run_id: str, agent_id: str, *, tick: int
+    ) -> AgentSymptomCueOut:
+        _LOGGER.info(
+            "[FIX] inspection_agent_symptom_cue",
+            run_id=run_id,
+            agent_id=agent_id,
+            tick=tick,
+        )
+        try:
+            projection = await self._inspect(run_id, agent_id=agent_id)
+        except PersistenceNotFoundError as exc:
+            raise not_found(code=exc.code, run_id=run_id) from exc
+        except InspectionError as exc:
+            _translate_inspection_error(exc, run_id=run_id)
+            raise
+        availability = _map_availability(projection.availability)
+        return _symptom_cue_out(
+            run_id=run_id,
+            agent_id=agent_id,
+            tick=tick,
+            view=projection.agent_visible,
+            availability=availability,
+        )
 
     async def experimental_state(self, run_id: str) -> ExperimentalStateOut:
         manifest = await self._runs.get_run(RunId(run_id))

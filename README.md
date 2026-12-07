@@ -78,6 +78,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Experiments](docs/experiments.md) | Trusted A–E catalog, `v1_regression_profile` / `v2_regression_profile` / `v3_scaffolding_profile`, coordinator, generational comparison (BM) axes and matrix factors, persistence (`0018`) |
 | [Statistical experiments](docs/statistical-experiments.md) | V4-64 matched control/treatment ensemble studies, repeated seeds, V4 presets, paired intervals/distributions/effect sizes, reasoned exclusions, immutable reports |
 | [Causal interventions](docs/causal-interventions.md) | V4-65 verified forked replay, typed researcher boundary treatments, matched control/treatment branches, immutable lineage and endpoint comparison |
+| [V4-67 open-ended benchmark](docs/v4-open-ended-civilizations-benchmark.md) | 27 controlled case groups plus an integrated long history, resumable artifacts, fidelity-treatment design, invariant gate and qualification status |
 | [V2 benchmark suite](docs/v2-benchmark-suite.md) | Sixteen composition scenarios, observer graphical fixture, zero-install + scientific gates (off V1 gate) |
 | [V3 benchmark suite](docs/v3-benchmark-suite.md) | Thirty generational civilization cases, controlled/autonomous lanes, seed-block comparison, qualification matrix, measured envelope |
 | [Analysis metrics](docs/analysis-metrics.md) | V1 metric catalog, populations/denominators, numerical policy, known-answer fixtures |

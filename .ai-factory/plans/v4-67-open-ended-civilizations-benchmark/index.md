@@ -371,7 +371,7 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 
 ### Phase 5: Population scale, cost, and distortion
 
-- [ ] Task 12: Build the frozen fidelity-treatment matrix ([details](phase-05-scale.md#task-12-build-the-frozen-fidelity-treatment-matrix)).
+- [x] Task 12: Build the frozen fidelity-treatment matrix ([details](phase-05-scale.md#task-12-build-the-frozen-fidelity-treatment-matrix)).
 - [ ] Task 13: Measure the scale envelope and report distortion ([details](phase-05-scale.md#task-13-measure-the-scale-envelope-and-report-distortion)).
 
 ### Phase 6: Published-image Godot acceptance
@@ -382,7 +382,7 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 
 ### Phase 7: Scientific invariants and legacy regressions
 
-- [ ] Task 17: Add the V4 traceable invariant gate ([details](phase-07-invariants-regressions.md#task-17-add-the-v4-traceable-invariant-gate)).
+- [x] Task 17: Add the V4 traceable invariant gate ([details](phase-07-invariants-regressions.md#task-17-add-the-v4-traceable-invariant-gate)).
 - [ ] Task 18: Execute all legacy suites and record receipts ([details](phase-07-invariants-regressions.md#task-18-execute-all-legacy-suites-and-record-receipts)).
 
 ### Phase 8: Final qualification and release evidence

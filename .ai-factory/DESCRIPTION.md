@@ -1341,3 +1341,22 @@ family, migration, default writer, or base observer protocol is changed; pins
 remain runner v4/v55/v56 with latest feature v63, result v2/v3, 45 commands,
 73 observer semantic types, 275 metric families, Alembic `0018`, `/v1`, and
 `observer-protocol-v1`. See `docs/research-reproducibility.md`.
+
+V4-67 (open-ended civilizations benchmark, 2026-12-07) adds a sibling
+`v4-67-open-ended-civilizations-benchmark` suite with 27 controlled case groups
+across organizations, rules, inter-society dynamics, economy, science, disease,
+ecology and shocks, plus an autonomous 1,024-tick `open-ended-history` case.
+Benchmark-only adapters compose ordinary `SimulationRunner` execution, detached
+boundary evidence, deterministic objective twins, canonical resumable
+manifest/cell/report/qualification documents and a `palimpsest-matrix
+open-ended-benchmark` CLI. A selected-agent `symptom-cue` read under
+`AGENT_VISIBLE` exposes only `unwell` or null with exact tick/identity checks,
+and a native `CollapseRecoveryReport` maps to the analytical report-view
+contract. The fidelity-treatment design matrix covers reviewed-v4 `v64`/`v65`/
+`v66`/`v67` arms and provider-capable `v68` routing arms. No capability flag,
+command, event, replay/codec pair, runner/result schema, observer semantic type,
+metric family, API version, default writer or SQL migration is added. The
+256-founder capacity matrix, full V1/V2/V3 execution, published-image
+browser/Godot acceptance and final qualification remain unexecuted; M8 stays
+open and no capacity claim is made. See
+`docs/v4-open-ended-civilizations-benchmark.md`.
