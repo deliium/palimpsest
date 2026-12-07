@@ -51,6 +51,9 @@ from research_runner.causal_intervention_cli import (
 from research_runner.civilization_benchmark_cli import (
     add_civilization_benchmark_parser,
 )
+from research_runner.open_ended_benchmark_cli import (
+    add_open_ended_benchmark_parser,
+)
 from research_runner.composition import (
     build_batch_dependencies,
     build_manifest_store,
@@ -2110,6 +2113,7 @@ def build_parser() -> argparse.ArgumentParser:
     routing_p.set_defaults(func=_cmd_model_routing)
     add_path_dependence_parser(sub)
     add_civilization_benchmark_parser(sub)
+    add_open_ended_benchmark_parser(sub)
     add_statistical_experiment_parser(sub)
     add_causal_intervention_parser(sub)
     add_research_audit_parser(sub)
