@@ -237,6 +237,9 @@ uv run --frozen --python 3.12.14 pytest -q \
   recorded-replay provider identity now match the accepted V4-29/V4-53
   composition. Remaining failures are environment- or stateful-DB artifacts,
   not intentionally masked.
+- Qualification receipt-roster loading and no-clobber `qualification.json`
+  publication are implemented. A current roster evaluates to **blocked**
+  because the 256-founder capacity and full browser gates are open.
 - The bench is a research sidecar. It changes no default writer, runner schema,
   event/codec pair, observer protocol, command count or metric catalog.
 - Missing native support is an explicit `unavailable` row, not a negative result.
