@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from experiments.statistical_design import (
+    FrozenStudy,
     RosterExclusion,
+    RosterRow,
     StatisticalStudySpec,
 )
 from experiments.statistical_execution import StatisticalRunOutcome
-from experiments.statistical_ledger import LedgerState
+from experiments.statistical_ledger import (
+    LedgerState,
+    StatisticalCell,
+    StatisticalLedgerSnapshot,
+)
 from experiments.statistical_presets import prepare_statistical_study
 from experiments.statistical_report import build_statistical_report
 from research_runner.statistical_experiment_composition import (
@@ -44,7 +52,7 @@ def _spec() -> StatisticalStudySpec:
     )
 
 
-def _row(manifest, arm_id: str, seed: int):
+def _row(manifest: FrozenStudy, arm_id: str, seed: int) -> RosterRow:
     return next(
         row
         for row in manifest.roster
@@ -52,7 +60,7 @@ def _row(manifest, arm_id: str, seed: int):
     )
 
 
-def _included(row, scalar: float, *, initial: str) -> StatisticalRunOutcome:
+def _included(row: RosterRow, scalar: float, *, initial: str) -> StatisticalRunOutcome:
     return StatisticalRunOutcome(
         run_id=row.run_id,
         config_fingerprint=row.config_fingerprint,
@@ -66,7 +74,7 @@ def _included(row, scalar: float, *, initial: str) -> StatisticalRunOutcome:
     )
 
 
-def _excluded(row) -> StatisticalRunOutcome:
+def _excluded(row: RosterRow) -> StatisticalRunOutcome:
     return StatisticalRunOutcome(
         run_id=row.run_id,
         config_fingerprint=row.config_fingerprint,
@@ -80,7 +88,7 @@ def _excluded(row) -> StatisticalRunOutcome:
     )
 
 
-def _store_with_cells(tmp_path: Path):
+def _store_with_cells(tmp_path: Path) -> tuple[StatisticalStudyStore, FrozenStudy]:
     prepared = prepare_statistical_study(
         _spec(), resolve_statistical_provenance(code_revision="abcdef0")
     )
@@ -115,7 +123,9 @@ def _store_with_cells(tmp_path: Path):
     return store, manifest
 
 
-def _snapshot(store: StatisticalStudyStore, manifest):
+def _snapshot(
+    store: StatisticalStudyStore, manifest: FrozenStudy
+) -> tuple[StatisticalLedgerSnapshot, dict[str, StatisticalCell]]:
     with store.locked():
         snapshot, cells = store.ledger_unlocked(manifest)
     return snapshot, cells
@@ -135,7 +145,8 @@ def test_provisional_report_preserves_denominators_and_suppresses_inference(
         "retained_pairs": 2,
         "dropped_pairs": 2,
     }
-    level_10, level_20 = document["contrasts"]  # type: ignore[misc]
+    contrasts = cast("list[dict[str, Any]]", document["contrasts"])
+    level_10, level_20 = contrasts
     assert level_10["level_id"] == "10"
     assert level_10["retained_seeds"] == 2
     assert level_10["usable_seed_ids"] == [23, 47]
@@ -148,14 +159,15 @@ def test_provisional_report_preserves_denominators_and_suppresses_inference(
     assert level_20["retained_seeds"] == 0
     assert level_20["status"] == "no_matched_seeds"
     dropped = {
-        row["seed"]: row for row in level_20["dropped"]  # type: ignore[index]
+        row["seed"]: row
+        for row in cast("list[dict[str, Any]]", level_20["dropped"])
     }
     assert dropped[23]["treatment"]["state"] == LedgerState.PENDING.value
     assert dropped[47]["treatment"]["state"] == (
         LedgerState.PROTOCOL_EXCLUDED.value
     )
     assert dropped[47]["treatment"]["reason_code"] == "protocol_exclusion"
-    assert len(document["dispositions"]) == 6  # type: ignore[arg-type]
+    assert len(cast("list[object]", document["dispositions"])) == 6
 
 
 def test_final_report_after_terminal_exclusions_retains_interval(
@@ -171,14 +183,16 @@ def test_final_report_after_terminal_exclusions_retains_interval(
     snapshot, _cells = _snapshot(store, manifest)
     report = build_statistical_report(manifest, snapshot)
     assert report.provisional is False
-    level_10, level_20 = report.document["contrasts"]  # type: ignore[misc]
+    contrasts = cast("list[dict[str, Any]]", report.document["contrasts"])
+    level_10, level_20 = contrasts
     assert level_10["status"] == "final"
     assert level_10["interval_status"] == "present"
     assert level_10["interval_low"] is not None
     assert level_10["interval_high"] is not None
     assert level_20["retained_seeds"] == 0
     dropped = {
-        row["seed"]: row for row in level_20["dropped"]  # type: ignore[index]
+        row["seed"]: row
+        for row in cast("list[dict[str, Any]]", level_20["dropped"])
     }
     assert dropped[23]["treatment"]["state"] == LedgerState.EXCLUDED.value
     assert dropped[23]["treatment"]["reason_code"] == "missing_endpoint_evidence"
@@ -202,7 +216,7 @@ def test_report_rejects_tampered_ledger(tmp_path: Path) -> None:
 
 
 def test_report_publication_is_idempotent_immutable_and_single_locked(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, manifest = _store_with_cells(tmp_path)
     first_path, first = publish_study_report(tmp_path, code_revision="abcdef0")
@@ -233,7 +247,9 @@ def test_report_publication_is_idempotent_immutable_and_single_locked(
     original = StatisticalStudyStore.locked
 
     @contextmanager
-    def counting(self, *, initialize: bool = False):
+    def counting(
+        self: StatisticalStudyStore, *, initialize: bool = False
+    ) -> Iterator[None]:
         counters["locks"] += 1
         with original(self, initialize=initialize):
             yield

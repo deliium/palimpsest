@@ -20,7 +20,7 @@ _FORBIDDEN_LAYERS = (
     SRC / "memory",
     SRC / "llm",
     SRC / "observer",
-    SRC / "clients",
+    ROOT / "clients",
 )
 
 

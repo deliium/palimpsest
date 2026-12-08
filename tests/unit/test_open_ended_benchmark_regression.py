@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from tests.benchmarks.v4_open_ended_regression import (
+    LANE_IDS,
+    RUFF_LANE,
     V1_LANE,
+    V2_MATRIX_LANE,
     RegressionReceipt,
     build_receipt,
     evaluate_receipt,
@@ -66,7 +69,12 @@ def test_unexpected_skip_is_failure_but_declared_diagnostic_is_visible() -> None
     diagnostic = _receipt(
         skipped=1,
         passed=3,
-        allowed_diagnostics=("tests/unit/test_v1_regression_gate.py::test_diagnostic",),
+        skipped_nodes=(
+            "tests/unit/test_v1_regression_gate.py::test_diagnostic",
+        ),
+        allowed_diagnostics=(
+            "tests/unit/test_v1_regression_gate.py::test_diagnostic",
+        ),
     )
     assert (
         evaluate_receipt(
@@ -103,3 +111,82 @@ def test_source_drift_and_invalid_digest_are_failures() -> None:
         )
         == "failed"
     )
+
+
+def test_inventory_covers_required_legacy_lanes() -> None:
+    assert {
+        "full-default",
+        "v1",
+        "v2",
+        "v2-matrix",
+        "v3",
+        "v3-benchmark",
+        "v3-scale",
+        "integration",
+        "compose",
+        "godot",
+        "research-ui",
+        "ruff",
+        "mypy",
+        "import-linter",
+        "diff-check",
+    } <= set(LANE_IDS)
+
+
+def test_zero_test_receipt_is_not_success() -> None:
+    assert (
+        evaluate_receipt(
+            _receipt(collected=0, selected=0, passed=0),
+            V1_LANE,
+            expected_source=_SOURCE,
+        )
+        == "failed"
+    )
+
+
+def test_disguised_skip_is_not_success() -> None:
+    disguised = _receipt(
+        skipped=1,
+        passed=3,
+        skipped_nodes=("tests/unit/test_v1_regression_gate.py::test_skip",),
+        allowed_diagnostics=("tests/unit/test_v1_regression_gate.py::test_skip",),
+    )
+    assert evaluate_receipt(disguised, V1_LANE, expected_source=_SOURCE) == "failed"
+
+
+def test_command_lane_requires_artifact_digest() -> None:
+    passed = _receipt(
+        lane=V2_MATRIX_LANE,
+        collected=0,
+        selected=0,
+        passed=0,
+        failed=0,
+        node_ids=(),
+        artifact_digests={"manifest.json": "b" * 64},
+    )
+    assert (
+        evaluate_receipt(passed, V2_MATRIX_LANE, expected_source=_SOURCE)
+        == "passed"
+    )
+    missing = _receipt(
+        lane=V2_MATRIX_LANE,
+        collected=0,
+        selected=0,
+        passed=0,
+        failed=0,
+        node_ids=(),
+        artifact_digests={},
+    )
+    assert (
+        evaluate_receipt(missing, V2_MATRIX_LANE, expected_source=_SOURCE)
+        == "failed"
+    )
+    plain = _receipt(
+        lane=RUFF_LANE,
+        collected=0,
+        selected=0,
+        passed=0,
+        failed=0,
+        node_ids=(),
+    )
+    assert evaluate_receipt(plain, RUFF_LANE, expected_source=_SOURCE) == "passed"

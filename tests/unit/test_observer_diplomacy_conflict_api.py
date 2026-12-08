@@ -18,8 +18,10 @@ from api.observer_diplomacy_conflict_schemas import (
     ObserverDiplomacyConflictLineageOut,
     ObserverDiplomacyConflictRowOut,
 )
+from api.observer_diplomacy_conflict_service import ObserverDiplomacyConflictQuery
 from api.routes.observer_diplomacy_conflict import router
-from infrastructure.settings import load_settings
+from infrastructure.settings import Settings, load_settings
+from observer.diplomacy_conflict import ObserverDiplomacyConflictFamilySpec
 
 pytestmark = pytest.mark.unit
 
@@ -34,7 +36,12 @@ class _Service:
         self.reads = 0
         self.lineages = 0
 
-    async def read(self, run_id: str, spec: object, query: object) -> object:
+    async def read(
+        self,
+        run_id: str,
+        spec: ObserverDiplomacyConflictFamilySpec,
+        query: ObserverDiplomacyConflictQuery,
+    ) -> ObserverDiplomacyConflictEnvelopeOut:
         self.reads += 1
         return ObserverDiplomacyConflictEnvelopeOut(
             run_id=run_id,
@@ -55,8 +62,12 @@ class _Service:
         )
 
     async def read_lineage(
-        self, run_id: str, spec: object, row_id: str, query: object
-    ) -> object:
+        self,
+        run_id: str,
+        spec: ObserverDiplomacyConflictFamilySpec,
+        row_id: str,
+        query: ObserverDiplomacyConflictQuery,
+    ) -> ObserverDiplomacyConflictLineageOut:
         self.lineages += 1
         return ObserverDiplomacyConflictLineageOut(
             run_id=run_id,
@@ -71,7 +82,7 @@ class _Service:
         )
 
 
-def _settings(**overrides: object):
+def _settings(**overrides: object) -> Settings:
     return load_settings(env_file=False, **overrides)
 
 
@@ -86,7 +97,8 @@ def _app(service: _Service) -> FastAPI:
     app.state.observer_v4_admission = ObserverAdmission(
         max_sessions=4, max_concurrent_reads=2
     )
-    app.add_exception_handler(ApiError, api_error_handler)
+    # Starlette's handler signature is invariant over the exception type.
+    app.add_exception_handler(ApiError, api_error_handler)  # type: ignore[arg-type]
     app.include_router(router)
     return app
 

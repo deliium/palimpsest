@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
@@ -38,11 +39,12 @@ from experiments.open_ended_benchmark_models import (
 )
 from experiments.open_ended_benchmark_suite import get_case, registry
 from experiments.regional_migration_scenario import regional_migration_scenario
+from simulation.runner_models import SimulationRunnerConfig
 from tests.fakes.resilience_disaster_fixture import drought_stock_base
 from world.actions import Wait
 
 
-def _config(max_ticks: int = 2):
+def _config(max_ticks: int = 2) -> SimulationRunnerConfig:
     definition = regional_migration_scenario(seed=23, max_ticks=max_ticks)
     return next(
         item.runner_config
@@ -51,7 +53,11 @@ def _config(max_ticks: int = 2):
     )
 
 
-def _assignment(*, horizon: int = 2, policy=OpenEndedExecutionPolicy.MECHANISM):
+def _assignment(
+    *,
+    horizon: int = 2,
+    policy: OpenEndedExecutionPolicy = OpenEndedExecutionPolicy.MECHANISM,
+) -> OpenEndedAssignment:
     suite_digest = registry().suite_digest()
     lane = (
         OpenEndedLane.MECHANISM
@@ -80,7 +86,9 @@ def _assignment(*, horizon: int = 2, policy=OpenEndedExecutionPolicy.MECHANISM):
 
 
 class _WaitArbiter:
-    def maybe_replace(self, *, tick: int, agent_id: object, proposed_command=None):
+    def maybe_replace(
+        self, *, tick: int, agent_id: object, proposed_command: object = None
+    ) -> Wait:
         del tick, agent_id, proposed_command
         return Wait()
 
@@ -143,13 +151,13 @@ async def test_autonomous_lane_rejects_authored_driver() -> None:
 async def test_missing_extractor_is_unavailable_not_a_zero() -> None:
     observation = await execute_open_ended_assignment(_assignment(), _config(2))
     cell = build_cell_from_observation(observation)
+    checks = cast(list[dict[str, object]], cell["checks"])
     assert cell["execution_status"] == OpenEndedExecutionStatus.COMPLETED.value
     assert cell["evidence"] == OpenEndedEvidence.PARTIAL.value
     assert all(
-        check["status"] == OpenEndedCheckStatus.UNAVAILABLE.value
-        for check in cell["checks"]
+        check["status"] == OpenEndedCheckStatus.UNAVAILABLE.value for check in checks
     )
-    assert all(check["count"] is None for check in cell["checks"])
+    assert all(check["count"] is None for check in checks)
 
 
 @pytest.mark.asyncio
@@ -177,9 +185,10 @@ async def test_passing_extractors_produce_complete_evidence() -> None:
         for check_id in variant.required_checks
     }
     cell = build_cell_from_observation(observation, extractors=extractors)
+    checks = cast(list[dict[str, object]], cell["checks"])
     assert cell["evidence"] == OpenEndedEvidence.COMPLETE.value
     assert cell["coverage"] == OpenEndedCoverage.EXERCISED.value
-    assert all(check["status"] == "pass" for check in cell["checks"])
+    assert all(check["status"] == "pass" for check in checks)
 
 
 @pytest.mark.asyncio
@@ -201,9 +210,9 @@ async def test_deterministic_twins_match_and_audit_ids_stay_outside_identity() -
     verify_objective_twin(first, second)
     cell_a = build_cell_from_observation(first, audit_id="audit-a")
     cell_b = build_cell_from_observation(second, audit_id="audit-b")
-    assert (
-        cell_a["assignment"]["assignment_id"] == cell_b["assignment"]["assignment_id"]
-    )
+    assignment_a = cast(dict[str, object], cell_a["assignment"])
+    assignment_b = cast(dict[str, object], cell_b["assignment"])
+    assert assignment_a["assignment_id"] == assignment_b["assignment_id"]
     assert cell_a["artifact_hash"] != cell_b["artifact_hash"]
 
 

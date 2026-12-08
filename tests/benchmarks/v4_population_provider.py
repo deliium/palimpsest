@@ -5,6 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
+from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 
 from agents.cognition.reflection import (
     LLMReflectionSelector,
@@ -15,18 +16,30 @@ from agents.cognition.reflection import (
     ReflectionSelectionOutput,
 )
 from agents.models import AgentId
+from llm.contracts import LLMProvider
 from llm.errors import LLMError, LLMErrorCode
-from llm.models import FinishReason, LLMResult, LLMResultMetadata, StructuredOutputMode
+from llm.models import (
+    FinishReason,
+    LLMRequest,
+    LLMResult,
+    LLMResultMetadata,
+    StructuredOutput,
+    StructuredOutputMode,
+)
 from llm.recording.factory import (
     create_filesystem_recording_store,
     wrap_recording_provider,
 )
+from llm.recording.models import ReplayConsumption
 from llm.recording.provider import RecordingMode
 from llm.recording.store import LookupMode
 from simulation.models import RunId
 from simulation.runner import RunnerDependencyFactories
-from simulation.runner_models import RecordingPolicy
+from simulation.runner_models import RecordingPolicy, SimulationRunnerConfig
 from tests.benchmarks.v4_population_parity import canonical_json
+
+if TYPE_CHECKING:
+    from tests.benchmarks.v4_population_profiling import PopulationProbe
 
 _MODEL = "population-reflection-v1"
 _PROBE_OWNER = AgentId("agent-population-probe")
@@ -46,7 +59,30 @@ _PROBE_CANDIDATES = (
 _PROBE_POLICY = ReflectionPolicy(interval_ticks=1, min_gap_ticks=1, allow_provider=True)
 
 
-def runner_provider_binding(config) -> str:
+class _Summary(TypedDict):
+    calls: int
+    errors: int
+    replay_hits: int
+    replay_misses: int
+    upstream_attempts: int
+    adapter_attempt_metadata_total: int
+    call_identity_digest: str
+    usage: dict[str, int] | None
+    usage_reason: str | None
+    external_latency_or_billing: str
+
+
+class _SelectionResult(TypedDict):
+    selected: tuple[str, ...] | None
+    fallback: bool
+    summary: _Summary
+
+
+class _ClosableProvider(LLMProvider, Protocol):
+    async def close(self) -> None: ...
+
+
+def runner_provider_binding(config: SimulationRunnerConfig) -> str:
     """Name the runner's effective provider binding from its declared policy."""
     policy = config.provider.recording_policy
     if policy is RecordingPolicy.DETERMINISTIC_FAKE:
@@ -55,17 +91,24 @@ def runner_provider_binding(config) -> str:
 
 
 class _ReflectionFake:
-    def __init__(self, *, fail=False) -> None:
+    def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
         self.attempts = 0
 
-    async def generate(self, request):
+    async def generate[T: StructuredOutput](
+        self, request: LLMRequest[T]
+    ) -> LLMResult[T]:
         self.attempts += 1
         if self.fail or request.response_model is not ReflectionSelectionOutput:
             raise LLMError(LLMErrorCode.CONFIGURATION, retryable=False)
-        return LLMResult(
-            output=ReflectionSelectionOutput(selected_ids=()),
-            metadata=LLMResultMetadata("population-fake", _MODEL, FinishReason.STOP),
+        return cast(
+            LLMResult[T],
+            LLMResult(
+                output=ReflectionSelectionOutput(selected_ids=()),
+                metadata=LLMResultMetadata(
+                    "population-fake", _MODEL, FinishReason.STOP
+                ),
+            ),
         )
 
     async def close(self) -> None:
@@ -75,11 +118,17 @@ class _ReflectionFake:
 class PopulationProvider:
     """Count actual calls at the injected transport, including swallowed errors."""
 
-    def __init__(self, mode, recording_root, run_id, probe) -> None:
+    def __init__(
+        self,
+        mode: RecordingMode | None,
+        recording_root: Path,
+        run_id: RunId,
+        probe: PopulationProbe,
+    ) -> None:
         self.mode = mode
         self.probe = probe
         self.inner = _ReflectionFake(fail=mode is RecordingMode.REPLAY)
-        self.provider = self.inner
+        self.provider: _ClosableProvider = self.inner
         self.calls = 0
         self.errors = 0
         self.replay_hits = 0
@@ -102,7 +151,7 @@ class PopulationProvider:
                 on_replay_consumed=self._hit,
             )
 
-    def _hit(self, _consumption) -> None:
+    def _hit(self, _consumption: ReplayConsumption) -> None:
         self.replay_hits += 1
 
     @property
@@ -111,7 +160,9 @@ class PopulationProvider:
             provider_factory=lambda _settings, _credentials: self
         )
 
-    async def generate(self, request):
+    async def generate[T: StructuredOutput](
+        self, request: LLMRequest[T]
+    ) -> LLMResult[T]:
         self.calls += 1
         self.call_identity.update(canonical_json(request.context.llm_request_id))
         try:
@@ -130,7 +181,7 @@ class PopulationProvider:
     async def close(self) -> None:
         await self.provider.close()
 
-    def summary(self) -> dict:
+    def summary(self) -> _Summary:
         return {
             "calls": self.calls,
             "errors": self.errors,
@@ -154,7 +205,9 @@ class PopulationProvider:
         }
 
 
-async def select_reflection_probe(provider) -> tuple:
+async def select_reflection_probe(
+    provider: LLMProvider,
+) -> tuple[tuple[str, ...] | None, bool]:
     """One production-selector call over the fixed native-shaped candidate set."""
     return await LLMReflectionSelector(provider).select(
         _PROBE_CANDIDATES,
@@ -164,7 +217,12 @@ async def select_reflection_probe(provider) -> tuple:
     )
 
 
-async def _selector_pass(mode, recording_root: Path, run_id: RunId, probe) -> dict:
+async def _selector_pass(
+    mode: RecordingMode,
+    recording_root: Path,
+    run_id: RunId,
+    probe: PopulationProbe,
+) -> _SelectionResult:
     provider = PopulationProvider(mode, recording_root, run_id, probe)
     try:
         selected, fallback = await select_reflection_probe(provider)
@@ -178,8 +236,8 @@ async def _selector_pass(mode, recording_root: Path, run_id: RunId, probe) -> di
 
 
 async def run_selector_transport_probe(
-    recording_root: Path, run_id: RunId, probe
-) -> dict:
+    recording_root: Path, run_id: RunId, probe: PopulationProbe
+) -> dict[str, object]:
     """Drive the production reflection selector through RECORD then REPLAY.
 
     The runner does not bind an LLM provider under ``deterministic_fake``; this

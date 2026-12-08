@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from types import SimpleNamespace
 
 from experiments.open_ended_benchmark_evidence import (
     OpenEndedBoundaryFacts,
     OpenEndedObservation,
 )
-from experiments.open_ended_benchmark_models import OpenEndedProfile
+from experiments.open_ended_benchmark_models import (
+    OpenEndedAssignment,
+    OpenEndedProfile,
+)
 from experiments.open_ended_benchmark_suite import registry
 
 
-def assignment(case_id: str, variant_id: str = "controlled"):
+def assignment(case_id: str, variant_id: str = "controlled") -> OpenEndedAssignment:
     return next(
         item
         for item in registry().assignments(
@@ -27,7 +31,7 @@ def assignment(case_id: str, variant_id: str = "controlled"):
 
 def observation(
     case_id: str,
-    facts: dict[str, object],
+    facts: Mapping[str, object],
     *,
     ticks: int = 192,
     variant_id: str = "controlled",

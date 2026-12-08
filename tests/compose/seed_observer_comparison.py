@@ -25,7 +25,7 @@ from simulation.runner_models import (
     MortalityMode,
     RunnerPersistenceSpec,
 )
-from world.actions import Move, Talk, Wait
+from world.actions import AgentCommand, Move, Talk, Wait
 from world.communications import origin_utterance
 from world.identifiers import EntityId
 
@@ -37,7 +37,9 @@ class _ComparisonInterventions:
         self._agents = agents
         self._index = {agent_id: index for index, (agent_id, _) in enumerate(agents)}
 
-    def maybe_replace(self, *, tick: int, agent_id: AgentId, proposed_command: object):
+    def maybe_replace(
+        self, *, tick: int, agent_id: AgentId, proposed_command: object
+    ) -> AgentCommand:
         del proposed_command
         index = self._index.get(agent_id)
         if index is None:
@@ -105,9 +107,12 @@ async def _publish(
             )
         if outcome.get("status") != "published":
             raise RuntimeError(f"comparison_publication_failed:{outcome}")
+        boundary = outcome.get("boundary")
+        if not isinstance(boundary, int):
+            raise RuntimeError(f"comparison_publication_missing_boundary:{outcome}")
         return {
             "run_id": run_id,
-            "boundary": int(outcome["boundary"]),
+            "boundary": boundary,
             "objective_revision": outcome.get("objective_revision"),
             "researcher_revision": outcome.get("researcher_revision"),
             "seal_reason": outcome.get("seal_reason"),

@@ -1356,6 +1356,12 @@ func configure_credentials(inspection_token: String, debug_token: String) -> boo
 			multiscale.configure(origin, Callable(self, "_token_for"))
 		multiscale.set_context(run_id, _http_epoch, _credential_generation)
 		multiscale.set_credentials(not _inspection_token.is_empty(), not _debug_token.is_empty())
+		if diplomacy_conflict != null:
+			diplomacy_conflict.configure(origin, Callable(self, "_token_for"))
+			diplomacy_conflict.set_context(run_id, _http_epoch, _credential_generation)
+			diplomacy_conflict.set_credentials(
+				not _inspection_token.is_empty(), not _debug_token.is_empty()
+			)
 	if research_focus != null:
 		research_focus.set_context(run_id, _http_epoch, _credential_generation)
 		civilization.on_credentials_changed(not _inspection_token.is_empty(), not _debug_token.is_empty(), _credential_generation)
@@ -1885,12 +1891,22 @@ func _accept_history_target(tick_value: Variant, immediate: bool, intent_id: Str
 		return
 	if not _history_intent.is_empty():
 		if int(_history_intent.get("tick", -1)) == target and _history_pending.is_empty():
+			ObserverLog.debug(
+				"session", "history_seek_already_inflight tick=%s" % target
+			)
 			return
 		_history_pending = {"tick": target, "intent_id": intent_id}
 		_history_requested_tick = target
 		_emit_history_state()
 		return
 	if not _history_pending.is_empty() and int(_history_pending.get("tick", -1)) == target:
+		if immediate:
+			ObserverLog.debug(
+				"session", "history_seek_pending_dispatch tick=%s" % target
+			)
+			if _history_debounce != null:
+				_history_debounce.stop()
+			_dispatch_history_target()
 		return
 	if target == _history_displayed_tick and _history_state == "ready":
 		return
@@ -2803,6 +2819,10 @@ func _request_path(
 			history.handle_response(meta, null, reason, 0)
 		if str(meta.get("source", "")) == "research_focus" and research_focus != null:
 			research_focus.handle_response(meta, null, reason, 0)
+		if str(meta.get("source", "")) == "generational" and generational != null:
+			generational.handle_response(meta, null, reason, 0)
+		if str(meta.get("source", "")) == "lineage" and private_lineage != null:
+			private_lineage.handle_response(meta, null, reason, 0)
 		elif str(meta.get("source", "")) == "diplomacy_conflict" and diplomacy_conflict != null:
 			diplomacy_conflict.deliver(
 				"diplomacy_conflict", 0, "", int(meta.get("sidecar_serial", -1))

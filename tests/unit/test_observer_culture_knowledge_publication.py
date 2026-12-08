@@ -13,6 +13,7 @@ from simulation.observer_culture_knowledge import (
     CULTURE_KNOWLEDGE_SAMPLE_INTERVAL,
     CultureBoundaryAnchor,
     CultureBoundaryRow,
+    CultureDescriptor,
     CultureDistributionRow,
     CultureKnowledgeAnchorKind,
     CultureKnowledgeAxis,
@@ -46,7 +47,11 @@ _HASH_A = "a" * 64
 _HASH_B = "b" * 64
 _HASH_C = "c" * 64
 _FAMILY = CultureKnowledgeFamily.TECHNOLOGY_DIFFUSION
-_DESCRIPTOR_UNSET = object()
+class _DescriptorUnset:
+    """Sentinel type distinguishing "use the default" from an explicit None."""
+
+
+_DESCRIPTOR_UNSET = _DescriptorUnset()
 
 
 def _boundary_rows(
@@ -105,7 +110,7 @@ def _trait(
     evidence_class: CultureKnowledgeEvidenceClass = (
         CultureKnowledgeEvidenceClass.SUBJECTIVE
     ),
-    descriptor: object | None = _DESCRIPTOR_UNSET,
+    descriptor: CultureDescriptor | _DescriptorUnset | None = _DESCRIPTOR_UNSET,
 ) -> CultureTraitRow:
     return CultureTraitRow(
         id=culture_trait_id(
@@ -121,7 +126,7 @@ def _trait(
         first_boundary=first_boundary,
         descriptor=(
             CultureTechnologyDescriptor(process_code="mill_grain")
-            if descriptor is _DESCRIPTOR_UNSET
+            if isinstance(descriptor, _DescriptorUnset)
             else descriptor
         ),
     )

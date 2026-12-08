@@ -30,6 +30,27 @@ class CollapseViewError(ValueError):
         super().__init__(code)
 
 
+def _int_value(value: object, default: int = 0) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return default
+    return default
+
+
+def _sequence(value: object) -> Sequence[object]:
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        return value
+    return ()
+
+
 def _section(
     *,
     section_id: str,
@@ -64,8 +85,8 @@ def _rows_from_windows(
     rows: list[ResearchReportRow] = []
     for window_index, window in enumerate(windows):
         scope = str(window.get("scope", "run"))
-        start = int(window.get("start_tick", 0))
-        end = int(window.get("end_tick", start))
+        start = _int_value(window.get("start_tick", 0))
+        end = _int_value(window.get("end_tick", start))
         complete = bool(window.get("complete", False))
         axes = window.get("axes")
         if not isinstance(axes, Sequence) or isinstance(axes, (str, bytes)):
@@ -100,8 +121,8 @@ def _rows_from_episodes(
 ) -> tuple[ResearchReportRow, ...]:
     rows: list[ResearchReportRow] = []
     for index, episode in enumerate(episodes):
-        start = int(episode.get("onset_end", 0))
-        end = int(episode.get("last_assessed_end", start))
+        start = _int_value(episode.get("onset_end", 0))
+        end = _int_value(episode.get("last_assessed_end", start))
         rows.append(
             ResearchReportRow(
                 row_id=f"episode-{index:04d}",
@@ -117,7 +138,8 @@ def _rows_from_episodes(
                     (
                         "contributing_axes",
                         ",".join(
-                            str(item) for item in episode.get("contributing_axes", ())
+                            str(item)
+                            for item in _sequence(episode.get("contributing_axes"))
                         ),
                     ),
                 ),

@@ -88,7 +88,9 @@ async def test_durable_culture_publication_and_restart_read(
     )
     assert outcome["status"] == "published", outcome
     assert outcome["boundary"] == 64
-    assert outcome["projections"] >= 1
+    projections = outcome["projections"]
+    assert isinstance(projections, int)
+    assert projections >= 1
 
     reader = create_culture_knowledge_reader(root)
     scopes = reader.list_scopes(run_id.value)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from experiments.open_ended_benchmark_models import OpenEndedQualificationStatus
@@ -23,7 +25,9 @@ _CATEGORIES = (
 )
 
 
-def _rows(status=OpenEndedQualificationStatus.PASSED):
+def _rows(
+    status: OpenEndedQualificationStatus = OpenEndedQualificationStatus.PASSED,
+) -> tuple[QualificationRow, ...]:
     return tuple(
         QualificationRow(
             requirement_id=f"req-{category}",
@@ -122,7 +126,7 @@ def test_duplicate_requirement_and_incomplete_categories_fail_closed() -> None:
         )
 
 
-def test_receipt_roster_round_trip_and_no_clobber(tmp_path) -> None:
+def test_receipt_roster_round_trip_and_no_clobber(tmp_path: Path) -> None:
     from experiments.open_ended_benchmark_qualification import (
         evaluate_qualification,
         load_receipt_roster,

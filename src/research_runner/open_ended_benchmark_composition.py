@@ -128,6 +128,32 @@ def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerC
     return config
 
 
+def _as_int(value: object) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        return int(value)
+    raise TypeError("integer required")
+
+
+def _object_list(value: object) -> list[object]:
+    if isinstance(value, list):
+        return value
+    if isinstance(value, tuple):
+        return list(value)
+    return []
+
+
+def _object_len(value: object) -> int:
+    if isinstance(value, (Mapping, Sequence)) and not isinstance(value, (str, bytes)):
+        return len(value)
+    return 0
+
+
 def _assignment_from_payload(payload: Mapping[str, object]) -> OpenEndedAssignment:
     try:
         return OpenEndedAssignment(
@@ -135,10 +161,10 @@ def _assignment_from_payload(payload: Mapping[str, object]) -> OpenEndedAssignme
             case_id=str(payload["case_id"]),
             variant_id=str(payload["variant_id"]),
             lane=OpenEndedLane(str(payload["lane"])),
-            seed=int(payload["seed"]),
+            seed=_as_int(payload["seed"]),
             execution_policy=OpenEndedExecutionPolicy(str(payload["execution_policy"])),
             fixture_id=str(payload["fixture_id"]),
-            horizon_ticks=int(payload["horizon_ticks"]),
+            horizon_ticks=_as_int(payload["horizon_ticks"]),
             assignment_id=str(payload["assignment_id"]),
         )
     except (KeyError, TypeError, ValueError) as exc:
@@ -365,9 +391,9 @@ def verify_profile(*, root: str, require_complete: bool = False) -> dict[str, ob
         result = store.verify(require_complete=require_complete)
     return {
         "complete": result["complete"],
-        "missing": list(result["missing"]),
-        "incomplete": list(result["incomplete"]),
-        "cells": len(result["cells"]),
+        "missing": _object_list(result["missing"]),
+        "incomplete": _object_list(result["incomplete"]),
+        "cells": _object_len(result["cells"]),
     }
 
 
@@ -377,7 +403,14 @@ def compare_profile(*, root: str) -> dict[str, object]:
     with store.locked():
         manifest = store.load_manifest()
         assignments = _manifest_assignments(manifest)
-        cells = {row["assignment"]["assignment_id"]: row for row in store.list_cells()}
+        cells: dict[str, dict[str, object]] = {}
+        for row in store.list_cells():
+            assignment = row.get("assignment")
+            if not isinstance(assignment, Mapping):
+                continue
+            assignment_id = assignment.get("assignment_id")
+            if isinstance(assignment_id, str):
+                cells[assignment_id] = row
         groups: dict[
             tuple[str, str, str], list[tuple[int, dict[str, object] | None]]
         ] = {}

@@ -7,6 +7,7 @@ import math
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 from tests.benchmarks.v4_population_parity import (
     canonical_json,
@@ -60,16 +61,22 @@ _LOG = logging.getLogger(__name__)
 
 
 def _number(value: object) -> bool:
-    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+    if type(value) is int:
+        return math.isfinite(value) and value >= 0
+    if type(value) is float:
+        return math.isfinite(value) and value >= 0
+    return False
 
 
-def _reading(attempt: dict, worker: dict) -> tuple[dict, list[str]]:
+def _reading(
+    attempt: dict[str, Any], worker: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
     founders = attempt["cell"]["founders"]
     horizon = attempt["cell"]["ticks"]
     lane = PopulationLane(attempt["cell"]["lane"])
     research = lane is PopulationLane.RESEARCH
     floor = (9 * founders + 9) // 10
-    reasons = []
+    reasons: list[str] = []
     ticks = worker["ticks"]
     service = worker["tick_ms"]
     callbacks = worker["callback_ms"]
@@ -152,7 +159,7 @@ def _reading(attempt: dict, worker: dict) -> tuple[dict, list[str]]:
     ):
         reasons.append("research_probe_incomplete")
     rss = attempt["supervisor"].get("rss_peak_bytes")
-    stats = {
+    stats: dict[str, Any] = {
         "warmup_ticks": WARMUP_TICKS,
         "timed_ticks": len(window),
         "service_ms": total,
@@ -211,7 +218,9 @@ def _reading(attempt: dict, worker: dict) -> tuple[dict, list[str]]:
     return stats, reasons
 
 
-def evaluate_tier(attempts: list[tuple[dict, dict | None]]) -> dict:
+def evaluate_tier(
+    attempts: list[tuple[dict[str, Any], dict[str, Any] | None]]
+) -> dict[str, Any]:
     """Evaluate one fixed lane/tier. Driver and offline publication share this."""
     if not attempts:
         raise ValueError("empty_population_tier")
@@ -220,7 +229,9 @@ def evaluate_tier(attempts: list[tuple[dict, dict | None]]) -> dict:
     size = first["founders"]
     if lane not in CAPACITY_LANES or size not in TIERS:
         raise ValueError("diagnostic_cannot_qualify_population_tier")
-    by_key = {}
+    by_key: dict[
+        tuple[Any, Any], tuple[dict[str, Any], dict[str, Any] | None]
+    ] = {}
     for attempt, worker in attempts:
         cell = attempt["cell"]
         key = (cell["seed"], attempt["mode"])
@@ -234,12 +245,12 @@ def evaluate_tier(attempts: list[tuple[dict, dict | None]]) -> dict:
         ):
             raise ValueError("mixed_or_duplicate_population_tier")
         by_key[key] = (attempt, worker)
-    rows = []
+    rows: list[dict[str, Any]] = []
     ran = False
     for seed in SEEDS:
-        readings = {}
-        reasons = {}
-        workers = {}
+        readings: dict[str, dict[str, Any]] = {}
+        reasons: dict[str, list[str]] = {}
+        workers: dict[str, dict[str, Any]] = {}
         for mode in _MODES:
             if (seed, mode) not in by_key:
                 reasons[mode] = ["missing_attempt"]
@@ -260,7 +271,7 @@ def evaluate_tier(attempts: list[tuple[dict, dict | None]]) -> dict:
         )
         if mismatch:
             reasons["parity"] = list(mismatch)
-        ratio = None
+        ratio: float | None = None
         if not mismatch and all(readings.get(mode) for mode in _MODES):
             ratio = (
                 readings["profiled"]["service_ms"] / readings["reference"]["service_ms"]
@@ -294,7 +305,7 @@ def evaluate_tier(attempts: list[tuple[dict, dict | None]]) -> dict:
     }
 
 
-def _verified(root: Path, relative: str, expected: str) -> dict:
+def _verified(root: Path, relative: str, expected: str) -> dict[str, Any]:
     if not isinstance(relative, str):
         raise ValueError("population_artifact_path_invalid")
     fragment = Path(relative)
@@ -309,8 +320,9 @@ def _verified(root: Path, relative: str, expected: str) -> dict:
     return value
 
 
-def build_envelope(manifest_path: Path) -> dict[str, object]:
+def build_envelope(manifest_path: Path) -> dict[str, Any]:
     root = manifest_path.resolve().parent
+    manifest: dict[str, Any]
     manifest, checksum = load_document(manifest_path)
     if manifest["schema"] != MANIFEST_SCHEMA or manifest["thresholds"] != THRESHOLDS:
         raise ValueError("population_manifest_invalid")
@@ -323,7 +335,9 @@ def build_envelope(manifest_path: Path) -> dict[str, object]:
         or digest(canonical_json(manifest["source_files"])) != source_digest
     ):
         raise ValueError("population_manifest_provenance_mismatch")
-    by_id = {}
+    by_id: dict[
+        str, tuple[dict[str, Any], dict[str, Any] | None, str]
+    ] = {}
     for item in manifest["attempts"]:
         attempt = _verified(root, item["path"], item["digest"])
         identity = attempt["cell"]
@@ -347,7 +361,7 @@ def build_envelope(manifest_path: Path) -> dict[str, object]:
             or attempt["mode"] not in (*_MODES, "capture-off")
         ):
             raise ValueError("population_attempt_identity_invalid")
-        worker = None
+        worker: dict[str, Any] | None = None
         if attempt["status"] == "completed":
             if not attempt["measurement_started"]:
                 raise ValueError("population_attempt_unstarted")
@@ -368,7 +382,7 @@ def build_envelope(manifest_path: Path) -> dict[str, object]:
             ):
                 raise ValueError("population_worker_identity_invalid")
         by_id[attempt["id"]] = attempt, worker, item["digest"]
-    paired = set()
+    paired: set[tuple[str, str]] = set()
     for item in manifest["pairs"]:
         pair = _verified(root, item["path"], item["digest"])
         first, second = (pair["reference"], pair["profiled"])
@@ -391,20 +405,22 @@ def build_envelope(manifest_path: Path) -> dict[str, object]:
         ):
             raise ValueError("population_pair_invalid")
         paired.add(key)
-    tiers = []
-    targets = {}
+    tiers: list[dict[str, Any]] = []
+    targets: dict[str, dict[str, object]] = {}
     if manifest["mode"] == "baseline":
         for lane in CAPACITY_LANES:
-            largest = None
-            first_nonqualifying = None
+            largest: int | None = None
+            first_nonqualifying: int | None = None
             for size in TIERS:
-                cases = []
+                cases: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
                 for seed in SEEDS:
                     cell = PopulationCell(lane, size, seed, BASELINE_TICKS)
-                    key = tuple(attempt_path(root, cell, mode).name for mode in _MODES)
-                    if key not in paired:
+                    pair_names = tuple(
+                        attempt_path(root, cell, mode).name for mode in _MODES
+                    )
+                    if pair_names not in paired:
                         raise ValueError("population_required_pair_missing")
-                    cases.extend(by_id[name][:2] for name in key)
+                    cases.extend(by_id[name][:2] for name in pair_names)
                 tier = evaluate_tier(cases)
                 tiers.append(tier)
                 if tier["status"] == "qualified" and first_nonqualifying is None:

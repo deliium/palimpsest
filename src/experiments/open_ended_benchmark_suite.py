@@ -9,6 +9,7 @@ the execution adapter.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -19,6 +20,7 @@ from experiments.open_ended_benchmark_models import (
     OPEN_ENDED_HISTORY_CASE_ID,
     OPEN_ENDED_SUITE_ID,
     OPEN_ENDED_SUITE_VERSION,
+    OpenEndedAssignment,
     OpenEndedAuthority,
     OpenEndedCaseSpec,
     OpenEndedCheckDefinition,
@@ -118,7 +120,7 @@ def _case(
     check_ids = tuple(item.check_id for item in definitions)
     negatives = tuple(item.check_id for item in definitions if item.negative_control)
     if history:
-        variants = (
+        variants: tuple[OpenEndedVariant, ...] = (
             _variant(
                 case_id,
                 "autonomous",
@@ -196,8 +198,8 @@ _AUDIT = OpenEndedSourceKind.AUDIT
 
 _CASE_TABLE: Final[
     tuple[
-        dict[str, object],
-        tuple[_CheckRow, ...],
+        tuple[Mapping[str, object], tuple[_CheckRow, ...]],
+        ...,
     ]
 ] = (
     (
@@ -1283,7 +1285,7 @@ def profile_assignments(
     *,
     case_ids: tuple[str, ...] | None = None,
     seeds: tuple[int, ...] | None = None,
-):
+) -> tuple[OpenEndedAssignment, ...]:
     """Resolve a profile roster with optional closed selectors."""
     from experiments.open_ended_benchmark_models import OpenEndedProfile
 

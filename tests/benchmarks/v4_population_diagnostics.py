@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 
 from experiments.coordinator import materialize_assignments
 from experiments.disaster_scenario import (
@@ -35,6 +37,7 @@ from memory.models import (
 from memory.service import InMemoryMemoryService
 from persistence import create_memory_service
 from simulation.runner import SimulationRunner
+from simulation.runner_models import SimulationRunnerConfig
 from simulation.runner_serialization import runner_config_fingerprint
 from tests.benchmarks.v3_profiling import SqlCounter
 from tests.benchmarks.v4_population_parity import canonical_json, detached_digest
@@ -51,8 +54,12 @@ from tests.unit.test_infrastructure_experiment import _base as infrastructure_ba
 from tests.unit.test_scientific_institutions_scenario import _base as institutions_base
 from tests.unit.test_supply_chain_mechanics import _v56_config as supply_base
 
+# The imported helper fixtures are untyped; bind them through typed aliases.
+_supply_base: Callable[[], SimulationRunnerConfig] = supply_base
+_institutions_base: Callable[[], SimulationRunnerConfig] = institutions_base
 
-async def memory_retrieval(traces: int) -> dict:
+
+async def memory_retrieval(traces: int) -> dict[str, Any]:
     if traces not in (128, 512):
         raise ValueError("unsupported_population_memory_size")
     url = os.environ["PALIMPSEST_TEST_DATABASE_URL"]
@@ -97,7 +104,7 @@ async def memory_retrieval(traces: int) -> dict:
             query_embedding=near,
             limit=8,
         )
-        times = {"memory": [], "postgresql_pgvector": []}
+        times: dict[str, list[float]] = {"memory": [], "postgresql_pgvector": []}
         ordered_digest = None
         with SqlCounter(resources.engine) as counts:
             for _ in range(33):
@@ -106,9 +113,9 @@ async def memory_retrieval(traces: int) -> dict:
                     ("memory", reference),
                     ("postgresql_pgvector", sql),
                 ):
-                    start = perf_counter()
+                    began = perf_counter()
                     result = await service.retrieve(request)
-                    times[name].append((perf_counter() - start) * 1000)
+                    times[name].append((perf_counter() - began) * 1000)
                     results.append(
                         tuple(
                             (hit.trace.memory_id.value, hit.score)
@@ -139,15 +146,15 @@ async def memory_retrieval(traces: int) -> dict:
         await resources.engine.dispose()
 
 
-async def fixture_attribution() -> dict:
+async def fixture_attribution() -> dict[str, Any]:
     definitions = (
-        (supply_chain_scenario(replace(supply_base(), seed=23)), "supply-chain-on"),
+        (supply_chain_scenario(replace(_supply_base(), seed=23)), "supply-chain-on"),
         (
             infrastructure_networks_scenario(replace(infrastructure_base(), seed=23)),
             "infra-treatment",
         ),
         (
-            scientific_institutions_scenario(replace(institutions_base(), seed=23)),
+            scientific_institutions_scenario(replace(_institutions_base(), seed=23)),
             "institutions-combined-v56",
         ),
         (
@@ -158,7 +165,7 @@ async def fixture_attribution() -> dict:
             None,
         ),
     )
-    observations = {}
+    observations: dict[str, Any] = {}
     for definition, condition in definitions:
         assignments = materialize_assignments(definition)
         assignment = (

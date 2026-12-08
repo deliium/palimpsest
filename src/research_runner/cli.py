@@ -51,9 +51,6 @@ from research_runner.causal_intervention_cli import (
 from research_runner.civilization_benchmark_cli import (
     add_civilization_benchmark_parser,
 )
-from research_runner.open_ended_benchmark_cli import (
-    add_open_ended_benchmark_parser,
-)
 from research_runner.composition import (
     build_batch_dependencies,
     build_manifest_store,
@@ -61,6 +58,9 @@ from research_runner.composition import (
 from research_runner.generational_composition import (
     GenerationalExecutionRecipe,
     PostgresHistoricalBoundaryReader,
+)
+from research_runner.open_ended_benchmark_cli import (
+    add_open_ended_benchmark_parser,
 )
 from research_runner.path_dependence_cli import add_path_dependence_parser
 from research_runner.research_audit_cli import add_research_audit_parser

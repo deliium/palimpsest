@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -50,6 +52,7 @@ from simulation.cognitive_lod import (
     CognitiveLodTransition,
 )
 from simulation.models import RunId
+from simulation.persistence import RunControlRepository
 from simulation.runner_models import (
     RUNNER_SCHEMA_VERSION_V64,
     SUPPORTED_RUNNER_SCHEMA_VERSIONS,
@@ -142,7 +145,7 @@ def test_schedule_validation_rejects_invalid_shapes() -> None:
             CognitiveLodTransition(2, CognitiveFidelityLevel.HIGH),
         )
     with pytest.raises(TypeError):
-        CognitiveLodTransition(True, CognitiveFidelityLevel.LOW)  # type: ignore[arg-type]
+        CognitiveLodTransition(True, CognitiveFidelityLevel.LOW)
     with pytest.raises(ValueError, match="invalid_tick"):
         CognitiveLodTransition(-1, CognitiveFidelityLevel.LOW)
     with pytest.raises(ValueError, match="empty_schedule"):
@@ -295,7 +298,9 @@ def test_wire_versions_are_separate_from_domain_bases() -> None:
 
 
 @pytest.mark.parametrize("builder", (_v55_config, _science_config, _v63_config))
-def test_v64_wraps_supported_base_without_changing_base_bytes(builder) -> None:
+def test_v64_wraps_supported_base_without_changing_base_bytes(
+    builder: Callable[[], SimulationRunnerConfig],
+) -> None:
     base = builder()
     base_bytes = encode_runner_config(base)
     wrapped = _wrapped(base)
@@ -485,14 +490,14 @@ async def test_observer_replay_context_matches_wire_schema_version() -> None:
         async def get(self, run_id: object) -> object:
             return self._record
 
-    source = PersistenceObserverReplayContextSource(  # type: ignore[arg-type]
-        _RunControl(RUNNER_SCHEMA_VERSION_V64)
+    source = PersistenceObserverReplayContextSource(
+        cast(RunControlRepository, _RunControl(RUNNER_SCHEMA_VERSION_V64))
     )
     context = await source.read_context("child-lod")
     assert context is not None
 
-    mismatched = PersistenceObserverReplayContextSource(  # type: ignore[arg-type]
-        _RunControl(wrapped.schema_version)
+    mismatched = PersistenceObserverReplayContextSource(
+        cast(RunControlRepository, _RunControl(wrapped.schema_version))
     )
     with pytest.raises(ObserverReplayContextError):
         await mismatched.read_context("child-lod")

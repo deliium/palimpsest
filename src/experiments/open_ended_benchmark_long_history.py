@@ -70,7 +70,8 @@ def _guard(check_id: str, extractor: Extractor) -> Extractor:
 
 
 def _history_horizon(observation: OpenEndedObservation) -> OpenEndedCheckReceipt:
-    ticks = int(observation.fact("history.finalized_ticks") or 0)
+    raw_ticks = observation.fact("history.finalized_ticks")
+    ticks = int(raw_ticks) if isinstance(raw_ticks, (int, str)) else 0
     replay = observation.fact("history.replay_verified") is True
     passed = ticks >= HISTORY_HORIZON_TICKS and replay
     return receipt(

@@ -198,7 +198,7 @@ def build_population_config(cell: PopulationCell) -> SimulationRunnerConfig:
     for index in range(cell.founders):
         owner_id = AgentId(f"agent-pop-{index:04d}")
         body_id = f"body-pop-{index:04d}"
-        inventory = ()
+        inventory: tuple[EntityId, ...] = ()
         if research:
             item = make_item(
                 f"item-pop-{index:04d}",
@@ -216,6 +216,7 @@ def build_population_config(cell: PopulationCell) -> SimulationRunnerConfig:
         bodies.append(body)
         cognition = replace(template.cognition, agent_id=owner_id)
         if research:
+            assert production_catalog is not None
             cognition = replace(
                 cognition,
                 skill_learning_mode=SkillLearningMode.DETERMINISTIC,

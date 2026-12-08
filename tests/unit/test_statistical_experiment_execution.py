@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -28,13 +29,15 @@ from simulation.runner_models import (
     FinalizedTickReceipt,
     RunnerStopPolicy,
     RunnerStopReasonCode,
+    SimulationRunnerConfig,
+    SimulationRunnerResult,
 )
 from simulation.runner_serialization import runner_config_fingerprint
-from world.events import ExperimentResolved
+from world.events import ExperimentResolved, WorldEvent
 from world.identifiers import EntityId
 
 
-def _config(seed: int = 23):
+def _config(seed: int = 23) -> SimulationRunnerConfig:
     bundle = build_reference_scenario(
         seed=seed,
         max_ticks=4,
@@ -76,7 +79,7 @@ def _receipt(tick: int, event_count: int) -> FinalizedTickReceipt:
     )
 
 
-def _experiment_event(tick: int, sequence: int):
+def _experiment_event(tick: int, sequence: int) -> SimpleNamespace:
     details = ExperimentResolved(
         operator="vary_process",
         operand_a_id=EntityId("item-a"),
@@ -116,10 +119,14 @@ def _count(
     return _count_event_endpoint(
         assignment=assignment,
         endpoint=_endpoint(),
-        result=SimpleNamespace(
-            stop_reason=RunnerStopReasonCode.MAX_TICKS, ticks_committed=horizon
+        result=cast(
+            SimulationRunnerResult,
+            SimpleNamespace(
+                stop_reason=RunnerStopReasonCode.MAX_TICKS,
+                ticks_committed=horizon,
+            ),
         ),
-        events=events,
+        events=cast(tuple[WorldEvent, ...], events),
         receipts=receipts,
         horizon=horizon,
     )
@@ -163,8 +170,11 @@ def test_deleted_duplicate_and_out_of_window_events_are_excluded() -> None:
 
 def test_stock_complete_and_partial_coverage() -> None:
     assignment = _assignment()
-    result = SimpleNamespace(
-        stop_reason=RunnerStopReasonCode.MAX_TICKS, ticks_committed=2
+    result = cast(
+        SimulationRunnerResult,
+        SimpleNamespace(
+            stop_reason=RunnerStopReasonCode.MAX_TICKS, ticks_committed=2
+        ),
     )
     complete = SimpleNamespace(
         status=CommonsGovernanceCaptureStatus.COMPLETE,
@@ -234,16 +244,21 @@ def test_stock_complete_and_partial_coverage() -> None:
 
 
 class _FakeEngine:
-    def __init__(self, metadata, events) -> None:
+    def __init__(self, metadata: object, events: object) -> None:
         self._metadata = metadata
         self._events = events
 
-    def export_events(self):
+    def export_events(self) -> SimpleNamespace:
         return SimpleNamespace(metadata=self._metadata, events=self._events)
 
 
 class _FakeRunner:
-    def __init__(self, assignment, result, events) -> None:
+    def __init__(
+        self,
+        assignment: ExperimentAssignment,
+        result: object,
+        events: object,
+    ) -> None:
         self._assignment = assignment
         self._result = result
         self._metadata = SimpleNamespace(
@@ -255,24 +270,30 @@ class _FakeRunner:
         self.engine = _FakeEngine(self._metadata, events)
 
     @classmethod
-    async def from_config(cls, config, run_id):
+    async def from_config(
+        cls, config: SimulationRunnerConfig, run_id: RunId
+    ) -> _FakeRunner:
         raise AssertionError("fake runner is configured per test")
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> _FakeRunner:
         return self
 
-    async def __aexit__(self, exc_type, exc, tb):
+    async def __aexit__(
+        self, exc_type: object, exc: object, tb: object
+    ) -> bool:
         return False
 
-    def final_objective_projection(self):
+    def final_objective_projection(self) -> DetachedObjectiveProjection:
         return DetachedObjectiveProjection(tick=0, revision=0, bodies=())
 
-    async def run(self):
+    async def run(self) -> object:
         return self._result
 
 
 @pytest.mark.asyncio
-async def test_public_executor_true_zero_and_identity_checks(monkeypatch) -> None:
+async def test_public_executor_true_zero_and_identity_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import experiments.statistical_execution as module
 
     assignment = _assignment()
@@ -284,7 +305,9 @@ async def test_public_executor_true_zero_and_identity_checks(monkeypatch) -> Non
     )
     fake = _FakeRunner(assignment, result, ())
 
-    async def from_config(config, run_id):
+    async def from_config(
+        config: SimulationRunnerConfig, run_id: RunId
+    ) -> _FakeRunner:
         return fake
 
     monkeypatch.setattr(_FakeRunner, "from_config", from_config)
@@ -313,7 +336,9 @@ async def test_public_executor_true_zero_and_identity_checks(monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
-async def test_public_executor_incomplete_and_failed_stops(monkeypatch) -> None:
+async def test_public_executor_incomplete_and_failed_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import experiments.statistical_execution as module
 
     assignment = _assignment()
@@ -325,7 +350,9 @@ async def test_public_executor_incomplete_and_failed_stops(monkeypatch) -> None:
     )
     fake = _FakeRunner(assignment, result, ())
 
-    async def from_config(config, run_id):
+    async def from_config(
+        config: SimulationRunnerConfig, run_id: RunId
+    ) -> _FakeRunner:
         return fake
 
     monkeypatch.setattr(_FakeRunner, "from_config", from_config)

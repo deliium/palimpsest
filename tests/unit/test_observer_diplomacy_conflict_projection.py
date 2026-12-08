@@ -180,7 +180,7 @@ def _service(
     facts: ObserverV4Facts | None = None,
     borders: object | None = None,
     evidence: ObserverDiplomacyConflictEvidence | None = None,
-) -> tuple[ObserverDiplomacyConflictReadService, _Observer, _Reader]:
+) -> tuple[ObserverDiplomacyConflictReadService, _Observer, _Reader | None]:
     observer = _Observer(facts)
     reader = _Reader(borders) if borders is not None else None
     service = ObserverDiplomacyConflictReadService(

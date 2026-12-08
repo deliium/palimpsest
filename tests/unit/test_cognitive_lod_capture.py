@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -25,19 +26,22 @@ from simulation.cognitive_lod_evidence import (
 )
 from simulation.memory_finalization import InMemoryPendingFinalizationRepository
 from simulation.models import RunId
+from simulation.run_control import RunnerCrashInjected, RunnerCrashPoint
 from simulation.runner import (
     RunnerConstructionError,
-    RunnerCrashInjected,
-    RunnerCrashPoint,
     RunnerDependencyFactories,
     SimulationRunner,
 )
-from simulation.runner_models import RunnerAttemptStatus, RunnerStopPolicy
+from simulation.runner_models import (
+    RunnerAttemptStatus,
+    RunnerStopPolicy,
+    SimulationRunnerConfig,
+)
 from simulation.runner_serialization import build_runner_result_document
 from tests.unit.test_simulation_runner_e2e import _config
 
 
-def _lod_config(*, max_ticks: int = 3):
+def _lod_config(*, max_ticks: int = 3) -> SimulationRunnerConfig:
     return replace(
         _config(),
         stop_policy=RunnerStopPolicy(max_ticks=max_ticks),
@@ -125,7 +129,7 @@ async def test_sink_failure_is_isolated_from_scientific_execution() -> None:
         config, run_id=RunId("run-lod-broken-sink")
     )
     try:
-        runner.set_cognitive_lod_sink(_BrokenSink())  # type: ignore[arg-type]
+        runner.set_cognitive_lod_sink(_BrokenSink())
         result = await runner.run()
     finally:
         await runner.aclose()
@@ -153,7 +157,9 @@ async def test_prior_start_request_returns_unavailable_after_native_run() -> Non
 
 @pytest.mark.asyncio
 async def test_transitions_do_not_cross_a_captured_evidence_gap() -> None:
-    def _crash(point: RunnerCrashPoint) -> object:
+    def _crash(
+        point: RunnerCrashPoint,
+    ) -> Callable[[RunnerCrashPoint, int | None], None]:
         def _hook(seen: RunnerCrashPoint, _ordinal: int | None) -> None:
             if seen is point:
                 raise RunnerCrashInjected(seen)

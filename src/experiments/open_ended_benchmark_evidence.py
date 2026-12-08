@@ -88,7 +88,7 @@ class OpenEndedObservation:
 
     @property
     def terminal_objective_hash(self) -> str:
-        return self.result.objective_state_hash
+        return self.result.objective_state_hash or ""
 
     def fact(self, key: str) -> object | None:
         return self.case_facts.get(key)
@@ -129,11 +129,17 @@ class OpenEndedBoundarySampler:
             tick = latest.resulting_tick
             objective_hash = latest.objective_state_hash
             event_count = latest.event_count
+        def owner_value(runtime: object) -> str | None:
+            agent_id = getattr(runtime, "agent_id", None)
+            if agent_id is None:
+                return None
+            return str(agent_id.value)
+
         owners = tuple(
             sorted(
-                runtime.agent_id.value
+                value
                 for runtime in runner.runtimes
-                if getattr(runtime, "agent_id", None) is not None
+                if (value := owner_value(runtime)) is not None
             )
         )
         facts = OpenEndedBoundaryFacts(

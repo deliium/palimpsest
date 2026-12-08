@@ -232,53 +232,38 @@ def _symptom_cue_out(
         raise not_found(code="unknown_agent", run_id=run_id)
     observed_tick = int(getattr(view, "tick", -1))
     entity_id = str(getattr(view, "entity_id", "") or "")
-    base = {
-        "run_id": run_id,
-        "tick": tick,
-        "agent_id": str(getattr(view, "agent_id", agent_id) or agent_id),
-        "entity_id": entity_id,
-    }
+    view_agent_id = str(getattr(view, "agent_id", agent_id) or agent_id)
+
+    def unavailable(reason_code: str) -> AgentSymptomCueOut:
+        return AgentSymptomCueOut(
+            run_id=run_id,
+            tick=tick,
+            agent_id=view_agent_id,
+            entity_id=entity_id,
+            availability=AvailabilityOut.UNAVAILABLE,
+            symptom_cue=None,
+            reason_code=reason_code,
+        )
+
     if observed_tick != tick:
-        return AgentSymptomCueOut(
-            **base,
-            availability=AvailabilityOut.UNAVAILABLE,
-            symptom_cue=None,
-            reason_code="stale_tick",
-        )
+        return unavailable("stale_tick")
     if not entity_id:
-        return AgentSymptomCueOut(
-            **base,
-            availability=AvailabilityOut.UNAVAILABLE,
-            symptom_cue=None,
-            reason_code="missing_identity",
-        )
+        return unavailable("missing_identity")
     observation = getattr(view, "observation", None)
     self_body = getattr(observation, "self_body", None)
     if self_body is None:
-        return AgentSymptomCueOut(
-            **base,
-            availability=AvailabilityOut.UNAVAILABLE,
-            symptom_cue=None,
-            reason_code="self_body_unavailable",
-        )
+        return unavailable("self_body_unavailable")
     body_entity_id = str(getattr(self_body, "entity_id", "") or "")
     if body_entity_id != entity_id:
-        return AgentSymptomCueOut(
-            **base,
-            availability=AvailabilityOut.UNAVAILABLE,
-            symptom_cue=None,
-            reason_code="identity_mismatch",
-        )
+        return unavailable("identity_mismatch")
     cue = getattr(self_body, "symptom_cue", None)
     if cue not in (None, "unwell"):
-        return AgentSymptomCueOut(
-            **base,
-            availability=AvailabilityOut.UNAVAILABLE,
-            symptom_cue=None,
-            reason_code="invalid_cue",
-        )
+        return unavailable("invalid_cue")
     return AgentSymptomCueOut(
-        **base,
+        run_id=run_id,
+        tick=tick,
+        agent_id=view_agent_id,
+        entity_id=entity_id,
         availability=availability,
         symptom_cue=cue,
         reason_code=None,

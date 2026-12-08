@@ -137,7 +137,7 @@ var _history_plan_dirty := true
 var _history_pin: Dictionary = {}
 var _history_snapshot := ""
 var _history_owner := ""
-var _history_marker_categories: Array = ["population", "environment", "infrastructure"]
+var _history_marker_categories: Array = ["population", "environment", "infrastructure", "movement"]
 var _history_marker_cursor := ""
 var _history_marker_previous: Array = []
 var _history_markers_disabled := false
@@ -508,6 +508,7 @@ func _ready() -> void:
 	_ui.add_child(_comparison_panel)
 	_comparison_panel.size = Vector2(900, 560)
 	_comparison_panel.position = Vector2(40, 80)
+	_comparison_panel.z_index = 100
 	_comparison_panel.setup(_comparison_source)
 	_comparison_panel.closed.connect(func() -> void: _on_comparison_toggled(false))
 	_compare_button = Button.new()
@@ -2133,6 +2134,7 @@ func _history_descriptors(plan: Dictionary) -> Array:
 					"capability": "inspection",
 					"evidence_class": "OBJECTIVE",
 					"scope_key": "migration:%d" % tick,
+					"cursor_param": "cursor",
 					"expected": {"tick": tick, "layer": "migration"},
 				}
 			)
@@ -2151,6 +2153,7 @@ func _history_descriptors(plan: Dictionary) -> Array:
 						"capability": "debug",
 						"evidence_class": "ANALYTICAL",
 						"scope_key": "%s:%d" % [layer, tick],
+						"cursor_param": "cursor",
 						"expected": {"tick": tick, "layer": layer},
 					}
 				)
@@ -3769,7 +3772,9 @@ func _on_comparison_toggled(enabled: bool) -> void:
 
 func _on_comparison_world_replaced(_state: Variant) -> void:
 	if _comparison_enabled:
-		_on_comparison_toggled(false)
+		_comparison_source.set_context(
+			_session.run_id, _session._http_epoch, _session._credential_generation
+		)
 
 
 func _on_culture_toggled(enabled: bool) -> void:

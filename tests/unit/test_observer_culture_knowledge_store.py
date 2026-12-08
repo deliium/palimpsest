@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from persistence.observer_culture_knowledge_filesystem import (
@@ -108,7 +110,7 @@ def _manifest() -> CultureKnowledgeManifest:
     )
 
 
-def test_durable_round_trip_and_scope_isolation(tmp_path) -> None:
+def test_durable_round_trip_and_scope_isolation(tmp_path: Path) -> None:
     writer = create_culture_knowledge_writer(tmp_path)
     reader = create_culture_knowledge_reader(tmp_path)
     manifest = _manifest()
@@ -138,7 +140,7 @@ def test_durable_round_trip_and_scope_isolation(tmp_path) -> None:
     assert any((tmp_path / "scopes").iterdir())
 
 
-def test_revision_mismatch_and_tamper_fail_closed(tmp_path) -> None:
+def test_revision_mismatch_and_tamper_fail_closed(tmp_path: Path) -> None:
     writer = create_culture_knowledge_writer(tmp_path)
     reader = create_culture_knowledge_reader(tmp_path)
     manifest = _manifest()
@@ -156,7 +158,7 @@ def test_revision_mismatch_and_tamper_fail_closed(tmp_path) -> None:
         )
 
 
-def test_conflicting_boundary_is_rejected(tmp_path) -> None:
+def test_conflicting_boundary_is_rejected(tmp_path: Path) -> None:
     writer = create_culture_knowledge_writer(tmp_path)
     manifest = _manifest()
     writer.publish(manifest)
@@ -178,7 +180,7 @@ def test_conflicting_boundary_is_rejected(tmp_path) -> None:
     )
 
 
-def test_wrong_run_is_rejected(tmp_path) -> None:
+def test_wrong_run_is_rejected(tmp_path: Path) -> None:
     writer = create_culture_knowledge_writer(tmp_path)
     manifest = _manifest()
     writer.publish(manifest)

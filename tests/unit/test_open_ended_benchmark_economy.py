@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from experiments.open_ended_benchmark_economy import extractors
-from experiments.open_ended_benchmark_models import OpenEndedCheckStatus
+from experiments.open_ended_benchmark_models import (
+    OpenEndedCheckReceipt,
+    OpenEndedCheckStatus,
+)
 from tests.unit.open_ended_helpers import observation
 
 
-def _extract(case_id: str, facts: dict[str, object], check_id: str):
+def _extract(
+    case_id: str, facts: Mapping[str, object], check_id: str
+) -> OpenEndedCheckReceipt:
     return extractors()[check_id](observation(case_id, facts))
 
 

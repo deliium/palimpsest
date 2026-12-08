@@ -19,7 +19,8 @@ from agents.cognition.organization_operations_communication import (
     organization_operation_claim_relation,
 )
 from agents.models import AgentId
-from simulation.lifecycle import Tick, TickEventRecord, TickResult
+from simulation.clock import Tick
+from simulation.lifecycle import TickEventRecord, TickResult
 from simulation.organization_politics_evidence import (
     OrganizationPoliticsEvidenceError,
     PoliticsAgencyDeclarationReceipt,

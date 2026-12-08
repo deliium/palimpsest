@@ -11,6 +11,7 @@ from collections import Counter
 from contextlib import AsyncExitStack
 from pathlib import Path
 from time import perf_counter
+from typing import Any, cast
 from unittest.mock import patch
 
 from sqlalchemy import text
@@ -33,7 +34,11 @@ from simulation.run_control import (
     RunLifecycleState,
 )
 from simulation.runner import SimulationRunner
-from simulation.runner_models import RunnerAttemptStatus
+from simulation.runner_models import (
+    RunnerAttemptReceipt,
+    RunnerAttemptStatus,
+    SimulationRunnerResult,
+)
 from simulation.runner_serialization import decode_runner_config, encode_runner_config
 from tests.benchmarks.v3_profiling import SqlCounter
 from tests.benchmarks.v3_supervisor import write_heartbeat
@@ -103,7 +108,7 @@ def load_request(path: Path) -> tuple[PopulationCell, str]:
     return cell, mode
 
 
-def _census(runner: SimulationRunner) -> dict:
+def _census(runner: SimulationRunner) -> dict[str, Any]:
     registered = {row.entity_id for row in runner.engine.ordered_registrations}
     bodies = runner.engine.detached_bodies()
     live = {
@@ -129,7 +134,9 @@ def _census(runner: SimulationRunner) -> dict:
     }
 
 
-async def execute_population(cell: PopulationCell, mode: str, output: Path) -> dict:
+async def execute_population(
+    cell: PopulationCell, mode: str, output: Path
+) -> dict[str, Any]:
     from tests.benchmarks.v4_population_reads import (
         collect_read_evidence,
         observation_oracle,
@@ -138,7 +145,9 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
     started = perf_counter()
     config = build_population_config(cell)
     fixture = cell.manifest(config)
-    fixture["api_create_eligible"] = fixture["config_bytes"] <= MAX_CONFIG_BYTES
+    fixture["api_create_eligible"] = (
+        cast(int, fixture["config_bytes"]) <= MAX_CONFIG_BYTES
+    )
     probe = PopulationProbe(profiled=mode == "profiled")
     settings = None
     resources = None
@@ -204,8 +213,9 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
             recordings = cleanup.enter_context(
                 TemporaryDirectory(prefix="recording-", dir=output)
             )
+            recording_root = Path(recordings)
             provider_probe = await run_selector_transport_probe(
-                Path(recordings), cell.run_id, probe
+                recording_root, cell.run_id, probe
             )
             with (output / "provider_diagnostic.json").open("xb") as stream:
                 stream.write(
@@ -220,7 +230,7 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
                 )
             if cell.lane is PopulationLane.LLM_REPLAY:
                 recorder = PopulationProvider(
-                    RecordingMode.RECORD, recordings, cell.run_id, probe
+                    RecordingMode.RECORD, recording_root, cell.run_id, probe
                 )
                 setup = await SimulationRunner.from_config(
                     config, run_id=cell.run_id, factories=recorder.factories
@@ -234,7 +244,7 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
                 RecordingMode.REPLAY
                 if cell.lane is PopulationLane.LLM_REPLAY
                 else None,
-                recordings,
+                recording_root,
                 cell.run_id,
                 probe,
             )
@@ -248,7 +258,7 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
         run_tick = SimulationRunner.run_tick
         notify = civilization_benchmark_execution._notify
         initial = _census(runner)
-        ticks: list[dict] = []
+        ticks: list[dict[str, Any]] = []
         durations: list[float] = []
         callbacks: dict[int, float] = {}
         live_oracles: dict[int, str] = {}
@@ -269,7 +279,7 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
             cell.lane is PopulationLane.RESEARCH and mode != "capture-off"
         )
 
-        async def measured_tick(current):
+        async def measured_tick(current: SimulationRunner) -> RunnerAttemptReceipt:
             nonlocal first_admission
             if not durations and not ticks:
                 (output / "measurement_started").touch(exist_ok=False)
@@ -327,7 +337,12 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
                 )
             return receipt
 
-        async def measured_notify(current, receipt, observer, failures):
+        async def measured_notify(
+            current: SimulationRunner,
+            receipt: RunnerAttemptReceipt | None,
+            observer: civilization_benchmark_execution.BoundaryObserver | None,
+            failures: list[str],
+        ) -> None:
             began = perf_counter()
             await notify(current, receipt, observer, failures)
             if receipt is not None and receipt.status is RunnerAttemptStatus.FINALIZED:
@@ -363,7 +378,7 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
                     runner,
                     study=CivilizationAnalyticsStudy("population-v1", ("east", "west")),
                 )
-                result = capture.result
+                result = cast(SimulationRunnerResult, capture.result)
             else:
                 capture = None
                 result = await runner.run()
@@ -375,7 +390,7 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
                 runner,
                 capture=capture,
                 resources=resources,
-                settings=settings,
+                settings=cast(Settings, settings),  # None only for memory lanes
                 output=output,
                 probe=probe,
                 live_oracles=live_oracles,
@@ -421,7 +436,7 @@ async def execute_population(cell: PopulationCell, mode: str, output: Path) -> d
 def main() -> int:
     if len(sys.argv) != 2:
         return 2
-    configure_logging(Settings(_env_file=None, log_level=LogLevel.ERROR))
+    configure_logging(Settings(log_level=LogLevel.ERROR))
     _LOG.setLevel(logging.DEBUG)
     request = Path(sys.argv[1]).absolute()
     try:

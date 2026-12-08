@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -118,7 +119,7 @@ def test_research_roster_uses_predeclared_seeds_and_declared_treatments() -> Non
         registry().assignments(OpenEndedProfile.RESEARCH, seeds=(999,))
 
 
-def _error_code(callable_) -> str:
+def _error_code(callable_: Callable[[], object]) -> str:
     with pytest.raises(OpenEndedBenchmarkError) as caught:
         callable_()
     return caught.value.code
@@ -273,7 +274,9 @@ def test_cell_round_trip_and_incomplete_completion_guard() -> None:
         encode_document(cell, schema_id=OPEN_ENDED_CELL_SCHEMA_ID),
         schema_id=OPEN_ENDED_CELL_SCHEMA_ID,
     )
-    assert decoded["assignment"]["assignment_id"] == assignment.assignment_id
+    nested = decoded["assignment"]
+    assert isinstance(nested, dict)
+    assert nested["assignment_id"] == assignment.assignment_id
 
     def _incomplete_complete() -> dict[str, object]:
         return build_cell(

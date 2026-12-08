@@ -38,6 +38,18 @@ const REASON_CODES := [
 	"page_limit",
 	"request_failed",
 	"unsupported",
+	"invalid_json",
+	"run_mismatch",
+	"cursor_mismatch",
+	"layer_mismatch",
+	"window_mismatch",
+	"first_seen_mismatch",
+	"civilization_invalid",
+	"civilization_schema_unsupported",
+	"unavailable",
+	"publication_pending",
+	"boundary_not_captured",
+	"channel_absent",
 ]
 
 

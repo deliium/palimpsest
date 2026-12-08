@@ -45,6 +45,10 @@ var _range: Button
 var _tick: SpinBox
 var _tick_text: LineEdit
 var _tick_seek: Button
+var _tick_seek_start: Button
+var _tick_seek_mid: Button
+var _tick_seek_head: Button
+var _tick_seek_step: Button
 var _generation: OptionButton
 var _generation_first: Button
 var _generation_next: Button
@@ -80,6 +84,7 @@ var _mode_active := false
 
 
 func _ready() -> void:
+	z_index = 110
 	_ensure_layout()
 	set_mode(false)
 	_render()
@@ -102,7 +107,12 @@ func _log_control_rects() -> void:
 		"history_refresh": _refresh,
 		"history_tick": _tick,
 		"history_tick_text": _tick_text,
+		"history_tick_spin_text": _tick.get_line_edit(),
 		"history_seek_tick": _tick_seek,
+		"history_seek_start": _tick_seek_start,
+		"history_seek_mid": _tick_seek_mid,
+		"history_seek_head": _tick_seek_head,
+		"history_seek_step": _tick_seek_step,
 		"history_generation": _generation,
 		"history_generation_first": _generation_first,
 		"history_generation_previous": _generation_previous,
@@ -178,6 +188,13 @@ func _ensure_layout() -> void:
 	var tick_row := HBoxContainer.new()
 	tick_row.name = "TickRow"
 	column.add_child(tick_row)
+	_tick_text = LineEdit.new()
+	_tick_text.name = "TickText"
+	_tick_text.placeholder_text = "tick"
+	_tick_text.tooltip_text = "Type an exact boundary tick"
+	_tick_text.custom_minimum_size = Vector2(90, 0)
+	_tick_text.text_submitted.connect(_on_tick_text_seek)
+	tick_row.add_child(_tick_text)
 	_tick = SpinBox.new()
 	_tick.name = "Tick"
 	_tick.min_value = 0.0
@@ -188,18 +205,31 @@ func _ensure_layout() -> void:
 	_tick.value_changed.connect(_on_tick_scrub)
 	_tick.get_line_edit().text_submitted.connect(func(_text: String) -> void: _on_tick_seek())
 	_tick_row_fill(tick_row, _tick)
-	_tick_text = LineEdit.new()
-	_tick_text.name = "TickText"
-	_tick_text.placeholder_text = "tick"
-	_tick_text.tooltip_text = "Type an exact boundary tick"
-	_tick_text.custom_minimum_size = Vector2(90, 0)
-	_tick_text.text_submitted.connect(func(_value: String) -> void: _on_tick_seek())
-	tick_row.add_child(_tick_text)
 	_tick_seek = Button.new()
 	_tick_seek.name = "SeekTick"
 	_tick_seek.text = "Seek tick"
 	_tick_seek.pressed.connect(_on_tick_seek)
 	tick_row.add_child(_tick_seek)
+	_tick_seek_start = Button.new()
+	_tick_seek_start.name = "SeekStart"
+	_tick_seek_start.text = "Start"
+	_tick_seek_start.pressed.connect(func() -> void: _seek_preset(0))
+	tick_row.add_child(_tick_seek_start)
+	_tick_seek_mid = Button.new()
+	_tick_seek_mid.name = "SeekMid"
+	_tick_seek_mid.text = "Middle"
+	_tick_seek_mid.pressed.connect(func() -> void: _seek_preset(0, true))
+	tick_row.add_child(_tick_seek_mid)
+	_tick_seek_head = Button.new()
+	_tick_seek_head.name = "SeekHead"
+	_tick_seek_head.text = "Head"
+	_tick_seek_head.pressed.connect(func() -> void: _seek_preset(-1))
+	tick_row.add_child(_tick_seek_head)
+	_tick_seek_step = Button.new()
+	_tick_seek_step.name = "SeekStep"
+	_tick_seek_step.text = "Step"
+	_tick_seek_step.pressed.connect(func() -> void: _seek_relative(1))
+	tick_row.add_child(_tick_seek_step)
 
 	var generation_row := HBoxContainer.new()
 	generation_row.name = "GenerationRow"
@@ -232,6 +262,10 @@ func _ensure_layout() -> void:
 		func(_value: String) -> void: _on_generation_text_seek()
 	)
 	generation_row.add_child(_generation_index)
+	# Keep the expanding selector last so text entry and seek buttons stay in
+	# the unobstructed left part of the panel.
+	tick_row.move_child(_tick, tick_row.get_child_count() - 1)
+	generation_row.move_child(_generation, generation_row.get_child_count() - 1)
 	_generation_seek = Button.new()
 	_generation_seek.name = "SeekGeneration"
 	_generation_seek.text = "Seek gen"
@@ -409,9 +443,6 @@ func _bind_existing() -> void:
 	if _range != null:
 		_range.pressed.connect(func() -> void: range_requested.emit())
 	_tick = get_node_or_null("Column/TickRow/Tick") as SpinBox
-	_tick_text = get_node_or_null("Column/TickRow/TickText") as LineEdit
-	if _tick_text != null and not _tick_text.text_submitted.is_connected(_on_tick_seek):
-		_tick_text.text_submitted.connect(func(_value: String) -> void: _on_tick_seek())
 	if _tick != null and not _tick.value_changed.is_connected(_on_tick_scrub):
 		_tick.value_changed.connect(_on_tick_scrub)
 	_tick_seek = get_node_or_null("Column/TickRow/SeekTick") as Button
@@ -860,13 +891,44 @@ func _on_tick_seek() -> void:
 	if _updating or _model == null or not _model.has_head():
 		return
 	var tick := int(_tick.value)
-	if _tick_text != null and _tick_text.text.strip_edges() != "":
-		tick = int(_tick_text.text.strip_edges())
 	if not _model.in_range(tick):
 		set_status("Tick outside the pinned range")
 		return
 	ObserverLog.debug("ui", "history_intent action=tick tick=%s" % tick)
 	tick_seek_requested.emit(tick)
+
+
+func _on_tick_text_seek(value: String) -> void:
+	var text := value.strip_edges()
+	if not text.is_valid_int():
+		set_status("Enter an exact boundary tick")
+		return
+	_tick.value = float(int(text))
+	_on_tick_seek()
+
+
+func _seek_relative(delta: int) -> void:
+	if _model == null or not _model.has_head():
+		return
+	var tick := int(_tick.value) + delta
+	if _model.in_range(tick):
+		_tick.value = float(tick)
+		ObserverLog.debug("ui", "history_intent action=tick tick=%s" % tick)
+		tick_seek_requested.emit(tick)
+
+
+func _seek_preset(offset: int, middle: bool = false) -> void:
+	if _model == null or not _model.has_head():
+		return
+	var tick := _model.head
+	if middle:
+		tick = int(_model.head / 2)
+	elif offset >= 0:
+		tick = offset
+	if _model.in_range(tick):
+		_tick.value = float(tick)
+		ObserverLog.debug("ui", "history_intent action=tick tick=%s" % tick)
+		tick_seek_requested.emit(tick)
 
 
 func _on_generation_selected(index: int) -> void:

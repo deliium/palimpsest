@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -28,6 +29,7 @@ from simulation.runner_models import (
     AgentCognitionSpec,
     AgentRunnerSpec,
     SimulationRunnerConfig,
+    SimulationRunnerResult,
     V4CapabilityFlags,
     WorldScenarioSpec,
 )
@@ -149,8 +151,10 @@ async def test_lineage_capture_off_on_parity_on_representative_config() -> None:
         on_fp = _history_fingerprint(on_runner)
     assert on.status == "complete"
     assert on.snapshot is not None
-    assert on.result.ticks_committed == off.result.ticks_committed
-    assert on.result.stop_reason == off.result.stop_reason
-    assert on.result.objective_state_hash == off.result.objective_state_hash
-    assert on.result.cognition_counters == off.result.cognition_counters
+    on_result = cast(SimulationRunnerResult, on.result)
+    off_result = cast(SimulationRunnerResult, off.result)
+    assert on_result.ticks_committed == off_result.ticks_committed
+    assert on_result.stop_reason == off_result.stop_reason
+    assert on_result.objective_state_hash == off_result.objective_state_hash
+    assert on_result.cognition_counters == off_result.cognition_counters
     assert on_fp == off_fp

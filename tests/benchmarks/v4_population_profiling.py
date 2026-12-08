@@ -5,10 +5,12 @@ from __future__ import annotations
 import inspect
 import math
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from functools import wraps
 from time import perf_counter
+from typing import Any
 from unittest.mock import patch
 
 from agents.cognition.loop import CognitiveLoop
@@ -16,11 +18,17 @@ from memory.reconstruction import DeterministicMemoryReconstructor
 from memory.service import InMemoryMemoryService
 from persistence.runner_sqlalchemy import SqlAlchemyPendingFinalizationRepository
 from persistence.sqlalchemy import SqlAlchemyTickJournalRepository
-from simulation.agent_runtime import AgentRuntime, PreparedObservation
+from simulation.agent_runtime import (
+    AgentRuntime,
+    AgentRuntimeStatus,
+    AgentStepResult,
+    PreparedObservation,
+)
 from simulation.engine import WorldEngine
-from simulation.run_control import AgentRuntimeStatus
+from simulation.lifecycle import TickToken
 from simulation.service import PersistentSimulationService
 from social.service import InMemoryRelationshipService
+from world.observations import Observation
 
 SAMPLE_CAP = 64
 
@@ -121,7 +129,7 @@ class PopulationProbe:
         self.counters: Counter[str] = Counter()
 
     @contextmanager
-    def measure(self, name: str):
+    def measure(self, name: str) -> Iterator[None]:
         if name not in _SPANS:
             raise ValueError("unknown_population_span")
         started = perf_counter()
@@ -132,10 +140,12 @@ class PopulationProbe:
                 (perf_counter() - started) * 1000
             )
 
-    def wrap(self, stack, target, attribute: str, name: str) -> None:
+    def wrap(
+        self, stack: ExitStack, target: object, attribute: str, name: str
+    ) -> None:
         original = getattr(target, attribute)
 
-        def count_result(result):
+        def count_result(result: Any) -> Any:
             if name == "social.snapshot":
                 self.counters["relationship_snapshot_edges"] += len(result)
             elif name == "social.revise":
@@ -147,7 +157,7 @@ class PopulationProbe:
         if inspect.iscoroutinefunction(original):
 
             @wraps(original)
-            async def async_wrapper(*args, **kwargs):
+            async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 if name == "persistence.journal_append":
                     request = args[1] if len(args) > 1 else kwargs["request"]
                     self.counters["journal_events"] += len(request.events)
@@ -163,7 +173,7 @@ class PopulationProbe:
         else:
 
             @wraps(original)
-            def sync_wrapper(*args, **kwargs):
+            def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
                 with self.measure(name):
                     return count_result(original(*args, **kwargs))
 
@@ -171,11 +181,16 @@ class PopulationProbe:
         stack.enter_context(patch.object(target, attribute, wrapper))
 
     @contextmanager
-    def install(self):
+    def install(self) -> Iterator[ExitStack]:
         original = AgentRuntime.prepare_observation
 
         @wraps(original)
-        async def prepare(runtime, observation, *, token):
+        async def prepare(
+            runtime: AgentRuntime,
+            observation: Observation,
+            *,
+            token: TickToken,
+        ) -> PreparedObservation | AgentStepResult:
             key = (observation.tick, runtime.agent_id.value)
             terminal = runtime.status is AgentRuntimeStatus.TERMINAL
             if terminal:

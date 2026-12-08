@@ -142,6 +142,9 @@ func on_frame(frame: Variant, epoch: int, credential_generation: int) -> void:
 	cursor = descriptor
 	stale = false
 	_generation += 1
+	_inflight.clear()
+	_queued.clear()
+	_pending.clear()
 	_clear_demographics("loading")
 	pages = []
 	agent_rows.clear()

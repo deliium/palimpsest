@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from tests.unit.open_ended_helpers import assignment
@@ -32,7 +33,7 @@ from research_runner.open_ended_benchmark_store import OpenEndedBenchmarkStore
 pytestmark = pytest.mark.integration
 
 
-def test_native_objective_witness_and_audit_replay(tmp_path) -> None:
+def test_native_objective_witness_and_audit_replay(tmp_path: Path) -> None:
     base = next(
         item.runner_config
         for item in regional_migration_scenario(seed=23, max_ticks=2).conditions
@@ -52,7 +53,7 @@ def test_native_objective_witness_and_audit_replay(tmp_path) -> None:
     assert cell["terminal_digest"] == first.terminal_objective_hash
 
 
-def test_store_round_trip_and_tamper_rejection(tmp_path) -> None:
+def test_store_round_trip_and_tamper_rejection(tmp_path: Path) -> None:
     items = registry().assignments(
         OpenEndedProfile.MECHANISM, case_ids=("organization-growth",)
     )

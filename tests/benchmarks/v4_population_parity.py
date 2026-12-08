@@ -9,6 +9,7 @@ from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from enum import Enum
 from hashlib import sha256
+from typing import Any
 
 from simulation.runner_serialization import (
     build_runner_result_document,
@@ -32,7 +33,7 @@ def digest(data: bytes) -> str:
     return sha256(data).hexdigest()
 
 
-def _typed_value(value):
+def _typed_value(value: object) -> object:
     """Encode native detached DTOs for which no public wire codec is provided."""
     if isinstance(value, Enum):
         return ["enum", type(value).__qualname__, _typed_value(value.value)]
@@ -68,7 +69,9 @@ def detached_digest(value: object) -> str:
     return digest(canonical_json(_typed_value(value)))
 
 
-async def fingerprint_population_outcome(runner, result, ticks: list[dict]) -> dict:
+async def fingerprint_population_outcome(
+    runner: Any, result: object, ticks: list[dict[str, object]]
+) -> dict[str, object]:
     checkpoint = runner.export_runtime_checkpoint()
     research = await runner.export_finalized_research_boundary()
     expected = {reg.agent_id for reg in runner.engine.ordered_registrations}
@@ -109,7 +112,9 @@ async def fingerprint_population_outcome(runner, result, ticks: list[dict]) -> d
     }
 
 
-def compare_population_twins(reference: dict, profiled: dict) -> tuple[str, ...]:
+def compare_population_twins(
+    reference: Mapping[str, object], profiled: Mapping[str, object]
+) -> tuple[str, ...]:
     """Return only field names; never report divergent world or owner payloads."""
     mismatches = []
     if reference["mode"] != "reference" or profiled["mode"] != "profiled":
@@ -196,8 +201,8 @@ def compare_population_replay(
 
 
 def compare_population_science(
-    first: dict, second: dict, *, cross_backend: bool = False
-):
+    first: Mapping[str, Any], second: Mapping[str, Any], *, cross_backend: bool = False
+) -> tuple[str, ...]:
     """Compare capture twins or V3 backend twins with only the known exclusion."""
     first_science, second_science = first["science"], second["science"]
     if cross_backend and (

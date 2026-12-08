@@ -182,9 +182,13 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     result = composition.verify_profile(
         root=args.root, require_complete=bool(args.require_complete)
     )
+    missing = result.get("missing")
+    incomplete = result.get("incomplete")
+    missing_count = len(missing) if isinstance(missing, (list, tuple)) else 0
+    incomplete_count = len(incomplete) if isinstance(incomplete, (list, tuple)) else 0
     print(
         f"complete={result['complete']} cells={result['cells']} "
-        f"missing={len(result['missing'])} incomplete={len(result['incomplete'])}"
+        f"missing={missing_count} incomplete={incomplete_count}"
     )
     return 0 if result["complete"] or not args.require_complete else 1
 

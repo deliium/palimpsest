@@ -37,6 +37,8 @@ func _on_apply() -> void:
 	apply_requested.emit(_inspection.text, _debug.text)
 	_inspection.text = ""
 	_debug.text = ""
+	_inspection.release_focus()
+	_debug.release_focus()
 	_apply.release_focus()
 	ObserverLog.debug("acceptance", "credentials_inputs_cleared")
 

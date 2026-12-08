@@ -12,6 +12,7 @@ from experiments.observer_v4_anchor_publication import (
 )
 from simulation.clock import Tick
 from simulation.models import RunId
+from simulation.persistence import TickCommit
 from simulation.run_control import RunLifecycleState
 from tests.unit.test_observer_replay import RUN_ID, _commit, _move_and_wait
 
@@ -41,7 +42,7 @@ class _RunControl:
 
 
 class _Replay:
-    def __init__(self, commits: tuple[object, ...], *, head_tick: int = 1) -> None:
+    def __init__(self, commits: tuple[TickCommit, ...], *, head_tick: int = 1) -> None:
         self.commits = commits
         self.head_tick = head_tick
         self.last_commit_hash = commits[-1].commit_hash if commits else None

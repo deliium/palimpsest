@@ -30,6 +30,7 @@ from tests.simulation_helpers import (
     make_weather,
 )
 from world.identifiers import EntityId
+from world.models import Location
 from world.values import ResourceKind
 
 FIDELITY_FIXTURE_ID: Final[str] = "v4-open-ended-fidelity-v1"
@@ -71,7 +72,7 @@ class FidelityArm:
             raise ValueError("invalid_fidelity_family")
 
 
-def _locations(founders: int) -> tuple[object, ...]:
+def _locations(founders: int) -> tuple[Location, ...]:
     capacity = founders + 8
     return tuple(
         make_location(

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
 from agents.cognition.fidelity import CognitiveFidelityLevel
+from agents.cognition.theory_of_mind import TheoryOfMind
 from simulation.branch_service import rematerialize_snapshot
 from simulation.clock import Tick
 from simulation.cognitive_lod import (
@@ -49,6 +51,8 @@ async def test_transitions_keep_owner_runtime_and_state_monotone() -> None:
         runtime = runner._runtimes[0]
         agent_object = runtime._agent
         memory_count = len(runtime._memory_reader.snapshot())
+        resolver = runner._cognitive_lod_resolver
+        assert resolver is not None
         for tick in range(4):
             receipt = await runner.run_tick()
             assert receipt.submission_count == 1
@@ -58,9 +62,7 @@ async def test_transitions_keep_owner_runtime_and_state_monotone() -> None:
             current = len(runtime._memory_reader.snapshot())
             assert current >= memory_count
             memory_count = current
-            directive = runner._cognitive_lod_resolver.directive_for(
-                runtime.agent_id, tick
-            )
+            directive = resolver.directive_for(runtime.agent_id, tick)
             assert directive.level is (
                 CognitiveFidelityLevel.HIGH,
                 CognitiveFidelityLevel.LOW,
@@ -138,7 +140,7 @@ async def test_held_ticks_keep_stored_theory_of_mind_and_audit_extent() -> None:
     try:
         runtime = runner._runtimes[0]
         await runner.run_tick()  # tick 0 HIGH
-        stored = runtime._theory_of_mind
+        stored = cast(TheoryOfMind, runtime._theory_of_mind)
         audits = len(runtime._mind_audits)
         assert stored is not None
         assert audits == 1

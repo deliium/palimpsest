@@ -101,8 +101,10 @@ def _market_gatherings(observation: OpenEndedObservation) -> OpenEndedCheckRecei
 def _market_prices(observation: OpenEndedObservation) -> OpenEndedCheckReceipt:
     prices = fact_sequence(observation, "economy.owner_price_expectations")
     distinct_owners = distinct(
-        (str(item.get("owner_id", "")) if isinstance(item, Mapping) else str(item))
-        for item in prices
+        tuple(
+            str(item.get("owner_id", "")) if isinstance(item, Mapping) else str(item)
+            for item in prices
+        )
     )
     passed = len(distinct_owners) >= 2
     return receipt(

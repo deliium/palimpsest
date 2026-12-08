@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from analysis.observer_economy_flows import build_observer_economy_flows
 from analysis.supply_chain_events import SupplyRecipeSpec
-from world.events import Given, ItemCrafted, ResourceHarvested
+from world.events import Given, ItemCrafted, ResourceHarvested, WorldEvent
 from world.identifiers import EntityId, EventId, RecipeId
 
 pytestmark = pytest.mark.unit
@@ -22,15 +23,18 @@ def _event(
     sequence: int = 0,
     origin: str | None = "loc-a",
     actor: str = "body-a",
-):
-    return SimpleNamespace(
-        event_id=EventId(token),
-        tick=tick,
-        sequence=sequence,
-        actor_id=EntityId(actor),
-        details=details,
-        occurrence=SimpleNamespace(
-            origin_location_id=None if origin is None else EntityId(origin)
+) -> WorldEvent:
+    return cast(
+        WorldEvent,
+        SimpleNamespace(
+            event_id=EventId(token),
+            tick=tick,
+            sequence=sequence,
+            actor_id=EntityId(actor),
+            details=details,
+            occurrence=SimpleNamespace(
+                origin_location_id=None if origin is None else EntityId(origin)
+            ),
         ),
     )
 
@@ -44,7 +48,7 @@ def _harvest(
     sequence: int = 0,
     origin: str | None = "loc-a",
     success: bool = True,
-):
+) -> WorldEvent:
     return _event(
         token,
         ResourceHarvested(
@@ -69,7 +73,7 @@ def _craft(
     tick: int = 0,
     sequence: int = 0,
     origin: str | None = "loc-a",
-):
+) -> WorldEvent:
     return _event(
         token,
         ItemCrafted(
@@ -91,7 +95,7 @@ def _gift(
     tick: int = 0,
     sequence: int = 0,
     origin: str | None = "loc-b",
-):
+) -> WorldEvent:
     return _event(
         token,
         Given(recipient_id=EntityId("body-b"), item_id=EntityId(item)),

@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
-from experiments.collapse_recovery_capture import run_with_collapse_recovery_capture
-from experiments.coordinator import materialize_assignments
+from experiments.collapse_recovery_capture import (
+    CollapseCaptureResult,
+    run_with_collapse_recovery_capture,
+)
+from experiments.coordinator import ExperimentAssignment, materialize_assignments
 from experiments.disaster_scenario import (
     bind_disasters_experiment_runner,
     disasters_arbiter,
@@ -15,7 +19,11 @@ from experiments.disaster_scenario import (
 )
 from simulation.engine import WorldEngine
 from simulation.runner import RunnerDependencyFactories, SimulationRunner
-from simulation.runner_models import MortalityMode, RunnerStopPolicy
+from simulation.runner_models import (
+    MortalityMode,
+    RunnerStopPolicy,
+    SimulationRunnerResult,
+)
 from tests.fakes.resilience_disaster_fixture import (
     drought_schedule_entry,
     drought_stock_base,
@@ -24,7 +32,9 @@ from tests.fakes.resilience_disaster_fixture import (
 pytestmark = pytest.mark.unit
 
 
-async def _bind_and_capture(assignment, *, capture: bool):
+async def _bind_and_capture(
+    assignment: ExperimentAssignment, *, capture: bool
+) -> CollapseCaptureResult:
     config = assignment.runner_config
     runner = await SimulationRunner.from_config(
         config,
@@ -55,13 +65,15 @@ async def test_drought_capture_on_off_parity() -> None:
     assert off.report is None
     assert on.status in {"captured", "sealed"}
     assert on.report is not None
-    assert on.result.ticks_committed == off.result.ticks_committed
-    assert on.result.stop_reason == off.result.stop_reason
-    assert on.result.run_id == off.result.run_id
-    assert on.result.objective_state_hash == off.result.objective_state_hash
-    assert on.result.cognition_counters == off.result.cognition_counters
+    off_result = cast(SimulationRunnerResult, off.result)
+    on_result = cast(SimulationRunnerResult, on.result)
+    assert on_result.ticks_committed == off_result.ticks_committed
+    assert on_result.stop_reason == off_result.stop_reason
+    assert on_result.run_id == off_result.run_id
+    assert on_result.objective_state_hash == off_result.objective_state_hash
+    assert on_result.cognition_counters == off_result.cognition_counters
     # Short relative to 32-tick windows: complete windows absent or censored.
-    assert on.report.captured_through == on.result.ticks_committed
+    assert on.report.captured_through == on_result.ticks_committed
     assert all(
         (not window["complete"]) or window["end_tick"] <= on.report.captured_through
         for window in on.report.windows
@@ -124,7 +136,7 @@ async def test_injected_report_failure_preserves_run_result(
     definition = disasters_scenario(base, treatment_entry=entry)
     assignment = materialize_assignments(definition)[1]
 
-    def _boom(*_args, **_kwargs):
+    def _boom(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("forced report failure")
 
     monkeypatch.setattr(
@@ -135,5 +147,7 @@ async def test_injected_report_failure_preserves_run_result(
     failed = await _bind_and_capture(assignment, capture=True)
     assert failed.status == "report_failed"
     assert failed.report is None
-    assert failed.result.ticks_committed == off.result.ticks_committed
-    assert failed.result.objective_state_hash == off.result.objective_state_hash
+    failed_result = cast(SimulationRunnerResult, failed.result)
+    off_result = cast(SimulationRunnerResult, off.result)
+    assert failed_result.ticks_committed == off_result.ticks_committed
+    assert failed_result.objective_state_hash == off_result.objective_state_hash

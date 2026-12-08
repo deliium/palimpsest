@@ -144,10 +144,11 @@ class OpenEndedBenchmarkStore:
             self._paths.manifest,
             encode_document(decoded, schema_id=OPEN_ENDED_MANIFEST_SCHEMA_ID),
         )
+        assignments = decoded.get("assignments")
         _LOG.info(
             "open_ended_manifest_published root=%s assignments=%s",
             self._paths.root,
-            len(decoded.get("assignments", [])),
+            len(assignments) if isinstance(assignments, list) else 0,
         )
 
     def load_manifest(self) -> dict[str, object]:
@@ -289,13 +290,13 @@ class OpenEndedBenchmarkStore:
             assignment_id = row.get("assignment_id")
             if not isinstance(assignment_id, str):
                 raise OpenEndedStoreIntegrity("invalid_manifest_assignment")
-            cell = retained.get(assignment_id)
-            if cell is None:
+            retained_cell = retained.get(assignment_id)
+            if retained_cell is None:
                 missing.append(assignment_id)
                 continue
-            if cell.get("execution_status") != "completed":
+            if retained_cell.get("execution_status") != "completed":
                 incomplete.append(assignment_id)
-            elif cell.get("evidence") != "complete":
+            elif retained_cell.get("evidence") != "complete":
                 incomplete.append(assignment_id)
         if require_complete and (missing or incomplete):
             raise OpenEndedStoreIntegrity("incomplete_selection")

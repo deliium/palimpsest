@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 import uuid
 from pathlib import Path
 from typing import Any, cast
@@ -130,7 +131,9 @@ def _catalogue(
         timeout=30.0,
     )
     assert response.status_code == 200, response.text
-    return response.json()
+    payload = response.json()
+    assert isinstance(payload, dict)
+    return cast(dict[str, Any], payload)
 
 
 def test_v463_browser_comparison(
@@ -281,18 +284,36 @@ def test_v463_browser_comparison(
             console, page, lambda text: "control id=comparison_run_b" in text
         )
 
+        def settle() -> None:
+            last = len(console)
+            stable = time.monotonic()
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                page.wait_for_timeout(100)
+                if len(console) != last:
+                    last = len(console)
+                    stable = time.monotonic()
+                elif (time.monotonic() - stable) >= 0.4:
+                    return
+
         def click_control(control_id: str) -> None:
+            settle()
             rect = _controls(console)[control_id]
             page.mouse.click(
                 rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
             )
 
         def set_text(control_id: str, value: str) -> None:
-            click_control(control_id)
+            settle()
+            rect = _controls(console)[control_id]
+            page.mouse.click(
+                rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
+            )
             page.keyboard.press("Control+A")
             page.keyboard.type(value)
             page.keyboard.press("Enter")
             page.keyboard.press("Tab")
+            page.wait_for_timeout(100)
 
         def wait_request(predicate: Any, label: str) -> None:
             for _ in range(100):
@@ -333,8 +354,8 @@ def test_v463_browser_comparison(
             "same-run pair",
         )
 
-        set_text("comparison_start", "0")
-        set_text("comparison_end", "64")
+        set_text("comparison_start_text", "0")
+        set_text("comparison_end_text", "64")
         click_control("comparison_refresh")
         wait_request(
             lambda query: str(query.get("end", [""])[0]) == "64",

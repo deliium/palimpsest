@@ -134,7 +134,7 @@ def _start_sampling(page: Any) -> None:
 
 
 def _stop_sampling(page: Any) -> dict[str, Any]:
-    return page.evaluate(
+    probe = page.evaluate(
         """() => {
             const probe = window.__obsProbe;
             probe.sampling = false;
@@ -146,6 +146,8 @@ def _stop_sampling(page: Any) -> dict[str, Any]:
             };
         }"""
     )
+    assert isinstance(probe, dict)
+    return probe
 
 
 def _sample(page: Any, duration_ms: int) -> dict[str, Any]:
@@ -382,10 +384,15 @@ def _measure_burst(
     raf_values = [float(value) for value in probe["raf"]]
     raf_p95 = _p95(raf_values)
     sends = trace.sent - sent_before
-    rate = sends / elapsed if elapsed > 0 else 0.0
+    observed_rate = sends / elapsed if elapsed > 0 else 0.0
     ack_p95 = _p95(ack_samples) if ack_samples else 0.0
     if gates:
-        assert rate >= MINIMUM_ACCEPTED_RATE, (label, rate, sends, elapsed)
+        assert observed_rate >= MINIMUM_ACCEPTED_RATE, (
+            label,
+            observed_rate,
+            sends,
+            elapsed,
+        )
         assert raf_p95 <= RAF_P95_TARGET_MS, (label, raf_p95, raf_values[-20:])
         assert max(raf_values, default=0.0) <= PROGRESS_GAP_TARGET_MS, label
         assert convergence <= ADOPTION_TARGET_SECONDS, (label, convergence)
@@ -395,7 +402,7 @@ def _measure_burst(
     return {
         "label": label,
         "events": int(expected["count"]),
-        "rate": rate,
+        "rate": observed_rate,
         "raf_p95": raf_p95,
         "raf_max": max(raf_values, default=0.0),
         "ack_p95": ack_p95,

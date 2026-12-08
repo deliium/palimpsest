@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from time import sleep
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -24,6 +25,7 @@ from simulation.agent_runtime import (
     AgentRuntimeStatus,
     PreparedObservation,
 )
+from simulation.lifecycle import TickToken
 from simulation.models import RunId
 from simulation.runner_serialization import encode_runner_config, scenario_fingerprint
 from tests.benchmarks.v3_supervisor import read_heartbeat_boundary, write_heartbeat
@@ -74,11 +76,14 @@ from tests.benchmarks.v4_population_workloads import (
     build_population_config,
 )
 from world.lifecycle import resolve_lifecycle_stage
+from world.observations import Observation
 
 
 @pytest.mark.parametrize("founders,ticks", [(32, 64), *((size, 128) for size in TIERS)])
 @pytest.mark.parametrize("lane", CAPACITY_LANES)
-def test_fixture_roster_regions_stocks_and_age_edges(lane, founders, ticks):
+def test_fixture_roster_regions_stocks_and_age_edges(
+    lane: PopulationLane, founders: int, ticks: int
+) -> None:
     cell = PopulationCell(lane, founders, 23, ticks)
     config = build_population_config(cell)
     scenario = config.scenario
@@ -105,9 +110,11 @@ def test_fixture_roster_regions_stocks_and_age_edges(lane, founders, ticks):
             for row in resources
         )
     assert len(scenario.items) == (founders if lane is PopulationLane.RESEARCH else 0)
+    assert config.regions_migration is not None
     assert len(config.regions_migration.regions) == 2
     assert len(config.regions_migration.routes) == 1
     lifecycle = config.population_lifecycle
+    assert lifecycle is not None
     assert lifecycle.lifespan_ticks == 4 * ticks
     assert resolve_lifecycle_stage(5, lifecycle.stage_thresholds).value == "juvenile"
     assert resolve_lifecycle_stage(6, lifecycle.stage_thresholds).value == "adult"
@@ -116,10 +123,11 @@ def test_fixture_roster_regions_stocks_and_age_edges(lane, founders, ticks):
         == "adult"
     )
     assert not config.stop_policy.stop_on_all_agents_terminal
+    assert config.generational_run is not None
     assert not config.generational_run.stop_on_extinction
 
 
-def test_closed_lanes_determinism_and_same_config_provider_pair():
+def test_closed_lanes_determinism_and_same_config_provider_pair() -> None:
     core = PopulationCell(PopulationLane.CORE, 32, 23, 64)
     config = build_population_config(core)
     durable = build_population_config(replace(core, lane=PopulationLane.DURABLE))
@@ -140,10 +148,12 @@ def test_closed_lanes_determinism_and_same_config_provider_pair():
     with pytest.raises(ValueError, match="size_or_horizon"):
         PopulationCell(PopulationLane.LLM_REPLAY, 256, 23, 128)
     with pytest.raises(ValueError, match="invalid_population_cell_numbers"):
-        PopulationCell(PopulationLane.CORE, 128.0, 23, 128)
+        PopulationCell(PopulationLane.CORE, cast(int, 128.0), 23, 128)
 
 
-def test_canonical_request_is_closed_and_sealing_does_not_clobber(tmp_path):
+def test_canonical_request_is_closed_and_sealing_does_not_clobber(
+    tmp_path: Path,
+) -> None:
     cell = PopulationCell(PopulationLane.CORE, 32, 23, 64)
     path = tmp_path / "request.json"
     request = {**cell.identity(), "schema": REQUEST_SCHEMA, "mode": "reference"}
@@ -159,7 +169,7 @@ def test_canonical_request_is_closed_and_sealing_does_not_clobber(tmp_path):
         load_request(malformed)
 
 
-def test_database_name_is_guarded_and_preserves_random_suffix():
+def test_database_name_is_guarded_and_preserves_random_suffix() -> None:
     safe = "postgresql+asyncpg://test@localhost/" + "palimpsest_test_" + "x" * 44
     left, right = disposable_database_name(safe), disposable_database_name(safe)
     assert len(left) <= 63 and left != right
@@ -169,7 +179,7 @@ def test_database_name_is_guarded_and_preserves_random_suffix():
 
 
 @pytest.mark.parametrize("kind", ["timeout", "artifact_limit"])
-def test_supervisor_applies_limits(tmp_path, kind):
+def test_supervisor_applies_limits(tmp_path: Path, kind: str) -> None:
     code = "import time; time.sleep(30)"
     budgets = Budgets(wall_seconds=0.2)
     if kind == "artifact_limit":
@@ -185,6 +195,10 @@ def test_supervisor_applies_limits(tmp_path, kind):
     assert record["exit_code"] != 0
 
 
+def _json_files(root: Path) -> list[Path]:
+    return list(root.rglob("*.json"))
+
+
 def _process_alive(pid: int) -> bool:
     try:
         stat = (Path("/proc") / str(pid) / "stat").read_text()
@@ -193,7 +207,9 @@ def _process_alive(pid: int) -> bool:
     return stat.split()[2] != "Z"
 
 
-def test_worker_result_rejects_stale_heartbeat_and_invalid_response(tmp_path):
+def test_worker_result_rejects_stale_heartbeat_and_invalid_response(
+    tmp_path: Path,
+) -> None:
     cell = PopulationCell(PopulationLane.CORE, 32, 23, 64)
     fixture = cell.manifest(build_population_config(cell))
     directory = tmp_path / "v3-core-32-23-reference"
@@ -217,7 +233,7 @@ def test_worker_result_rejects_stale_heartbeat_and_invalid_response(tmp_path):
         _worker_result(directory, cell, "reference", 2)
 
 
-def test_supervise_terminates_descendant_process_group(tmp_path):
+def test_supervise_terminates_descendant_process_group(tmp_path: Path) -> None:
     if not Path("/proc").is_dir():
         pytest.skip("procfs required for process-tree verification")
     pid_file = tmp_path / "grandchild.pid"
@@ -248,7 +264,7 @@ def test_supervise_terminates_descendant_process_group(tmp_path):
     assert not _process_alive(pid)
 
 
-def test_timer_does_not_publish_incomplete_sample_percentiles():
+def test_timer_does_not_publish_incomplete_sample_percentiles() -> None:
     span = Span()
     for index in range(SAMPLE_CAP):
         span.record(index)
@@ -262,12 +278,12 @@ def test_timer_does_not_publish_incomplete_sample_percentiles():
         span.record(float("nan"))
 
 
-def test_probe_wrapper_preserves_result_exception_and_single_invocation():
+def test_probe_wrapper_preserves_result_exception_and_single_invocation() -> None:
     class Target:
-        def __init__(self):
+        def __init__(self) -> None:
             self.calls = 0
 
-        def call(self, fail=False):
+        def call(self, fail: bool = False) -> str:
             self.calls += 1
             if fail:
                 raise RuntimeError("boom")
@@ -287,12 +303,12 @@ def test_probe_wrapper_preserves_result_exception_and_single_invocation():
 
 
 @pytest.mark.asyncio
-async def test_async_probe_wrapper_preserves_exception_and_single_invocation():
+async def test_async_probe_wrapper_preserves_exception_and_single_invocation() -> None:
     class Target:
-        def __init__(self):
+        def __init__(self) -> None:
             self.calls = 0
 
-        async def call(self, fail=False):
+        async def call(self, fail: bool = False) -> str:
             self.calls += 1
             if fail:
                 raise ValueError("boom")
@@ -310,12 +326,16 @@ async def test_async_probe_wrapper_preserves_exception_and_single_invocation():
 
 
 @pytest.mark.asyncio
-async def test_cognition_oracle_counts_match_across_modes():
-    async def exercise(profiled):
+async def test_cognition_oracle_counts_match_across_modes() -> None:
+    async def exercise(
+        profiled: bool,
+    ) -> tuple[PopulationProbe, list[tuple[str, int]]]:
         probe = PopulationProbe(profiled=profiled)
-        calls = []
+        calls: list[tuple[str, int]] = []
 
-        async def fake_prepare(runtime, observation, *, token):
+        async def fake_prepare(
+            runtime: Any, observation: Any, *, token: Any
+        ) -> PreparedObservation:
             calls.append((runtime.agent_id.value, observation.tick))
             return object.__new__(PreparedObservation)
 
@@ -329,14 +349,22 @@ async def test_cognition_oracle_counts_match_across_modes():
         with patch.object(AgentRuntime, "prepare_observation", fake_prepare):
             with probe.install():
                 await AgentRuntime.prepare_observation(
-                    terminal, observation, token=None
+                    cast(AgentRuntime, terminal),
+                    cast(Observation, observation),
+                    token=cast(TickToken, None),
                 )
-                await AgentRuntime.prepare_observation(active, observation, token=None)
+                await AgentRuntime.prepare_observation(
+                    cast(AgentRuntime, active),
+                    cast(Observation, observation),
+                    token=cast(TickToken, None),
+                )
                 with pytest.raises(
                     ValueError, match="duplicate_population_cognition_invocation"
                 ):
                     await AgentRuntime.prepare_observation(
-                        active, observation, token=None
+                        cast(AgentRuntime, active),
+                        cast(Observation, observation),
+                        token=cast(TickToken, None),
                     )
         return probe, calls
 
@@ -358,8 +386,8 @@ async def test_cognition_oracle_counts_match_across_modes():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("corrupt", [False, True])
 async def test_strict_recording_miss_cannot_pass_as_an_upstream_fallback(
-    tmp_path, corrupt
-):
+    tmp_path: Path, corrupt: bool
+) -> None:
     request = LLMRequest.create(
         messages=(LLMMessage(role=MessageRole.USER, content="synthetic local test"),),
         response_model=ReflectionSelectionOutput,
@@ -380,7 +408,7 @@ async def test_strict_recording_miss_cannot_pass_as_an_upstream_fallback(
     assert (await reader.generate(request)).output == original.output
     assert reader.summary()["replay_hits"] == 1
     await reader.close()
-    records = list(tmp_path.rglob("*.json"))
+    records = _json_files(tmp_path)
     assert records
     for path in records:
         if corrupt:
@@ -398,11 +426,14 @@ async def test_strict_recording_miss_cannot_pass_as_an_upstream_fallback(
 
 @pytest.mark.asyncio
 async def test_selector_transport_probe_records_then_replays_without_runner_binding(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     probe = PopulationProbe(profiled=True)
     run_id = RunId("run-population-probe")
-    report = await run_selector_transport_probe(tmp_path, run_id, probe)
+    report = cast(
+        "dict[str, Any]",
+        await run_selector_transport_probe(tmp_path, run_id, probe),
+    )
     assert report["status"] == "verified"
     assert report["reason"] is None
     assert report["call_count"] == report["record"]["calls"] > 0
@@ -424,7 +455,9 @@ async def test_selector_transport_probe_records_then_replays_without_runner_bind
 
 
 @pytest.mark.asyncio
-async def test_selector_probe_replay_miss_stays_distinct_from_runner_unbound(tmp_path):
+async def test_selector_probe_replay_miss_stays_distinct_from_runner_unbound(
+    tmp_path: Path,
+) -> None:
     probe = PopulationProbe(profiled=True)
     run_id = RunId("run-population-probe-miss")
     provider = PopulationProvider(RecordingMode.REPLAY, tmp_path, run_id, probe)
@@ -437,7 +470,7 @@ async def test_selector_probe_replay_miss_stays_distinct_from_runner_unbound(tmp
     await provider.close()
 
 
-def test_envelope_provenance_and_digest_paths(tmp_path):
+def test_envelope_provenance_and_digest_paths(tmp_path: Path) -> None:
     preflight = {
         "schema": MANIFEST_SCHEMA,
         "mode": "smoke",
@@ -467,10 +500,10 @@ def test_envelope_provenance_and_digest_paths(tmp_path):
         build_envelope(path)
 
 
-def _tier():
-    def case(seed, mode):
+def _tier() -> list[tuple[dict[str, Any], Any]]:
+    def case(seed: int, mode: str) -> tuple[dict[str, Any], Any]:
         cell = PopulationCell(PopulationLane.CORE, 128, seed, 128)
-        attempt = {
+        attempt: dict[str, Any] = {
             "cell": cell.identity(),
             "mode": mode,
             "status": "completed",
@@ -480,7 +513,7 @@ def _tier():
             "cleanup_failure": [],
             "supervisor": {"rss_peak_bytes": 1024, "rss_enforcement": "enforced"},
         }
-        worker = {
+        worker: dict[str, Any] = {
             "fixture": cell.identity(),
             "mode": mode,
             "tick_ms": [25] * 128,
@@ -515,7 +548,7 @@ def _tier():
     return [case(seed, mode) for seed in SEEDS for mode in ("reference", "profiled")]
 
 
-def test_qualification_requires_all_work_and_parity():
+def test_qualification_requires_all_work_and_parity() -> None:
     tier = _tier()
     assert evaluate_tier(tier)["status"] == "qualified"
     result = evaluate_tier(tier)
@@ -528,7 +561,9 @@ def test_qualification_requires_all_work_and_parity():
     assert evaluate_tier(tier)["seeds"][0]["profiler_ratio"] is None
 
 
-def test_qualification_retains_mixed_failures_without_promoting_completed_subset():
+def test_qualification_retains_mixed_failures_without_promoting_completed_subset() -> (
+    None
+):
     tier = _tier()
     tier[0][0]["supervisor"]["rss_peak_bytes"] = None
     tier[1][0].update(status="timeout", reason="timeout")
@@ -550,7 +585,7 @@ def test_qualification_retains_mixed_failures_without_promoting_completed_subset
     assert evaluate_tier(tier)["status"] == "unverified"
 
 
-def test_reference_performance_uses_only_matched_measured_ticks():
+def test_reference_performance_uses_only_matched_measured_ticks() -> None:
     tier = _tier()
     reference, profiled = (row[1] for row in tier[:2])
     reference["tick_ms"][:32] = [100_000] * 32
@@ -569,7 +604,7 @@ def test_reference_performance_uses_only_matched_measured_ticks():
     assert result["reasons"]["profiled"] == ["measurement_window_incomplete"]
 
 
-def test_research_query_under_sampling_prevents_qualification():
+def test_research_query_under_sampling_prevents_qualification() -> None:
     tier = _research_tier()
     assert evaluate_tier(tier)["status"] == "qualified"
     tier[0][1]["queries"]["analytics_windows"]["warm"] = [(1, 10)] * 29
@@ -580,7 +615,7 @@ def test_research_query_under_sampling_prevents_qualification():
     ]
 
 
-def _research_tier():
+def _research_tier() -> list[tuple[dict[str, Any], Any]]:
     tier = _tier()
     for attempt, worker in tier:
         attempt["cell"]["lane"] = PopulationLane.RESEARCH.value
@@ -603,7 +638,7 @@ def _research_tier():
     return tier
 
 
-def test_unverified_research_coverage_cannot_qualify():
+def test_unverified_research_coverage_cannot_qualify() -> None:
     tier = _research_tier()
     tier[0][1]["coverage"]["native_complete"] = False
     result = evaluate_tier(tier)
@@ -613,7 +648,7 @@ def test_unverified_research_coverage_cannot_qualify():
     ]
 
 
-def test_diverging_fixture_closes_pair_parity():
+def test_diverging_fixture_closes_pair_parity() -> None:
     tier = _tier()
     tier[1][1]["fixture"]["seed"] = 47
     result = evaluate_tier(tier)
@@ -621,7 +656,9 @@ def test_diverging_fixture_closes_pair_parity():
     assert result["seeds"][0]["reasons"]["parity"] == ["fixture"]
 
 
-def _replay_rows(boundaries=(31, 32, 63, 128)):
+def _replay_rows(
+    boundaries: tuple[int, ...] = (31, 32, 63, 128),
+) -> dict[str, dict[str, str | None]]:
     return {
         str(boundary): {
             "objective": digest(canonical_json(["objective", boundary])),
@@ -631,7 +668,7 @@ def _replay_rows(boundaries=(31, 32, 63, 128)):
     }
 
 
-def test_replay_classification_separates_objective_from_observation():
+def test_replay_classification_separates_objective_from_observation() -> None:
     live = _replay_rows()
     replay = _replay_rows()
     assert compare_population_replay(live, replay) == {
@@ -669,7 +706,7 @@ def test_replay_classification_separates_objective_from_observation():
         compare_population_replay({}, live)
 
 
-def test_durable_lane_divergence_keeps_tier_tested_incomplete():
+def test_durable_lane_divergence_keeps_tier_tested_incomplete() -> None:
     tier = _research_tier()
     worker = tier[0][1]
     worker["replay"] = {
@@ -700,7 +737,7 @@ def test_durable_lane_divergence_keeps_tier_tested_incomplete():
     ]
 
 
-def test_missing_live_observation_is_incomplete_not_divergence():
+def test_missing_live_observation_is_incomplete_not_divergence() -> None:
     tier = _research_tier()
     worker = tier[0][1]
     worker["replay"] = {
@@ -728,21 +765,21 @@ def test_missing_live_observation_is_incomplete_not_divergence():
 
 
 @pytest.mark.asyncio
-async def test_truncated_owner_export_is_rejected():
+async def test_truncated_owner_export_is_rejected() -> None:
     class Engine:
         ordered_registrations = (SimpleNamespace(agent_id="agent-1"),)
 
     class Runner:
         engine = Engine()
 
-        def export_runtime_checkpoint(self):
+        def export_runtime_checkpoint(self) -> SimpleNamespace:
             return SimpleNamespace(
                 runtime_states=(SimpleNamespace(agent_id="agent-1"),),
                 pending_count=0,
                 ticks_committed=1,
             )
 
-        async def export_finalized_research_boundary(self):
+        async def export_finalized_research_boundary(self) -> SimpleNamespace:
             return SimpleNamespace(owners=(SimpleNamespace(owner_id="agent-2"),))
 
     with pytest.raises(ValueError, match="population_owner_export_incomplete"):

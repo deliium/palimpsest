@@ -214,9 +214,11 @@ def test_generational_browser_population_and_credentials(
             _click(page, console, "credentials_apply")
             _wait_for(console, page, lambda text: "map_built" in text)
             page.wait_for_timeout(300)
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
             controls = _controls(console)
-            assert "population_toggle" in controls
-            _click(page, console, "legend_population")
+            assert "civilization_population_toggle" in controls
+            _click(page, console, "civilization_population_toggle")
             _wait_for(console, page, lambda text: "demographics_rendered" in text)
             joined = "\n".join(console)
             expected = (

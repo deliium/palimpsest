@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
@@ -182,21 +183,23 @@ def test_rows_are_pair_specific_and_extra_free() -> None:
     with pytest.raises(ValidationError):
         _infrastructure(rows=[{**_infrastructure().rows[0].model_dump(), "owner": "x"}])
     with pytest.raises(ValidationError):
-        ObjectiveDiseaseResponseOut(
-            run_id="run-1",
-            resolved_cursor={"tick": 4},
-            coverage=_coverage(),
-            revision=REVISION,
-            rows=[
-                {
-                    "key": "totals",
-                    "latent_count": 0,
-                    "active_count": 0,
-                    "immune_count": 0,
-                    "symptomatic_active_count": 0,
-                    "location_id": "loc-1",
-                }
-            ],
+        ObjectiveDiseaseResponseOut.model_validate(
+            {
+                "run_id": "run-1",
+                "resolved_cursor": {"tick": 4},
+                "coverage": _coverage(),
+                "revision": REVISION,
+                "rows": [
+                    {
+                        "key": "totals",
+                        "latent_count": 0,
+                        "active_count": 0,
+                        "immune_count": 0,
+                        "symptomatic_active_count": 0,
+                        "location_id": "loc-1",
+                    }
+                ],
+            }
         )
 
 
@@ -233,88 +236,70 @@ def test_revision_and_publication_rules() -> None:
     # A retained publication family always names the publication that proved
     # the boundary, even for a known-empty page.
     with pytest.raises(ValidationError):
-        AnalyticalSupplyNetworksResponseOut(
-            run_id="run-1",
-            resolved_cursor={"tick": 4},
-            coverage={
-                "status": "available",
-                "basis": "retained_publication",
-                "completeness": "complete",
-                "evidence_from_tick": 4,
-                "evidence_through_tick": 4,
-            },
-            revision=REVISION,
-            rows=[],
+        AnalyticalSupplyNetworksResponseOut.model_validate(
+            {
+                "run_id": "run-1",
+                "resolved_cursor": {"tick": 4},
+                "coverage": {
+                    "status": "available",
+                    "basis": "retained_publication",
+                    "completeness": "complete",
+                    "evidence_from_tick": 4,
+                    "evidence_through_tick": 4,
+                },
+                "revision": REVISION,
+                "rows": [],
+            }
         )
     with pytest.raises(ValidationError):
-        AnalyticalTradeResponseOut(
-            run_id="run-1",
-            resolved_cursor={"tick": 4},
-            coverage={
+        AnalyticalTradeResponseOut.model_validate(
+            {
+                "run_id": "run-1",
+                "resolved_cursor": {"tick": 4},
+                "coverage": {
+                    "status": "available",
+                    "basis": "retained_publication",
+                    "completeness": "complete",
+                    "evidence_from_tick": 4,
+                    "evidence_through_tick": 4,
+                },
+                "revision": REVISION,
+                "rows": [],
+            }
+        )
+    with_publication = AnalyticalSupplyNetworksResponseOut.model_validate(
+        {
+            "run_id": "run-1",
+            "resolved_cursor": {"tick": 4},
+            "coverage": {
                 "status": "available",
                 "basis": "retained_publication",
                 "completeness": "complete",
                 "evidence_from_tick": 4,
                 "evidence_through_tick": 4,
             },
-            revision=REVISION,
-            rows=[],
-        )
-    with_publication = AnalyticalSupplyNetworksResponseOut(
-        run_id="run-1",
-        resolved_cursor={"tick": 4},
-        coverage={
-            "status": "available",
-            "basis": "retained_publication",
-            "completeness": "complete",
-            "evidence_from_tick": 4,
-            "evidence_through_tick": 4,
-        },
-        revision=REVISION,
-        rows=[],
-        publication_id="pub-1",
+            "revision": REVISION,
+            "rows": [],
+            "publication_id": "pub-1",
+        }
     )
     assert with_publication.publication_id == "pub-1"
 
 
 def test_agreements_are_discriminated() -> None:
-    response = SubjectiveAgreementsResponseOut(
-        run_id="run-1",
-        resolved_cursor={"tick": 4},
-        coverage={
-            "status": "available",
-            "basis": "retained_publication",
-            "completeness": "complete",
-            "evidence_from_tick": 4,
-            "evidence_through_tick": 4,
-        },
-        revision=REVISION,
-        rows=[
-            {
-                "key": "instrument:agr-1",
-                "record_kind": "instrument",
-                "record_id": "agr-1",
-                "owner_token": "owner-1",
-                "party_tokens": ("owner-1", "owner-2"),
-                "instrument_kind": "agreement",
-                "term_kind": "cooperation",
-            }
-        ],
-    )
-    assert response.rows[0].record_kind == "instrument"
-    with pytest.raises(ValidationError):
-        SubjectiveAgreementsResponseOut(
-            run_id="run-1",
-            resolved_cursor={"tick": 4},
-            coverage={
+    response = SubjectiveAgreementsResponseOut.model_validate(
+        {
+            "run_id": "run-1",
+            "resolved_cursor": {"tick": 4},
+            "coverage": {
                 "status": "available",
                 "basis": "retained_publication",
                 "completeness": "complete",
                 "evidence_from_tick": 4,
                 "evidence_through_tick": 4,
             },
-            revision=REVISION,
-            rows=[
+            "revision": REVISION,
+            "rows": [
                 {
                     "key": "instrument:agr-1",
                     "record_kind": "instrument",
@@ -323,15 +308,47 @@ def test_agreements_are_discriminated() -> None:
                     "party_tokens": ("owner-1", "owner-2"),
                     "instrument_kind": "agreement",
                     "term_kind": "cooperation",
-                    "status": "active",
                 }
             ],
+        }
+    )
+    assert response.rows[0].record_kind == "instrument"
+    with pytest.raises(ValidationError):
+        SubjectiveAgreementsResponseOut.model_validate(
+            {
+                "run_id": "run-1",
+                "resolved_cursor": {"tick": 4},
+                "coverage": {
+                    "status": "available",
+                    "basis": "retained_publication",
+                    "completeness": "complete",
+                    "evidence_from_tick": 4,
+                    "evidence_through_tick": 4,
+                },
+                "revision": REVISION,
+                "rows": [
+                    {
+                        "key": "instrument:agr-1",
+                        "record_kind": "instrument",
+                        "record_id": "agr-1",
+                        "owner_token": "owner-1",
+                        "party_tokens": ("owner-1", "owner-2"),
+                        "instrument_kind": "agreement",
+                        "term_kind": "cooperation",
+                        "status": "active",
+                    }
+                ],
+            }
         )
 
 
 def test_response_union_rejects_relabelled_rows() -> None:
     payload = _infrastructure().model_dump()
-    assert validate_observer_v4_response(payload).family == "infrastructure"
+    validated = cast(
+        ObjectiveInfrastructureResponseOut,
+        validate_observer_v4_response(payload),
+    )
+    assert validated.family == "infrastructure"
     relabelled = {**payload, "family": "routes"}
     with pytest.raises(ValidationError):
         validate_observer_v4_response(relabelled)
@@ -346,42 +363,46 @@ def test_two_twins_serialize_identically() -> None:
 
 def test_scientific_models_require_publication_token() -> None:
     with pytest.raises(ValidationError):
-        SubjectiveScientificModelsResponseOut(
-            run_id="run-1",
-            resolved_cursor={"tick": 4},
-            coverage={
+        SubjectiveScientificModelsResponseOut.model_validate(
+            {
+                "run_id": "run-1",
+                "resolved_cursor": {"tick": 4},
+                "coverage": {
+                    "status": "available",
+                    "basis": "retained_publication",
+                    "completeness": "complete",
+                    "evidence_from_tick": 4,
+                    "evidence_through_tick": 4,
+                },
+                "revision": REVISION,
+                "rows": [],
+            }
+        )
+    macro = AnalyticalMacroSocietyResponseOut.model_validate(
+        {
+            "run_id": "run-1",
+            "resolved_cursor": {"tick": 4},
+            "coverage": {
                 "status": "available",
                 "basis": "retained_publication",
                 "completeness": "complete",
                 "evidence_from_tick": 4,
                 "evidence_through_tick": 4,
             },
-            revision=REVISION,
-            rows=[],
-        )
-    macro = AnalyticalMacroSocietyResponseOut(
-        run_id="run-1",
-        resolved_cursor={"tick": 4},
-        coverage={
-            "status": "available",
-            "basis": "retained_publication",
-            "completeness": "complete",
-            "evidence_from_tick": 4,
-            "evidence_through_tick": 4,
-        },
-        revision=REVISION,
-        publication_id="pub-1",
-        rows=[
-            {
-                "key": "0000000001",
-                "window_index": 1,
-                "tick_start": 1,
-                "tick_end": 4,
-                "candidate_count": 0,
-                "overlap_person_count": 0,
-                "known_person_count": 0,
-            }
-        ],
+            "revision": REVISION,
+            "publication_id": "pub-1",
+            "rows": [
+                {
+                    "key": "0000000001",
+                    "window_index": 1,
+                    "tick_start": 1,
+                    "tick_end": 4,
+                    "candidate_count": 0,
+                    "overlap_person_count": 0,
+                    "known_person_count": 0,
+                }
+            ],
+        }
     )
     assert macro.rows[0].window_index == 1
 
@@ -399,11 +420,14 @@ def test_discovery_is_additive_and_metadata_only() -> None:
         OBSERVER_V4_REPRESENTATION_PROTOCOL
     ]
     assert OBSERVER_CAPABILITIES
-    assert set(base["capabilities"]).isdisjoint(set(extended["capabilities"]))
+    base_capabilities = cast("list[str]", base["capabilities"])
+    extended_capabilities = cast("list[str]", extended["capabilities"])
+    assert set(base_capabilities).isdisjoint(set(extended_capabilities))
     assert SUPPORTED_OBSERVER_PROTOCOLS == ("observer-protocol-v1",)
     assert "run" not in json.dumps(extended)
     assert "token" not in json.dumps(extended)
-    assert set(base["reserved_capabilities"]) == {
+    reserved_capabilities = cast("list[str]", base["reserved_capabilities"])
+    assert set(reserved_capabilities) == {
         capability.value for capability in RESERVED_OBSERVER_CAPABILITIES
     }
 

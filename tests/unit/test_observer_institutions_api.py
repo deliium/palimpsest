@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from pydantic import SecretStr
@@ -12,6 +13,7 @@ from api.observer_institutions_service import (
     ObserverInstitutionsQuery,
     ObserverInstitutionsReadService,
 )
+from api.observer_service import ObserverReadService
 from api.presentation_static import version_payload
 from infrastructure.settings import Settings
 from simulation.observer_institutions import (
@@ -186,7 +188,7 @@ def _service(
 ) -> ObserverInstitutionsReadService:
     return ObserverInstitutionsReadService(
         _Reader(_publication()),
-        observable or _Observer(),
+        cast(ObserverReadService, observable or _Observer()),
         ObserverInstitutionsCursorCodec(b"k" * 32),
     )
 
@@ -357,7 +359,9 @@ class _MutableReader(_Reader):
 async def test_stale_directory_continuation_is_rejected() -> None:
     reader = _MutableReader(_publication())
     service = ObserverInstitutionsReadService(
-        reader, _Observer(), ObserverInstitutionsCursorCodec(b"k" * 32)
+        reader,
+        cast(ObserverReadService, _Observer()),
+        ObserverInstitutionsCursorCodec(b"k" * 32),
     )
     first = await service.read(
         "run-one",
@@ -395,8 +399,8 @@ class _CorruptReader:
 @pytest.mark.asyncio
 async def test_corrupt_publication_is_unavailable_source() -> None:
     service = ObserverInstitutionsReadService(
-        _CorruptReader(),  # type: ignore[arg-type]
-        _Observer(),
+        _CorruptReader(),
+        cast(ObserverReadService, _Observer()),
         ObserverInstitutionsCursorCodec(b"k" * 32),
     )
     for query in (

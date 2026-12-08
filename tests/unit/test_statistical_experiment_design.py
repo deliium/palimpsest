@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -24,7 +25,11 @@ from experiments.statistical_design import (
     freeze_study,
 )
 from simulation.models import StochasticIdentity
-from simulation.runner_models import MortalityMode, RunnerStopPolicy
+from simulation.runner_models import (
+    MortalityMode,
+    RunnerStopPolicy,
+    SimulationRunnerConfig,
+)
 
 
 def _provenance() -> ExecutionProvenance:
@@ -37,7 +42,7 @@ def _provenance() -> ExecutionProvenance:
     )
 
 
-def _base():
+def _base() -> SimulationRunnerConfig:
     bundle = build_reference_scenario(
         seed=0,
         max_ticks=64,
@@ -78,7 +83,9 @@ def _resolved(
     *,
     preset_id: str = "synthetic-design@1",
     levels: tuple[str, ...] = ("disabled",),
-    treatment_mutator=None,
+    treatment_mutator: (
+        Callable[[SimulationRunnerConfig], SimulationRunnerConfig] | None
+    ) = None,
 ) -> ResolvedDesign:
     base = _base()
     control = replace(base, mortality_mode=MortalityMode.ENABLED)
@@ -230,7 +237,7 @@ def test_freeze_rejects_unregistered_level() -> None:
 
 
 def test_freeze_rejects_undeclared_resource_drift() -> None:
-    def mutate(config):
+    def mutate(config: SimulationRunnerConfig) -> SimulationRunnerConfig:
         return replace(config, scenario=replace(config.scenario, resources=()))
 
     with pytest.raises(StatisticalDesignError) as raised:
@@ -239,16 +246,16 @@ def test_freeze_rejects_undeclared_resource_drift() -> None:
 
 
 def test_freeze_rejects_agent_horizon_and_stochastic_drift() -> None:
-    def mutate_agents(config):
+    def mutate_agents(config: SimulationRunnerConfig) -> SimulationRunnerConfig:
         return replace(config, agents=tuple(reversed(config.agents)))
 
-    def mutate_horizon(config):
+    def mutate_horizon(config: SimulationRunnerConfig) -> SimulationRunnerConfig:
         return replace(
             config,
             stop_policy=replace(config.stop_policy, max_ticks=63),
         )
 
-    def mutate_stochastic(config):
+    def mutate_stochastic(config: SimulationRunnerConfig) -> SimulationRunnerConfig:
         return replace(
             config,
             stochastic_identity=StochasticIdentity("different-identity"),

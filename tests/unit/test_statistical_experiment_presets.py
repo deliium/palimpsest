@@ -6,6 +6,7 @@ import pytest
 
 from experiments.statistical_design import (
     ExecutionProvenance,
+    PreparedStudy,
     StatisticalDesignError,
     StatisticalStudySpec,
     canonical_json_bytes,
@@ -42,7 +43,7 @@ def _spec(
     )
 
 
-def _fingerprints(prepared) -> dict[tuple[str, int], str]:
+def _fingerprints(prepared: PreparedStudy) -> dict[tuple[str, int], str]:
     return {
         (row.arm_id, row.seed): row.config_fingerprint
         for row in prepared.manifest.roster
@@ -96,14 +97,15 @@ def test_all_native_presets_expand_with_matched_configs() -> None:
                 arm.config.bounded_experimentation is not None
                 for arm in (resolved.control, *resolved.treatments)
             )
-            assert (
-                resolved.control.config.bounded_experimentation.max_trials_per_tick
-                == 1
-            )
-            assert [
-                arm.config.bounded_experimentation.max_trials_per_tick
-                for arm in resolved.treatments
-            ] == [2, 4]
+            control_budget = resolved.control.config.bounded_experimentation
+            assert control_budget is not None
+            assert control_budget.max_trials_per_tick == 1
+            treatment_budgets: list[int] = []
+            for arm in resolved.treatments:
+                treatment_budget = arm.config.bounded_experimentation
+                assert treatment_budget is not None
+                treatment_budgets.append(treatment_budget.max_trials_per_tick)
+            assert treatment_budgets == [2, 4]
         elif preset_id == "market-exchange@1":
             assert not resolved.control.config.v4_capability_flags.markets_credit
             assert resolved.treatments[0].config.v4_capability_flags.markets_credit
@@ -115,10 +117,12 @@ def test_all_native_presets_expand_with_matched_configs() -> None:
             assert resolved.treatments[0].config.commons_governance is not None
         else:
             assert resolved.control.config.commons_governance is None
-            assert [
-                arm.config.ecological_resources.nodes[0].withdrawal_allowance_tenths
-                for arm in resolved.treatments
-            ] == [10, 20]
+            allowances: list[int] = []
+            for arm in resolved.treatments:
+                ecology = arm.config.ecological_resources
+                assert ecology is not None
+                allowances.append(ecology.nodes[0].withdrawal_allowance_tenths)
+            assert allowances == [10, 20]
 
 
 def test_existing_arm_fingerprints_survive_unrelated_seeds_and_levels() -> None:

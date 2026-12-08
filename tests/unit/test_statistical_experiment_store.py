@@ -8,12 +8,18 @@ import multiprocessing
 import os
 import time
 from dataclasses import replace
+from multiprocessing.synchronize import Event
 from pathlib import Path
 
 import pytest
 
+from experiments.coordinator import ExperimentAssignment
 from experiments.statistical_design import (
+    EndpointSpec,
     ExecutionProvenance,
+    PreparedStudy,
+    RosterExclusion,
+    RosterRow,
     StatisticalStudySpec,
 )
 from experiments.statistical_execution import (
@@ -37,7 +43,7 @@ from research_runner.statistical_experiment_store import (
 from simulation.runner_serialization import runner_config_fingerprint
 
 
-def _hold_lock(root: str, ready) -> None:
+def _hold_lock(root: str, ready: Event) -> None:
     fd = os.open(Path(root) / ".lock", os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -60,7 +66,7 @@ def _provenance() -> ExecutionProvenance:
 def _spec(
     *,
     seeds: tuple[int, ...] = (23, 47),
-    exclusions=(),
+    exclusions: tuple[RosterExclusion, ...] = (),
 ) -> StatisticalStudySpec:
     return StatisticalStudySpec(
         schema="statistical-study-spec-v1",
@@ -72,12 +78,15 @@ def _spec(
     )
 
 
-def _prepared(spec: StatisticalStudySpec | None = None):
+def _prepared(spec: StatisticalStudySpec | None = None) -> PreparedStudy:
     return prepare_statistical_study(spec or _spec(), _provenance())
 
 
 def _included(
-    assignment, endpoint, *, initial="1" * 64
+    assignment: ExperimentAssignment,
+    endpoint: EndpointSpec,
+    *,
+    initial: str = "1" * 64,
 ) -> StatisticalRunOutcome:
     return StatisticalRunOutcome(
         run_id=assignment.run_id.value,
@@ -94,7 +103,9 @@ def _included(
     )
 
 
-def _excluded(assignment, endpoint) -> StatisticalRunOutcome:
+def _excluded(
+    assignment: ExperimentAssignment, endpoint: EndpointSpec
+) -> StatisticalRunOutcome:
     return StatisticalRunOutcome(
         run_id=assignment.run_id.value,
         config_fingerprint=runner_config_fingerprint(
@@ -183,15 +194,16 @@ def test_terminal_outcome_identity_is_fail_closed(tmp_path: Path) -> None:
         manifest = store.load_manifest_unlocked()
         row = manifest.roster[0]
         outcome = _included_for_row(row)
-        for field, value in (
-            ("run_id", "stat-not-this-run"),
-            ("config_fingerprint", "0" * 64),
-            ("endpoint_id", "resolved_trial_count"),
-        ):
+        tampered_outcomes = (
+            replace(outcome, run_id="stat-not-this-run"),
+            replace(outcome, config_fingerprint="0" * 64),
+            replace(outcome, endpoint_id="resolved_trial_count"),
+        )
+        for tampered in tampered_outcomes:
             with pytest.raises(StudyIntegrityError):
                 store.write_terminal_unlocked(
                     row,
-                    replace(outcome, **{field: value}),
+                    tampered,
                     attempt_count=1,
                 )
 
@@ -259,7 +271,7 @@ def test_strict_reads_reject_tampering_extra_and_symlinks(tmp_path: Path) -> Non
         read_ledger(tmp_path)
 
 
-def _included_for_row(row):
+def _included_for_row(row: RosterRow) -> StatisticalRunOutcome:
     return StatisticalRunOutcome(
         run_id=row.run_id,
         config_fingerprint=row.config_fingerprint,
@@ -274,13 +286,17 @@ def _included_for_row(row):
 
 
 def test_resume_retries_interrupted_and_skips_terminals(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import research_runner.statistical_experiment_composition as composition
 
     calls: list[str] = []
 
-    async def interrupted(assignment, endpoint, fingerprint):
+    async def interrupted(
+        assignment: ExperimentAssignment,
+        endpoint: EndpointSpec,
+        fingerprint: str,
+    ) -> StatisticalRunOutcome:
         calls.append(assignment.run_id.value)
         raise StatisticalExecutionInterrupted("cancelled")
 
@@ -291,7 +307,11 @@ def test_resume_retries_interrupted_and_skips_terminals(
     snapshot = read_ledger(tmp_path)
     assert any(entry.state is LedgerState.INTERRUPTED for entry in snapshot.entries)
 
-    async def included(assignment, endpoint, fingerprint):
+    async def included(
+        assignment: ExperimentAssignment,
+        endpoint: EndpointSpec,
+        fingerprint: str,
+    ) -> StatisticalRunOutcome:
         calls.append(assignment.run_id.value)
         return _included(assignment, endpoint)
 
@@ -307,10 +327,9 @@ def test_resume_retries_interrupted_and_skips_terminals(
 
 
 def test_protocol_exclusion_and_terminal_exclusion_continue(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import research_runner.statistical_experiment_composition as composition
-    from experiments.statistical_design import RosterExclusion
 
     spec = _spec(
         exclusions=(
@@ -324,7 +343,11 @@ def test_protocol_exclusion_and_terminal_exclusion_continue(
     )
     calls: list[str] = []
 
-    async def one_excluded(assignment, endpoint, fingerprint):
+    async def one_excluded(
+        assignment: ExperimentAssignment,
+        endpoint: EndpointSpec,
+        fingerprint: str,
+    ) -> StatisticalRunOutcome:
         calls.append(assignment.run_id.value)
         if not calls or len(calls) == 1:
             return _excluded(assignment, endpoint)
@@ -342,13 +365,17 @@ def test_protocol_exclusion_and_terminal_exclusion_continue(
 
 
 def test_provenance_mismatch_fails_before_dispatch(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import research_runner.statistical_experiment_composition as composition
 
     calls = 0
 
-    async def included(assignment, endpoint, fingerprint):
+    async def included(
+        assignment: ExperimentAssignment,
+        endpoint: EndpointSpec,
+        fingerprint: str,
+    ) -> StatisticalRunOutcome:
         nonlocal calls
         calls += 1
         return _included(assignment, endpoint)

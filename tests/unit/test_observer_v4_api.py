@@ -111,7 +111,7 @@ def _macro_snapshot() -> SimpleNamespace:
 
 
 class CountingReader:
-    def __init__(self, snapshot: object) -> None:
+    def __init__(self, snapshot: SimpleNamespace) -> None:
         self.snapshot = snapshot
         self.calls = 0
 

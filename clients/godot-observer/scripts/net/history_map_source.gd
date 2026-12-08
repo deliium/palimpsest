@@ -309,10 +309,16 @@ func handle_sidecar(route: String, body: Variant, reason: String, status: int) -
 		_pump_lane()
 		return
 	if str(parsed.get("status", "available")) != "available":
+		var unavailable_reason := str(parsed.get("status", "source_unconfigured"))
+		var parsed_coverage: Variant = parsed.get("coverage", null)
+		if typeof(parsed_coverage) == TYPE_DICTIONARY:
+			var coverage_reason := str((parsed_coverage as Dictionary).get("reason", ""))
+			if coverage_reason != "":
+				unavailable_reason = coverage_reason
 		_finish_lane(
 			lane,
 			"unavailable",
-			str(parsed.get("status", "source_unconfigured")),
+			unavailable_reason,
 			[],
 			descriptor,
 			parsed,

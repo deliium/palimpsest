@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Protocol
 
 import pytest
 
@@ -15,13 +16,25 @@ pytestmark = pytest.mark.unit
 RUN = "run-v459-pub"
 
 
+class _Window(Protocol):
+    terminal_partial: bool
+
+
+class _Evidence(Protocol):
+    boundary_tick: int
+    run_id: str
+    windows: tuple[_Window, ...]
+
+    def digest(self) -> str: ...
+
+
 class _Publisher:
     def __init__(self) -> None:
-        self.published: list[object] = []
+        self.published: list[_Evidence] = []
 
-    def publish(self, evidence: object) -> str:
+    def publish(self, evidence: _Evidence) -> str:
         self.published.append(evidence)
-        return evidence.digest()  # type: ignore[attr-defined]
+        return evidence.digest()
 
 
 def _empty(name: str, coverage: str) -> SimpleNamespace:
@@ -40,8 +53,31 @@ def _empty(name: str, coverage: str) -> SimpleNamespace:
     )
 
 
-def _install(monkeypatch, boundary: int = 32) -> tuple[_Publisher, list[object]]:
-    async def fake_verify(result, *, run_control, replay):
+class _Replay:
+    async def head(self, run_id: RunId) -> SimpleNamespace:
+        return SimpleNamespace(next_tick=SimpleNamespace(value=self._boundary))
+
+    async def read_verified_event_prefix(
+        self,
+        run_id: RunId,
+        *,
+        head: object,
+        max_events: int,
+    ) -> tuple[object, ...]:
+        self.calls.append((run_id, max_events))
+        return ()
+
+    def __init__(self, boundary: int, calls: list[object]) -> None:
+        self._boundary = boundary
+        self.calls = calls
+
+
+def _install(
+    monkeypatch: pytest.MonkeyPatch, boundary: int = 32
+) -> tuple[_Publisher, list[object], _Replay]:
+    async def fake_verify(
+        result: object, *, run_control: object, replay: object
+    ) -> SimpleNamespace:
         return SimpleNamespace(
             run_id=RunId(RUN),
             boundary_tick=boundary,
@@ -49,14 +85,6 @@ def _install(monkeypatch, boundary: int = 32) -> tuple[_Publisher, list[object]]
         )
 
     calls: list[object] = []
-
-    class _Replay:
-        async def head(self, run_id):
-            return SimpleNamespace(next_tick=SimpleNamespace(value=boundary))
-
-        async def read_verified_event_prefix(self, run_id, *, head, max_events):
-            calls.append((run_id, max_events))
-            return ()
 
     monkeypatch.setattr(publication, "verify_completed_run", fake_verify)
     monkeypatch.setattr(
@@ -104,12 +132,12 @@ def _install(monkeypatch, boundary: int = 32) -> tuple[_Publisher, list[object]]
             coverage="missing",
         ),
     )
-    return _Publisher(), calls, _Replay()
+    return _Publisher(), calls, _Replay(boundary, calls)
 
 
 @pytest.mark.asyncio
 async def test_publication_verifies_prefix_and_publishes_one_document(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     publisher, calls, replay = _install(monkeypatch)
     result = SimpleNamespace(runner_config=None)
@@ -120,23 +148,25 @@ async def test_publication_verifies_prefix_and_publishes_one_document(
         publisher=publisher,
     )
     assert receipt.boundary_tick == 32
-    assert receipt.revision == publisher.published[0].digest()  # type: ignore[attr-defined]
+    assert receipt.revision == publisher.published[0].digest()
     assert len(publisher.published) == 1
     evidence = publisher.published[0]
-    assert evidence.boundary_tick == 32  # type: ignore[attr-defined]
-    assert evidence.run_id == RUN  # type: ignore[attr-defined]
-    assert len(evidence.windows) == 1  # type: ignore[attr-defined]
-    assert evidence.windows[0].terminal_partial is False  # type: ignore[attr-defined]
+    assert evidence.boundary_tick == 32
+    assert evidence.run_id == RUN
+    assert len(evidence.windows) == 1
+    assert evidence.windows[0].terminal_partial is False
     assert calls == [(RunId(RUN), 100_000)]
 
 
 @pytest.mark.asyncio
 async def test_publication_does_not_publish_when_terminal_proof_fails(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     publisher, _, replay = _install(monkeypatch)
 
-    async def fake_verify(result, *, run_control, replay):
+    async def fake_verify(
+        result: object, *, run_control: object, replay: object
+    ) -> SimpleNamespace:
         raise CompletedRunAnchorError("observer_anchor_run_not_completed")
 
     monkeypatch.setattr(publication, "verify_completed_run", fake_verify)

@@ -27,6 +27,7 @@ var _states: Dictionary = {}
 var _supported := false
 var _enabled := false
 var _debug_present := false
+var _retry_counts: Dictionary = {}
 
 
 func configure(origin: String, token_resolver: Callable) -> void:
@@ -207,7 +208,15 @@ func _issue(url: String, headers: PackedStringArray, serial: int) -> void:
 	ObserverLog.debug("institutions", "http_issue serial=%s result=%s" % [serial, issued])
 	if issued != OK:
 		request.queue_free()
-		_on_response(0, "", serial)
+		var attempts := int(_retry_counts.get(serial, 0))
+		if attempts < 2:
+			_retry_counts[serial] = attempts + 1
+			get_tree().create_timer(0.05).timeout.connect(
+				func() -> void: _issue(url, headers, serial)
+			)
+		else:
+			_retry_counts.erase(serial)
+			_on_response(0, "", serial)
 
 
 func deliver(_lane: String, response_code: int, body_text: String, serial: int = -1) -> void:

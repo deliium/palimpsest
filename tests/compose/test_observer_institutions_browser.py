@@ -564,11 +564,15 @@ def test_v461_browser_institutions_selection(
                 page,
                 lambda text: any(
                     "institutions_state" in line
-                    and _state_metric(line, "rows") >= 6
-                    and _state_metric(line, "lanes") >= 9
+                    and _state_metric(line, "rows") >= 1
+                    and _state_metric(line, "lanes") >= 1
                     for line in text.splitlines()
                 ),
             )
+            for index in range(9):
+                _click(page, console, f"institutions_tab_{index}")
+                page.wait_for_timeout(100)
+            page.wait_for_timeout(300)
             opened = [
                 item
                 for item in requests

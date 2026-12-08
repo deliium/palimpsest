@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
@@ -16,6 +17,7 @@ from agents.cognition.configuration import (
 )
 from agents.cognition.fidelity import CognitiveFidelityDirective, CognitiveFidelityLevel
 from agents.cognition.memory import ReferenceMemoryRetriever, ScopedMemoryRetriever
+from agents.cognition.theory_of_mind import TheoryOfMind
 from agents.models import AgentId
 from memory.models import (
     MemoryDynamicsPolicy,
@@ -25,6 +27,9 @@ from memory.models import (
     MemoryScope,
     MemoryScoreWeights,
     MemoryScoringPolicy,
+    MemoryTrace,
+    RecallEvidence,
+    ReconstructedMemory,
 )
 from memory.service import InMemoryMemoryService
 from simulation.runner import _memory_retriever_for
@@ -38,6 +43,7 @@ from tests.unit.test_regional_destination_beliefs import (
 )
 from tests.unit.test_theory_of_mind import _occurrence, _watch
 from world.actions import Sleep
+from world.observations import Observation
 
 
 def _policy(*, max_source_traces: int = 8) -> MemoryReconstructionPolicy:
@@ -56,7 +62,9 @@ def _scoped_service(owner: AgentId, traces: tuple[object, ...]) -> _SpyMemorySer
     return service
 
 
-def _unique_traces(owner: AgentId, count: int, *, location: str = "loc-1") -> tuple:
+def _unique_traces(
+    owner: AgentId, count: int, *, location: str = "loc-1"
+) -> tuple[MemoryTrace, ...]:
     return tuple(
         _lane_trace(
             f"local-{index}",
@@ -267,7 +275,9 @@ async def test_deterministic_reconstruction_never_invokes_configured_provider() 
         def __init__(self) -> None:
             self.calls = 0
 
-        async def reconstruct(self, evidence: object) -> object:
+        async def reconstruct(
+            self, evidence: RecallEvidence
+        ) -> ReconstructedMemory:
             self.calls += 1
             return await DeterministicMemoryReconstructor().reconstruct(evidence)
 
@@ -488,10 +498,13 @@ def test_prospective_policy_caps_and_suppression() -> None:
         max_branches=8, max_depth=4, horizon=4, max_llm_calls=2, max_tokens=64
     )
     loop = _loop(prospective_policy=native)
-    low_due = loop._effective_prospective_policy(
-        None,
-        directive=CognitiveFidelityDirective(
-            CognitiveFidelityLevel.LOW, expanded_pass_due=True
+    low_due = cast(
+        ProspectivePolicy | None,
+        loop._effective_prospective_policy(
+            None,
+            directive=CognitiveFidelityDirective(
+                CognitiveFidelityLevel.LOW, expanded_pass_due=True
+            ),
         ),
     )
     assert low_due is not None
@@ -500,10 +513,13 @@ def test_prospective_policy_caps_and_suppression() -> None:
     assert low_due.horizon == 1
     assert low_due.max_llm_calls == 0
     assert low_due.max_tokens == 0
-    medium_due = loop._effective_prospective_policy(
-        None,
-        directive=CognitiveFidelityDirective(
-            CognitiveFidelityLevel.MEDIUM, expanded_pass_due=True
+    medium_due = cast(
+        ProspectivePolicy | None,
+        loop._effective_prospective_policy(
+            None,
+            directive=CognitiveFidelityDirective(
+                CognitiveFidelityLevel.MEDIUM, expanded_pass_due=True
+            ),
         ),
     )
     assert medium_due is not None
@@ -559,7 +575,7 @@ async def test_high_directive_preserves_native_recall_bounds() -> None:
     assert local_recall.reconstruction_policy.allow_provider is True
 
 
-def _tom_observation(tick: int):
+def _tom_observation(tick: int) -> Observation:
     return _watch(
         tick=tick,
         occurrences=(
@@ -600,7 +616,9 @@ async def test_medium_due_admits_two_tom_subjects_and_holds_epistemic_state() ->
         "body-carol",
         "body-dave",
     }
-    assert high.theory_of_mind.attributions
+    high_tom = high.theory_of_mind
+    assert isinstance(high_tom, TheoryOfMind)
+    assert high_tom.attributions
 
     medium = await loop.run(
         replace(
@@ -612,7 +630,9 @@ async def test_medium_due_admits_two_tom_subjects_and_holds_epistemic_state() ->
         invocation_id="tom-medium",
     )
     assert _subjects(medium.theory_of_mind) == {"body-bob", "body-carol"}
-    assert medium.theory_of_mind.attributions == ()
+    medium_tom = medium.theory_of_mind
+    assert isinstance(medium_tom, TheoryOfMind)
+    assert medium_tom.attributions == ()
 
     between = await loop.run(
         replace(

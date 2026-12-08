@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from contextlib import AsyncExitStack, ExitStack
+from collections.abc import Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from typing import Any, cast
 from unittest.mock import patch
 
 import httpx
@@ -18,7 +20,12 @@ from api.app import create_app
 from api.observer_replay_context import PersistenceObserverReplayContextSource
 from api.observer_service import ObserverReadService
 from experiments import civilization_analytics_publication, path_dependence_evidence
-from infrastructure.settings import LogLevel
+from experiments.civilization_analytics_capture import (
+    CivilizationAnalyticsCaptureResult,
+)
+from experiments.civilization_analytics_sources import align_civilization_evidence
+from infrastructure.database import DatabaseResources
+from infrastructure.settings import LogLevel, Settings
 from observer.adapt import adapt_events
 from observer.layout import ObserverLayoutCatalog
 from observer.project import project_frame
@@ -30,9 +37,13 @@ from persistence import (
 from persistence.civilization_analytics_filesystem import (
     create_civilization_analytics_publisher,
 )
+from simulation.civilization_analytics_models import CivilizationAnalyticsSnapshotRef
 from simulation.clock import Tick
+from simulation.engine import WorldEngine
+from simulation.fork_checkpoint import FinalizedResearchBoundary
 from simulation.observer_facts import scene_from_facts
 from simulation.persistence import ReplayRequest
+from simulation.runner import SimulationRunner
 from simulation.runner_serialization import objective_projection_hash
 from simulation.serialization import encode_domain
 from tests.benchmarks.v4_population_parity import (
@@ -41,6 +52,7 @@ from tests.benchmarks.v4_population_parity import (
     detached_digest,
     digest,
 )
+from tests.benchmarks.v4_population_profiling import PopulationProbe
 
 _INSPECT = "population-local-inspection-probe"
 _DEBUG = "population-local-debug-probe-token"
@@ -49,7 +61,12 @@ _LAYOUT = ObserverLayoutCatalog(
 )
 
 
-async def _request(client, path, params, token):
+async def _request(
+    client: httpx.AsyncClient,
+    path: str,
+    params: Mapping[str, str | int],
+    token: str,
+) -> tuple[Any, float, int]:
     started = perf_counter()
     response = await client.get(
         path, params=params, headers={"x-palimpsest-token": token}
@@ -60,7 +77,7 @@ async def _request(client, path, params, token):
     return response.json(), elapsed, len(response.content)
 
 
-def observation_oracle(engine) -> str:
+def observation_oracle(engine: WorldEngine) -> str:
     rows = engine.project_detached_observations().observations
     return digest(
         canonical_json(
@@ -74,7 +91,13 @@ def observation_oracle(engine) -> str:
     )
 
 
-async def _check_replay(service, resources, runner, live_oracles, first_admission):
+async def _check_replay(
+    service: ObserverReadService,
+    resources: DatabaseResources,
+    runner: SimulationRunner,
+    live_oracles: dict[int, str],
+    first_admission: int | None,
+) -> dict[str, Any]:
     run_id = runner.run_id
     horizon = runner.ticks_committed
     context = await PersistenceObserverReplayContextSource(
@@ -91,8 +114,8 @@ async def _check_replay(service, resources, runner, live_oracles, first_admissio
         targets.update((first_admission - 1, first_admission))
     checkpoint = runner.export_runtime_checkpoint()
     index = {row.tick + 1: row for row in checkpoint.finalized_tick_receipts}
-    live_targets = {}
-    restored_targets = {}
+    live_targets: dict[str, dict[str, str | None]] = {}
+    restored_targets: dict[str, dict[str, str | None]] = {}
     missing_observations = []
     for boundary in sorted(targets):
         outcome = await service.replay.replay(
@@ -161,14 +184,16 @@ async def _check_replay(service, resources, runner, live_oracles, first_admissio
     }
 
 
-async def _observer(client, base, horizon):
+async def _observer(
+    client: httpx.AsyncClient, base: str, horizon: int
+) -> tuple[dict[str, Any], dict[str, str]]:
     path = f"{base}/observer/state"
     denied = await client.get(path, params={"tick": 31})
     if denied.status_code not in (401, 403):
         raise ValueError("population_observer_authorization_unverified")
-    hashes = {}
+    hashes: dict[str, str] = {}
 
-    async def read(tick):
+    async def read(tick: int) -> tuple[float, int]:
         data, elapsed, size = await _request(client, path, {"tick": tick}, _INSPECT)
         if data["world"]["tick"] != tick:
             raise ValueError("population_observer_boundary_mismatch")
@@ -184,9 +209,11 @@ async def _observer(client, base, horizon):
     return {"cold": cold, "warm": warm, "samples_per_boundary": 16}, hashes
 
 
-async def _analytics(client, base, revision, horizon):
+async def _analytics(
+    client: httpx.AsyncClient, base: str, revision: str, horizon: int
+) -> tuple[dict[str, Any], dict[str, str]]:
     root = f"{base}/civilization-analytics"
-    params = {"snapshot": revision}
+    params: dict[str, str | int] = {"snapshot": revision}
     denied = await client.get(
         root, params=params, headers={"x-palimpsest-token": _INSPECT}
     )
@@ -194,7 +221,12 @@ async def _analytics(client, base, revision, horizon):
         raise ValueError("population_analytics_authorization_unverified")
     hashes: dict[str, str] = {}
 
-    async def read(section, suffix, selectors, expected_offset=None):
+    async def read(
+        section: str,
+        suffix: str,
+        selectors: Mapping[str, str | int],
+        expected_offset: int | None = None,
+    ) -> tuple[tuple[float, int], str | None]:
         data, elapsed, size = await _request(client, root + suffix, selectors, _DEBUG)
         if data["snapshot_digest"] != revision or data["ticks_committed"] != horizon:
             raise ValueError("population_analytics_revision_mismatch")
@@ -232,7 +264,11 @@ async def _analytics(client, base, revision, horizon):
     }, hashes
 
 
-def _publish(capture, root, probe):
+def _publish(
+    capture: CivilizationAnalyticsCaptureResult,
+    root: Path,
+    probe: PopulationProbe,
+) -> tuple[CivilizationAnalyticsSnapshotRef | None, dict[str, Any], float | None]:
     if capture.harvest is None:
         return (
             None,
@@ -259,6 +295,7 @@ def _publish(capture, root, probe):
                 "analytics.encode",
             )
         publisher = create_civilization_analytics_publisher(root)
+        assert publisher is not None
         if probe.profiled:
             probe.wrap(patches, type(publisher), "publish", "analytics.publish")
         started = perf_counter()
@@ -266,7 +303,7 @@ def _publish(capture, root, probe):
             capture, publisher
         )
         elapsed = (perf_counter() - started) * 1000
-    windows = civilization_analytics_publication.align_civilization_evidence(harvest)
+    windows = align_civilization_evidence(harvest)
     expected = list(range(0, harvest.ticks_committed + 1, 32))
     native = (
         capture.status == "complete"
@@ -317,7 +354,7 @@ def _publish(capture, root, probe):
                 )
             ),
             "organization_rows": sum(
-                len(bundle.organization_concepts.concepts)
+                len(cast(Any, bundle.organization_concepts).concepts)
                 for boundary in harvest.institution_boundaries
                 if boundary.boundary_tick >= 32
                 for bundle in boundary.owner_ledgers
@@ -340,16 +377,16 @@ def _publish(capture, root, probe):
 
 
 async def collect_read_evidence(
-    runner,
+    runner: SimulationRunner,
     *,
-    capture,
-    resources,
-    settings,
+    capture: CivilizationAnalyticsCaptureResult | None,
+    resources: DatabaseResources | None,
+    settings: Settings,
     output: Path,
-    probe,
-    live_oracles,
-    first_admission,
-):
+    probe: PopulationProbe,
+    live_oracles: dict[int, str],
+    first_admission: int | None,
+) -> dict[str, Any]:
     with probe.measure("observer.scene"):
         scene = scene_from_facts(runner.engine.detached_objective_facts())
     last_tick = runner.engine.last_tick_result
@@ -358,17 +395,20 @@ async def collect_read_evidence(
     )
     with probe.measure("observer.project"):
         frame = project_frame(scene, _LAYOUT, mode="replay", events=events)
-    oracles = {"detached_frame": detached_digest(frame)}
-    replay = {"status": "unavailable", "reason": "memory_backend"}
-    coverage = {"status": "off", "native_complete": False}
-    queries = {}
+    oracles: dict[str, Any] = {"detached_frame": detached_digest(frame)}
+    replay: dict[str, Any] = {"status": "unavailable", "reason": "memory_backend"}
+    coverage: dict[str, Any] = {"status": "off", "native_complete": False}
+    queries: dict[str, Any] = {}
     analytics_ms = None
     if resources is not None:
         with TemporaryDirectory(prefix="research-", dir=output) as directory:
             root = Path(directory)
             if capture is not None:
                 with probe.measure("worker.verification"):
-                    boundary = await runner.export_finalized_research_boundary()
+                    boundary = cast(
+                        FinalizedResearchBoundary,
+                        await runner.export_finalized_research_boundary(),
+                    )
                 with probe.measure("social.extract"):
                     rows = path_dependence_evidence._relationship_rows(boundary)
                 owners = [row.owner_id.value for row in boundary.owners]
@@ -420,7 +460,6 @@ async def collect_read_evidence(
                 httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=app), base_url="http://benchmark"
                 ) as client,
-                AsyncExitStack() as wrappers,
             ):
                 service = app.state.observer_service
                 with probe.measure("observer.restore"):
@@ -428,26 +467,27 @@ async def collect_read_evidence(
                         service, resources, runner, live_oracles, first_admission
                     )
                 if capture is not None:
-                    wrappers.enter_context(
-                        patch.object(observer_service, "_layout", lambda _: _LAYOUT)
-                    )
-                    if probe.profiled:
-                        probe.wrap(
-                            wrappers,
-                            ObserverReadService,
-                            "_history",
-                            "observer.restore",
+                    with ExitStack() as wrappers:
+                        wrappers.enter_context(
+                            patch.object(observer_service, "_layout", lambda _: _LAYOUT)
                         )
-                    (
-                        queries["observer_state"],
-                        oracles["observer_state"],
-                    ) = await _observer(client, base, runner.ticks_committed)
-                    if ref is not None:
-                        oracles["snapshot"] = ref.digest
-                        analytics, oracles["analytics"] = await _analytics(
-                            client, base, ref.digest, runner.ticks_committed
-                        )
-                        queries.update(analytics)
+                        if probe.profiled:
+                            probe.wrap(
+                                wrappers,
+                                ObserverReadService,
+                                "_history",
+                                "observer.restore",
+                            )
+                        (
+                            queries["observer_state"],
+                            oracles["observer_state"],
+                        ) = await _observer(client, base, runner.ticks_committed)
+                        if ref is not None:
+                            oracles["snapshot"] = ref.digest
+                            analytics, oracles["analytics"] = await _analytics(
+                                client, base, ref.digest, runner.ticks_committed
+                            )
+                            queries.update(analytics)
     return {
         "replay": replay,
         "coverage": coverage,

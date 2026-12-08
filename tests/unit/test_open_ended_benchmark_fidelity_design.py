@@ -12,12 +12,13 @@ from simulation.runner_models import V4CapabilityFlags
 from tests.benchmarks.v4_open_ended_fidelity import (
     FIDELITY_FIXTURE_ID,
     TREATMENT_IDS,
+    FidelityArm,
     build_fidelity_arms,
     validate_fidelity_arms,
 )
 
 
-def _arms():
+def _arms() -> tuple[FidelityArm, ...]:
     return build_fidelity_arms(founders=8, ticks=8)
 
 

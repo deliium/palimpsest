@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
+from typing import TypedDict
 
 import pytest
 
@@ -11,9 +12,14 @@ from simulation.clock import Tick
 from simulation.engine import WorldEngine
 from simulation.models import RunId
 from simulation.observer_v4_facts import (
+    ObserverV4DiseaseTotalsRow,
+    ObserverV4EcologicalRow,
     ObserverV4FactAvailability,
     ObserverV4FactFamily,
+    ObserverV4Facts,
+    ObserverV4InfrastructureRow,
     ObserverV4ReplaySelection,
+    ObserverV4RouteRow,
 )
 from simulation.replay import scene_at_tick, scene_through_event
 from tests.unit.test_observer_replay import (
@@ -46,7 +52,7 @@ class _ProxyEngine:
         *,
         infrastructure: object | None = None,
         travel_network: tuple[RouteCondition, ...] = (),
-        stocks: object | None = None,
+        stocks: dict[EntityId, object] | None = None,
         capacities: dict[EntityId, int] | None = None,
         disease: object | None = None,
         infrastructure_active: bool = True,
@@ -107,7 +113,7 @@ def _route() -> RouteCondition:
     )
 
 
-def _facts(proxy: _ProxyEngine, family: ObserverV4FactFamily) -> object:
+def _facts(proxy: _ProxyEngine, family: ObserverV4FactFamily) -> ObserverV4Facts:
     return WorldEngine.detached_observer_v4_facts(proxy, family)  # type: ignore[arg-type]
 
 
@@ -117,9 +123,11 @@ def test_infrastructure_facts_are_explicit_and_sorted() -> None:
         ObserverV4FactFamily.INFRASTRUCTURE,
     )
     assert facts.availability is ObserverV4FactAvailability.AVAILABLE
-    assert facts.rows[0].key == "asset-1"
-    assert facts.rows[0].endpoint_location_id == "loc-2"
-    assert facts.rows[0].integrity == 0.75
+    row = facts.rows[0]
+    assert isinstance(row, ObserverV4InfrastructureRow)
+    assert row.key == "asset-1"
+    assert row.endpoint_location_id == "loc-2"
+    assert row.integrity == 0.75
 
 
 def test_routes_facts_encode_sorted_endpoints() -> None:
@@ -128,8 +136,10 @@ def test_routes_facts_encode_sorted_endpoints() -> None:
         ObserverV4FactFamily.ROUTES,
     )
     assert facts.rows[0].key == "loc-1->loc-2"
-    assert facts.rows[0].status == "restricted"
-    assert facts.rows[0].blockage_cause == "seasonal"
+    route_row = facts.rows[0]
+    assert isinstance(route_row, ObserverV4RouteRow)
+    assert route_row.status == "restricted"
+    assert route_row.blockage_cause == "seasonal"
 
 
 def test_ecological_facts_use_authoritative_capacity() -> None:
@@ -145,8 +155,10 @@ def test_ecological_facts_use_authoritative_capacity() -> None:
         ),
         ObserverV4FactFamily.ECOLOGICAL_STATE,
     )
-    assert facts.rows[0].effective_capacity_tenths == 75
-    assert facts.rows[0].location_id == "loc-1"
+    ecological_row = facts.rows[0]
+    assert isinstance(ecological_row, ObserverV4EcologicalRow)
+    assert ecological_row.effective_capacity_tenths == 75
+    assert ecological_row.location_id == "loc-1"
 
 
 def test_disease_totals_reduce_before_leaving_engine() -> None:
@@ -165,9 +177,15 @@ def test_disease_totals_reduce_before_leaving_engine() -> None:
     )
     assert len(facts.rows) == 1
     row = facts.rows[0]
+    assert isinstance(row, ObserverV4DiseaseTotalsRow)
     assert row.key == "totals"
     assert (row.latent_count, row.active_count, row.immune_count) == (1, 2, 1)
     assert row.symptomatic_active_count == 1
+
+
+class _ProxyKwargs(TypedDict, total=False):
+    infrastructure: object | None
+    infrastructure_active: bool
 
 
 @pytest.mark.parametrize(
@@ -180,7 +198,7 @@ def test_disease_totals_reduce_before_leaving_engine() -> None:
         },
     ],
 )
-def test_channel_off_is_disabled_not_empty(kwargs: dict[str, object]) -> None:
+def test_channel_off_is_disabled_not_empty(kwargs: _ProxyKwargs) -> None:
     facts = _facts(_ProxyEngine(**kwargs), ObserverV4FactFamily.INFRASTRUCTURE)
     assert facts.availability is ObserverV4FactAvailability.FEATURE_DISABLED
     assert facts.rows == ()

@@ -236,12 +236,16 @@ async def test_v64_sql_pending_recovery_keeps_next_tick_level(
     runner = await SimulationRunner.from_config(
         config, run_id=run_id, factories=factories
     )
+    journal = factories.journal
+    assert journal is not None
+    resolver = runner._cognitive_lod_resolver
+    assert resolver is not None
     try:
         runner.set_crash_hook(_crash(RunnerCrashPoint.AFTER_OBJECTIVE_COMMIT))
         with pytest.raises(RunnerCrashInjected):
             await runner.run_tick()
         assert runner.engine.tick.value == 1
-        commits = await factories.journal.list_tick_commits(
+        commits = await journal.list_tick_commits(
             run_id, from_tick=Tick(0), to_tick=Tick(1)
         )
         assert len(commits) == 1
@@ -257,14 +261,14 @@ async def test_v64_sql_pending_recovery_keeps_next_tick_level(
         deferred_invocations = runtime._internal_state.invocation_count
         assert deferred_invocations == 1
         assert (
-            runner._cognitive_lod_resolver.directive_for(runtime.agent_id, 1).level
+            resolver.directive_for(runtime.agent_id, 1).level
             is CognitiveFidelityLevel.LOW
         )
         continued = await runner.run_tick()
         assert continued.status is RunnerAttemptStatus.FINALIZED
         assert runner.engine.tick.value == 2
         assert runtime._internal_state.invocation_count == deferred_invocations + 1
-        commits = await factories.journal.list_tick_commits(
+        commits = await journal.list_tick_commits(
             run_id, from_tick=Tick(0), to_tick=Tick(2)
         )
         assert len(commits) == 2

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 
 import pytest
 
@@ -34,6 +35,12 @@ _OFFICE_B = "office-steward"
 _PROC_ANCHOR_ID = "record-anchor-1"
 _ITEM_ID = "item-grain-1"
 _MEMBERS = ("agent-a", "agent-b", "agent-c", "agent-d")
+
+type _PoliticsReceipt = (
+    PoliticsAgencyDeclarationReceipt
+    | PoliticsOperationDeclarationReceipt
+    | PoliticsDeathReceipt
+)
 _OWNERS = ("agent-a", "agent-b")
 
 
@@ -124,7 +131,7 @@ def _offices() -> tuple[PoliticsOfficeRow, ...]:
 def _boundary(
     tick: int,
     *,
-    receipts: tuple = (),
+    receipts: tuple[_PoliticsReceipt, ...] = (),
     scope: tuple[PoliticsScopeRow, ...] | None = None,
 ) -> OrganizationPoliticsBoundary:
     batch = None
@@ -249,7 +256,7 @@ def _death(
 
 
 def _inputs_from_receipts(
-    by_tick: dict[int, tuple],
+    by_tick: Mapping[int, tuple[_PoliticsReceipt, ...]],
 ) -> OrganizationPoliticsCalculatorInputs:
     boundaries: list[OrganizationPoliticsBoundary] = []
     for tick in range(0, ORGANIZATION_POLITICS_WINDOW_TICKS + 1):
@@ -641,7 +648,7 @@ def test_resource_dispute_positive_and_same_speaker_near_miss() -> None:
 
 
 def test_succession_dispute_positive_and_death_alone_near_miss() -> None:
-    by_tick = {
+    by_tick: dict[int, tuple[_PoliticsReceipt, ...]] = {
         1: (
             _operation(
                 tick=1,
@@ -687,7 +694,7 @@ def test_succession_dispute_positive_and_death_alone_near_miss() -> None:
     result = classify_organization_politics(_inputs_from_receipts(by_tick))
     assert len([row for row in result.issues if row.kind == "succession_dispute"]) == 1
 
-    death_only = {
+    death_only: dict[int, tuple[_PoliticsReceipt, ...]] = {
         1: by_tick[1],
         2: by_tick[2],
     }
@@ -816,7 +823,7 @@ def test_mid_window_join_cannot_backfill_attribution() -> None:
         if tick == 0:
             boundaries.append(_boundary(0, scope=opening_scope))
             continue
-        receipts: tuple = ()
+        receipts: tuple[_PoliticsReceipt, ...] = ()
         if tick - 1 == 1:
             receipts = (
                 _operation(

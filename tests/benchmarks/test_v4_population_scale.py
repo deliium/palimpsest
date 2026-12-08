@@ -10,6 +10,7 @@ import sys
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -62,7 +63,7 @@ def _optional_counter(path: str) -> str | None:
 
 def _preflight(
     root: Path, mode: str, database_url: str | None, coverage_active: bool
-) -> dict:
+) -> dict[str, Any]:
     allowed = (
         "src",
         "alembic",
@@ -80,7 +81,7 @@ def _preflight(
     paths = _git(
         "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *allowed
     )
-    files = {}
+    files: dict[str, str] = {}
     for relative in sorted(set(os.fsdecode(paths).split("\x00")) - {""}):
         path = _ROOT / relative
         if (
@@ -134,7 +135,15 @@ def _make_root(root: Path, mode: str) -> None:
     root.mkdir(exist_ok=False)
 
 
-async def _diagnostic(root, name, args, *, budgets, database_url=None, result_name):
+async def _diagnostic(
+    root: Path,
+    name: str,
+    args: tuple[str, ...],
+    *,
+    budgets: Budgets,
+    database_url: str | None = None,
+    result_name: str,
+) -> dict[str, Any]:
     directory = root / f"diagnostic-{name}"
     await asyncio.to_thread(directory.mkdir, exist_ok=False)
     env = dict(os.environ)
@@ -142,7 +151,7 @@ async def _diagnostic(root, name, args, *, budgets, database_url=None, result_na
     env.pop("PALIMPSEST_TEST_DATABASE_URL", None)
     env["COVERAGE_FILE"] = str(directory / "coverage.data")
     command = (sys.executable, "-m", "coverage", "run", "-m", *args)
-    cleanup = []
+    cleanup: list[str] = []
     counters = None
     report = None
     reason = None
@@ -178,18 +187,23 @@ async def _diagnostic(root, name, args, *, budgets, database_url=None, result_na
 
 async def run_population_matrix(
     root: Path, mode: str, database_url: str | None, coverage_active: bool
-):
+) -> tuple[
+    dict[str, Any],
+    dict[PopulationLane, list[tuple[dict[str, Any], dict[str, Any] | None]]],
+]:
     """Schedule isolated baseline cells in predeclared order and seal evidence."""
     await asyncio.to_thread(_make_root, root, mode)
     preflight = _preflight(root, mode, database_url, coverage_active)
     preflight_digest = seal(root / "preflight.json", preflight)
-    attempts = []
-    pairs = []
-    comparisons = {}
-    diagnostics = {}
+    attempts: list[dict[str, Any]] = []
+    pairs: list[dict[str, Any]] = []
+    comparisons: dict[str, Any] = {}
+    diagnostics: dict[str, Any] = {}
     budgets = Budgets()
 
-    async def attempt(cell, worker_mode, skip=None):
+    async def attempt(
+        cell: PopulationCell, worker_mode: str, skip: str | None = None
+    ) -> tuple[dict[str, Any], dict[str, Any] | None, str]:
         record, checksum = await run_attempt(
             root,
             cell,
@@ -205,7 +219,9 @@ async def run_population_matrix(
             worker, _ = load_document(root / record["id"] / "worker.json")
         return record, worker, checksum
 
-    async def twins(cell, seed_index=0, skip=None):
+    async def twins(
+        cell: PopulationCell, seed_index: int = 0, skip: str | None = None
+    ) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
         order = ("reference", "profiled")
         if seed_index % 2:
             order = order[::-1]
@@ -263,7 +279,11 @@ async def run_population_matrix(
     if mode == "baseline":
         for lane in CAPACITY_LANES:
             left, right = (worker for _, worker in smoke[lane])
-            paired_smoke = left and right and not compare_population_twins(left, right)
+            paired_smoke = (
+                left is not None
+                and right is not None
+                and not compare_population_twins(left, right)
+            )
             proof = {
                 PopulationLane.DURABLE: "core_durable",
                 PopulationLane.RESEARCH: "capture_on_off",
@@ -271,16 +291,22 @@ async def run_population_matrix(
             advance = bool(
                 paired_smoke
                 and (proof is None or comparisons[proof]["status"] == "verified")
-                and (not lane.durable or left["replay"]["status"] == "verified")
+                and (
+                    not lane.durable
+                    or (
+                        left is not None
+                        and left["replay"]["status"] == "verified"
+                    )
+                )
             )
             skip_reason = "smoke_unverified"
             for size in TIERS:
-                tier = []
-                for index, seed in enumerate(SEEDS):
+                tier: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
+                for seed_index, seed in enumerate(SEEDS):
                     tier.extend(
                         await twins(
                             PopulationCell(lane, size, seed, BASELINE_TICKS),
-                            index,
+                            seed_index,
                             None if advance else skip_reason,
                         )
                     )
@@ -294,7 +320,7 @@ async def run_population_matrix(
         replay_cell = PopulationCell(PopulationLane.LLM_REPLAY, founders, 23, ticks)
         fake_record, fake, _ = await attempt(fake_cell, "profiled")
         replay_record, replay, _ = await attempt(replay_cell, "profiled")
-        evidence = {}
+        evidence: dict[str, tuple[dict[str, Any] | None, str | None]] = {}
         for name, record in (("fake", fake_record), ("replay", replay_record)):
             path = root / record["id"] / "provider_diagnostic.json"
             try:
@@ -311,6 +337,7 @@ async def run_population_matrix(
             }
         else:
             fake_diag, replay_diag = (evidence[name][0] for name in ("fake", "replay"))
+            assert fake_diag is not None and replay_diag is not None
             fake_probe = fake_diag.get("probe")
             replay_probe = replay_diag.get("probe")
             bindings = [fake_diag.get("binding"), replay_diag.get("binding")]
@@ -393,7 +420,7 @@ async def run_population_matrix(
             budgets=budgets,
             result_name="suite/suite.json",
         )
-    index = {
+    index: dict[str, Any] = {
         **preflight,
         "preflight_digest": preflight_digest,
         "attempts": attempts,
@@ -411,7 +438,7 @@ async def run_population_matrix(
 
 
 @pytest.mark.asyncio
-async def test_population_scale():
+async def test_population_scale() -> None:
     if os.environ.get("PALIMPSEST_POP_SCALE") != "1":
         pytest.skip("set PALIMPSEST_POP_SCALE=1 to run the population benchmark")
     output = os.environ.get("PALIMPSEST_POP_SCALE_OUTPUT")
@@ -431,4 +458,5 @@ async def test_population_scale():
         record["status"] == "completed" for record, _ in smoke[PopulationLane.CORE]
     )
     reference, profiled = [worker for _, worker in smoke[PopulationLane.CORE]]
+    assert reference is not None and profiled is not None
     assert compare_population_twins(reference, profiled) == ()

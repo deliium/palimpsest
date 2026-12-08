@@ -58,6 +58,7 @@ func open(run_id: String, debug_present: bool, inspection_present: bool) -> void
 	_inspection_present = inspection_present
 	visible = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	move_to_front()
 	for pane in [0, 1]:
 		_run_edits[pane].text = run_id
 		_scope_edits[pane].text = "run:%s" % run_id
@@ -201,6 +202,15 @@ func _refresh_all() -> void:
 func _refresh_pane(pane: int) -> void:
 	if _source == null or _run_id.is_empty():
 		return
+	ObserverLog.debug(
+		"acceptance",
+		"comparison_refresh pane=%s run=%s scope=%s view=%s" % [
+			pane,
+			_run_edits[pane].text.strip_edges(),
+			_scope_edits[pane].text.strip_edges(),
+			_view_text(pane),
+		],
+	)
 	_catalogues.erase(pane)
 	_pages[pane] = 0
 	_page_state.erase(pane)
@@ -245,7 +255,7 @@ func _on_pane_changed(pane: int, state: Dictionary, kind: String) -> void:
 		"A" if pane == 0 else "B", str(page.get("indicator", ""))
 	])
 	_status.text = "A/B share ticks %s–%s · %s · %s" % [
-		str(int(_start_spin.value)), str(int(_end_spin.value)),
+		str(_spin_int(_start_spin)), str(_spin_int(_end_spin)),
 		str(page.get("coverage", "")), str(page.get("revision", "")).substr(0, 12),
 	]
 	if page.get("next_cursor") != null and _pages[pane] + 1 < MAX_PAGES:
@@ -263,6 +273,15 @@ func _on_pane_failed(pane: int, code: String) -> void:
 	_status.text = "Pane %s: %s" % ["A" if pane == 0 else "B", code]
 
 
+func _spin_int(spin: SpinBox) -> int:
+	var line := spin.get_line_edit()
+	if line != null:
+		var text := line.text.strip_edges()
+		if text.is_valid_int():
+			return int(text)
+	return int(spin.value)
+
+
 func _request_series(pane: int, cursor: String) -> void:
 	var catalogue: Dictionary = _catalogues.get(pane, {})
 	if catalogue.is_empty():
@@ -276,8 +295,8 @@ func _request_series(pane: int, cursor: String) -> void:
 		"scope": _scope_edits[pane].text.strip_edges(),
 		"family": family,
 		"indicator": indicator,
-		"start": int(_start_spin.value),
-		"end": int(_end_spin.value),
+		"start": _spin_int(_start_spin),
+		"end": _spin_int(_end_spin),
 	}
 	if cursor != "":
 		intent["cursor"] = cursor
@@ -333,7 +352,9 @@ func _log_acceptance_controls() -> void:
 		["comparison_view_b", _view_options[1]],
 		["comparison_family", _family_option],
 		["comparison_start", _start_spin],
+		["comparison_start_text", _start_spin.get_line_edit()],
 		["comparison_end", _end_spin],
+		["comparison_end_text", _end_spin.get_line_edit()],
 		["comparison_refresh", _refresh_button],
 		["comparison_next_block", _next_button],
 		["comparison_close", _close_button],

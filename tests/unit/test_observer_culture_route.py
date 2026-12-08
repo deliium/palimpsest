@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from api.app import create_app
 from api.observer_culture_service import ObserverCulturePage
@@ -36,13 +37,13 @@ def _settings(**overrides: object) -> Settings:
     return load_settings(env_file=False, **overrides)
 
 
-def _app(settings: Settings) -> object:
+def _app(settings: Settings) -> FastAPI:
     return create_app(settings=settings, database_factory=lambda _: _Resources())
 
 
 @asynccontextmanager
-async def _client(app: object) -> AsyncIterator[httpx.AsyncClient]:
-    async with app.router.lifespan_context(app):  # type: ignore[attr-defined]
+async def _client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(
             transport=transport, base_url="http://test"

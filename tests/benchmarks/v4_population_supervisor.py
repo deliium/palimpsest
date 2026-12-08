@@ -10,6 +10,7 @@ import re
 import signal
 import subprocess
 import sys
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -17,6 +18,7 @@ from secrets import token_hex
 from tempfile import NamedTemporaryFile
 from threading import Thread
 from time import monotonic, sleep
+from typing import Any
 
 import asyncpg
 from alembic import command
@@ -66,7 +68,7 @@ def seal(path: Path, value: object) -> str:
     return digest(bytedata)
 
 
-def load_document(path: Path) -> tuple[dict, str]:
+def load_document(path: Path) -> tuple[dict[str, Any], str]:
     with path.open("rb") as stream:
         payload = stream.read(MAX_DOCUMENT_BYTES + 1)
     if len(payload) > MAX_DOCUMENT_BYTES:
@@ -92,7 +94,9 @@ def disposable_database_name(base_url: str) -> str:
 
 
 @asynccontextmanager
-async def isolated_database(base_url: str, cleanup_failure: list[str]):
+async def isolated_database(
+    base_url: str, cleanup_failure: list[str]
+) -> AsyncIterator[str]:
     name = disposable_database_name(base_url)
     url = make_url(base_url)
     admin = url.set(drivername="postgresql", database="postgres").render_as_string(
@@ -137,7 +141,7 @@ def _size(root: Path) -> int:
     return total
 
 
-def _stop_group(process: subprocess.Popen) -> None:
+def _stop_group(process: subprocess.Popen[bytes]) -> None:
     try:
         os.killpg(process.pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -159,7 +163,7 @@ def supervise(
     arguments: tuple[str, ...],
     environment: dict[str, str],
     budgets: Budgets,
-) -> dict:
+) -> dict[str, Any]:
     before = monotonic()
     supported = _rss_supported()
     peak = None
@@ -214,7 +218,9 @@ def supervise(
     }
 
 
-def _launch(directory: Path, budgets: Budgets, database_url: str | None) -> dict:
+def _launch(
+    directory: Path, budgets: Budgets, database_url: str | None
+) -> dict[str, Any]:
     env = dict(os.environ)
     env.pop("PALIMPSEST_TEST_DATABASE_URL", None)
     env.pop("COVERAGE_PROCESS_START", None)
@@ -239,7 +245,7 @@ def _launch(directory: Path, budgets: Budgets, database_url: str | None) -> dict
 
 def _worker_result(
     directory: Path, cell: PopulationCell, mode: str, boundary: int
-) -> tuple:
+) -> tuple[dict[str, Any], str]:
     result, checksum = load_document(directory / "worker.json")
     fixture = cell.manifest(build_population_config(cell))
     if (
@@ -265,7 +271,7 @@ async def run_attempt(
     source_digest: str,
     database_url: str | None,
     skip: str | None = None,
-) -> tuple[dict, str]:
+) -> tuple[dict[str, Any], str]:
     directory = attempt_path(root, cell, mode)
     directory.mkdir(exist_ok=False)
     seal(
@@ -284,6 +290,7 @@ async def run_attempt(
             if cell.lane.durable and not database_url:
                 reason = "database_unconfigured"
             elif cell.lane.durable:
+                assert database_url is not None
                 async with isolated_database(database_url, cleanup_failure) as target:
                     counters = await asyncio.to_thread(
                         _launch, directory, budgets, target

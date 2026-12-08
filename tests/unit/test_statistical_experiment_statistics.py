@@ -121,10 +121,16 @@ def test_invalid_numeric_inputs_and_confidence_fail() -> None:
         [(float("inf"), 1.0)],
     ):
         with pytest.raises((TypeError, ValueError)):
-            compare_paired_samples(pairs, is_final=True)
+            # Invalid pairs are the subject of this test.
+            compare_paired_samples(pairs, is_final=True)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         compare_paired_samples([(1.0, 2.0)], confidence=0.5, is_final=True)
     with pytest.raises(TypeError):
-        compare_paired_samples([(1.0, 2.0)], standardized_effect=1, is_final=True)
+        # Non-bool flags are rejected at runtime.
+        compare_paired_samples(
+            [(1.0, 2.0)],
+            standardized_effect=1,  # type: ignore[arg-type]
+            is_final=True,
+        )
     with pytest.raises(TypeError):
-        compare_paired_samples([(1.0, 2.0)], is_final=1)
+        compare_paired_samples([(1.0, 2.0)], is_final=1)  # type: ignore[arg-type]

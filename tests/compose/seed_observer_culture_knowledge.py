@@ -13,7 +13,7 @@ import asyncio
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agents.cognition.practical_knowledge import (
     PracticalKnowledgeKind,
@@ -35,6 +35,7 @@ from agents.cognition.scientific_models import (
 from agents.models import AgentId
 from experiments.catalog import base_runner_config_from_scenario
 from experiments.observer_culture_knowledge_capture import (
+    CultureKnowledgeCapture,
     CultureKnowledgeCaptureOptions,
     run_with_culture_knowledge_capture,
 )
@@ -59,13 +60,16 @@ from simulation.cultural_evidence import (
     CULTURAL_EVIDENCE_BASIS_CARRIED_LEDGER,
     CULTURAL_EVIDENCE_CHANNEL_PRACTICAL_KNOWLEDGE,
     CULTURAL_EVIDENCE_COVERAGE_COMPLETE,
+    CulturalBoundaryExport,
     CulturalChannelExport,
+    CulturalOwnerExport,
 )
 from simulation.ideology_belief_evidence import (
     BeliefThemeCodebook,
     BeliefThemeSelector,
 )
 from simulation.models import RunId
+from simulation.observer_culture_source import ObserverCultureSourceSet
 from simulation.religion_like_evidence import (
     CodedEvidenceRow,
     NativeSourceRef,
@@ -96,6 +100,11 @@ from world.actions import Tell, Wait
 from world.communications import CommunicationRelation, origin_utterance
 from world.identifiers import EntityId, WorldId, WorldRevision
 from world.models import default_physical_rules
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from experiments.religion_like_systems_capture import ReligionLikeSealedInputs
 
 # ---------------------------------------------------------------------------
 # Native scenario and belief prerequisites (test-only, no pytest dependency)
@@ -168,9 +177,11 @@ def _seed_request(
 
 
 async def _seed_uptake_state(
-    beliefs: dict[str, object], sender: AgentId, receiver: AgentId
+    beliefs: dict[str, InMemorySemanticBeliefService],
+    sender: AgentId,
+    receiver: AgentId,
 ) -> None:
-    await beliefs[sender.value].revise(  # type: ignore[attr-defined]
+    await beliefs[sender.value].revise(
         _seed_request(
             owner=sender,
             claim=_authority_claim(),
@@ -180,7 +191,7 @@ async def _seed_uptake_state(
         )
     )
     for owner in (sender, receiver):
-        await beliefs[owner.value].revise(  # type: ignore[attr-defined]
+        await beliefs[owner.value].revise(
             _seed_request(
                 owner=owner,
                 claim=_identity_claim(),
@@ -189,7 +200,7 @@ async def _seed_uptake_state(
                 contributions=(("m-ia", 0.25), ("m-ib", 0.25)),
             )
         )
-    await beliefs[receiver.value].revise(  # type: ignore[attr-defined]
+    await beliefs[receiver.value].revise(
         _seed_request(
             owner=receiver,
             claim=_authority_claim(),
@@ -225,7 +236,9 @@ class _CultureInterventions:
         self._tell = tell
         self._used = False
 
-    def maybe_replace(self, *, tick, agent_id, proposed_command):
+    def maybe_replace(
+        self, *, tick: int, agent_id: AgentId, proposed_command: object
+    ) -> Tell | Wait:
         del proposed_command
         if tick == 0 and agent_id == self._sender and not self._used:
             self._used = True
@@ -234,8 +247,8 @@ class _CultureInterventions:
 
 
 def _factories(
-    session_factory: object,
-) -> tuple[RunnerDependencyFactories, dict[str, object]]:
+    session_factory: async_sessionmaker[AsyncSession],
+) -> tuple[RunnerDependencyFactories, dict[str, InMemorySemanticBeliefService]]:
     from persistence import create_run_repository, create_tick_journal_repository
 
     beliefs: dict[str, InMemorySemanticBeliefService] = {}
@@ -340,31 +353,32 @@ def _scientific_model(owner: str, boundary: int) -> ScientificModelLedger:
     )
 
 
-def _enrich_samples(capture: object) -> tuple[object, ...]:
-    enriched = []
-    for sample in capture.samples:  # type: ignore[attr-defined]
-        cultural = getattr(sample, "cultural", None)
+def _enrich_samples(
+    capture: CultureKnowledgeCapture,
+) -> tuple[ObserverCultureSourceSet, ...]:
+    enriched: list[ObserverCultureSourceSet] = []
+    for sample in capture.samples:
+        cultural: CulturalBoundaryExport | None = sample.cultural
         if cultural is not None:
-            owners = []
+            owners: list[CulturalOwnerExport] = []
             for owner in cultural.owners:
                 channel = _practical(owner.owner_id.value, sample.boundary_tick)
                 channels = tuple(
                     item
                     for item in owner.channels
-                    if getattr(item, "channel", "")
-                    != CULTURAL_EVIDENCE_CHANNEL_PRACTICAL_KNOWLEDGE
+                    if item.channel != CULTURAL_EVIDENCE_CHANNEL_PRACTICAL_KNOWLEDGE
                 )
                 owners.append(replace(owner, channels=(*channels, channel)))
             cultural = replace(cultural, owners=tuple(owners))
-        owners = tuple(
+        model_owners = tuple(
             _scientific_model(owner.owner_id.value, sample.boundary_tick)
-            for owner in (getattr(cultural, "owners", ()) if cultural else ())
+            for owner in (cultural.owners if cultural else ())
         )
         enriched.append(
             replace(
                 sample,
                 cultural=cultural,
-                scientific_models=owners,
+                scientific_models=model_owners,
             )
         )
     return tuple(enriched)
@@ -493,7 +507,7 @@ def _religion_series(
 
 def _religion_sealed(
     _run_id: str, owners: tuple[str, str]
-) -> object:
+) -> ReligionLikeSealedInputs:
     from experiments.religion_like_systems_capture import ReligionLikeSealedInputs
 
     profile = ReligionLikeProfile(
@@ -663,9 +677,12 @@ async def _publish(root: Path, database_url: str, run_id: str) -> dict[str, Any]
         )
         if outcome.get("status") != "published":
             raise RuntimeError(f"culture_publication_failed:{outcome}")
+        boundary = outcome.get("boundary")
+        if not isinstance(boundary, int):
+            raise RuntimeError(f"culture_publication_missing_boundary:{outcome}")
         return {
             "run_id": run_id,
-            "boundary": int(outcome["boundary"]),
+            "boundary": boundary,
             "revision": outcome.get("internal_digest"),
             "families": 7,
         }

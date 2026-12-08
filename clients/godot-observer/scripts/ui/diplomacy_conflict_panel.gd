@@ -135,6 +135,7 @@ func _build() -> void:
 	_coverage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_coverage)
 	_list = ItemList.new()
+	_list.custom_minimum_size = Vector2(0, 120)
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_list.item_selected.connect(_on_row_selected)
 	root.add_child(_list)

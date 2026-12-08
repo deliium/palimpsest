@@ -177,7 +177,7 @@ async def preflight_config(
         enabled_capabilities=enabled_capabilities(decoded),
         capture_support=capture_support(decoded),
         committed_ticks=result.ticks_committed,
-        objective_state_hash=result.objective_state_hash,
+        objective_state_hash=result.objective_state_hash or "",
         event_count=finalized[-1].event_count,
     )
     _LOG.info(
@@ -219,7 +219,7 @@ async def execute_open_ended_assignment(
         if boundary_observer is not None:
             maybe_awaitable = boundary_observer(runner, receipt)
             if hasattr(maybe_awaitable, "__await__"):
-                await maybe_awaitable  # type: ignore[misc]
+                await maybe_awaitable
 
     async with await SimulationRunner.from_config(
         decoded,

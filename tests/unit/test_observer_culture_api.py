@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from api.errors import ApiError
 from api.observer_culture_cursor import ObserverCultureCursorCodec
 from api.observer_culture_service import (
+    ObserverCulturePage,
     ObserverCultureQuery,
     ObserverCultureReadService,
 )
+from api.observer_service import ObserverReadService
 from persistence.observer_culture_knowledge_filesystem import (
     CultureKnowledgeFilesystemError,
 )
@@ -44,6 +47,22 @@ _RUN = "run-culture-api"
 _FAMILY = CultureKnowledgeFamily.TECHNOLOGY_DIFFUSION
 _HASH_32 = "a" * 64
 _HASH_64 = "b" * 64
+
+
+def _rows(page: ObserverCulturePage) -> tuple[dict[str, object], ...]:
+    return tuple(cast(dict[str, object], row) for row in page.rows)
+
+
+def _revision(page: ObserverCulturePage) -> str:
+    value = page.payload["revision"]
+    assert isinstance(value, str)
+    return value
+
+
+def _cursor(page: ObserverCulturePage) -> str | None:
+    value = page.payload["next_cursor"]
+    assert value is None or isinstance(value, str)
+    return value
 
 
 def _trait(native_id: str, first: int) -> CultureTraitRow:
@@ -160,7 +179,14 @@ class _Reader:
         assert run_id == _RUN
         return (self.ref,)
 
-    def read(self, run_id, family, view, owner_id, revision):
+    def read(
+        self,
+        run_id: str,
+        family: CultureKnowledgeFamily,
+        view: CultureKnowledgeView,
+        owner_id: str | None,
+        revision: str,
+    ) -> CultureKnowledgeStoredScope | None:
         assert run_id == _RUN
         assert family is self.projection.family
         self.calls.append((family, view, owner_id))
@@ -178,7 +204,11 @@ class _Observer:
         self.mismatch = mismatch
 
     async def resolve_v4_history(
-        self, run_id: str, tick: int, through_sequence, family
+        self,
+        run_id: str,
+        tick: int,
+        through_sequence: int | None,
+        family: object,
     ) -> object:
         return SimpleNamespace(
             v4_proof=SimpleNamespace(
@@ -194,7 +224,7 @@ class _Observer:
 def _service(*, mismatch: bool = False) -> ObserverCultureReadService:
     return ObserverCultureReadService(
         _Reader(_projection()),
-        _Observer(mismatch=mismatch),
+        cast(ObserverReadService, _Observer(mismatch=mismatch)),
         ObserverCultureCursorCodec(b"k" * 32),
     )
 
@@ -210,7 +240,7 @@ async def test_boundaries_and_future_exclusion() -> None:
             view=CultureKnowledgeView.RESEARCHER,
         ),
     )
-    assert [row["boundary"] for row in boundaries.rows] == [32, 64]
+    assert [row["boundary"] for row in _rows(boundaries)] == [32, 64]
     assert boundaries.payload["boundary"] is None
 
     traits = await service.read(
@@ -220,10 +250,10 @@ async def test_boundaries_and_future_exclusion() -> None:
             family=_FAMILY,
             view=CultureKnowledgeView.RESEARCHER,
             boundary=32,
-            revision=boundaries.payload["revision"],
+            revision=_revision(boundaries),
         ),
     )
-    assert [row["label"] for row in traits.rows] == ["technique-1"]
+    assert [row["label"] for row in _rows(traits)] == ["technique-1"]
 
     future = await service.read(
         _RUN,
@@ -233,7 +263,7 @@ async def test_boundaries_and_future_exclusion() -> None:
             view=CultureKnowledgeView.RESEARCHER,
             boundary=32,
             trait_id=_trait("technique-2", 64).id,
-            revision=boundaries.payload["revision"],
+            revision=_revision(boundaries),
         ),
     )
     assert future.rows == ()
@@ -302,11 +332,11 @@ async def test_cursor_pages_without_repeating_rows() -> None:
             family=_FAMILY,
             view=CultureKnowledgeView.RESEARCHER,
             limit=1,
-            revision=first.payload["revision"],
-            cursor=first.payload["next_cursor"],
+            revision=_revision(first),
+            cursor=_cursor(first),
         ),
     )
-    assert [row["boundary"] for row in second.rows] == [64]
+    assert [row["boundary"] for row in _rows(second)] == [64]
     assert second.payload["next_cursor"] is None
 
 
@@ -315,7 +345,7 @@ async def test_selected_scope_reads_only_the_requested_partition() -> None:
     reader = _Reader(_projection())
     service = ObserverCultureReadService(
         reader,
-        _Observer(),
+        cast(ObserverReadService, _Observer()),
         ObserverCultureCursorCodec(b"k" * 32),
     )
     await service.read(

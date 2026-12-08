@@ -8,24 +8,28 @@ import pytest
 
 from agents.cognition.fidelity import CognitiveFidelityLevel
 from experiments.catalog import experiment_j_prospective
-from experiments.cognitive_lod_capture import run_with_cognitive_lod_capture
+from experiments.cognitive_lod_capture import (
+    CognitiveLodCaptureResult,
+    run_with_cognitive_lod_capture,
+)
 from llm.errors import LLMError, LLMErrorCode
+from llm.factory import ProviderAdapterKind
 from simulation.cognitive_lod import CognitiveLodSpec, CognitiveLodTransition
 from simulation.models import RunId
 from simulation.runner import RunnerDependencyFactories, SimulationRunner
 from simulation.runner_models import (
     ExactReproducibilityMode,
     MemoryMode,
-    ProviderAdapterKind,
     RecordingPolicy,
     RunnerProviderSettings,
     RunnerStopPolicy,
+    SimulationRunnerConfig,
 )
 from simulation.runner_serialization import build_runner_result_document
 from tests.unit.test_simulation_runner_e2e import _config
 
 
-def _deep_base() -> object:
+def _deep_base() -> SimulationRunnerConfig:
     definition = experiment_j_prospective(_config())
     condition = next(
         item for item in definition.conditions if item.condition_id == "j-deep"
@@ -36,7 +40,7 @@ def _deep_base() -> object:
     )
 
 
-def _arm(level: CognitiveFidelityLevel | None):
+def _arm(level: CognitiveFidelityLevel | None) -> SimulationRunnerConfig:
     base = _deep_base()
     if level is None:
         return base
@@ -48,7 +52,7 @@ def _arm(level: CognitiveFidelityLevel | None):
     )
 
 
-def _mixed():
+def _mixed() -> SimulationRunnerConfig:
     return replace(
         _deep_base(),
         cognitive_lod=CognitiveLodSpec(
@@ -62,7 +66,9 @@ def _mixed():
     )
 
 
-async def _run(config, *, run_id: str, capture: bool = False):
+async def _run(
+    config: SimulationRunnerConfig, *, run_id: str, capture: bool = False
+) -> CognitiveLodCaptureResult:
     runner = await SimulationRunner.from_config(
         replace(config, seed=config.seed), run_id=RunId(run_id)
     )
@@ -212,10 +218,10 @@ async def test_generational_base_admits_owners_under_default_schedule() -> None:
             await runner.run_tick()
         assert runner._engine.tick.value == 8
         assert len(runner._runtimes) >= initial
+        resolver = runner._cognitive_lod_resolver
+        assert resolver is not None
         for runtime in runner._runtimes:
-            directive = runner._cognitive_lod_resolver.directive_for(
-                runtime.agent_id, 3
-            )
+            directive = resolver.directive_for(runtime.agent_id, 3)
             assert directive.level is CognitiveFidelityLevel.LOW
     finally:
         await runner.aclose()

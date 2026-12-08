@@ -851,6 +851,8 @@ func set_generational_panel_visible(value: bool) -> void:
 	var panel = get_node_or_null("GenerationalPanel")
 	if panel != null:
 		panel.visible = value
+		if value:
+			panel.move_to_front()
 
 
 func generational_panel_visible() -> bool:

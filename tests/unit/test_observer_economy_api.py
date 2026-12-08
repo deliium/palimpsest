@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import TypedDict, Unpack
 
 import pytest
 
@@ -103,7 +104,7 @@ class _Reader:
     def __init__(self, evidence: ObserverEconomyEvidence | None) -> None:
         self._read = evidence
 
-    def read(self, run_id: str):
+    def read(self, run_id: str) -> ObserverEconomyRead | None:
         if self._read is None:
             return None
         return ObserverEconomyRead(
@@ -112,12 +113,18 @@ class _Reader:
 
 
 class _RunControl:
-    def __init__(self, *, state=RunLifecycleState.COMPLETED, lease=None, ticks=32):
+    def __init__(
+        self,
+        *,
+        state: RunLifecycleState = RunLifecycleState.COMPLETED,
+        lease: object | None = None,
+        ticks: int = 32,
+    ) -> None:
         self._record = SimpleNamespace(
             lifecycle_state=state, lease=lease, ticks_committed=ticks
         )
 
-    async def get(self, run_id: RunId):
+    async def get(self, run_id: RunId) -> SimpleNamespace:
         return self._record
 
 
@@ -128,7 +135,7 @@ class _Replay:
             last_commit_hash=SimpleNamespace(value=last_hash),
         )
 
-    async def head(self, run_id: RunId):
+    async def head(self, run_id: RunId) -> SimpleNamespace:
         return self._head
 
 
@@ -146,13 +153,24 @@ def _service(
     )
 
 
-def _query(**overrides) -> ObserverEconomyQuery:
-    payload = dict(
-        family="trade",
-        tick=32,
-        publication_cutoff=32,
-        window_index=0,
-    )
+class _QueryOverrides(TypedDict, total=False):
+    family: str
+    tick: int
+    publication_cutoff: int
+    window_index: int
+    selector: str | None
+    cursor: str | None
+    revision: str | None
+    limit: int
+
+
+def _query(**overrides: Unpack[_QueryOverrides]) -> ObserverEconomyQuery:
+    payload: _QueryOverrides = {
+        "family": "trade",
+        "tick": 32,
+        "publication_cutoff": 32,
+        "window_index": 0,
+    }
     payload.update(overrides)
     return ObserverEconomyQuery(**payload)
 
@@ -163,9 +181,8 @@ async def test_read_returns_ordered_rows_and_catalog() -> None:
     envelope = await service.read(RUN, _query())
     assert envelope.coverage == "complete"
     assert len(envelope.rows) == 3
-    assert [row["row_id"] for row in envelope.rows] == sorted(
-        row["row_id"] for row in envelope.rows
-    )
+    row_ids = [str(row["row_id"]) for row in envelope.rows]
+    assert row_ids == sorted(row_ids)
     catalog = await service.read(RUN, _query(family="catalog"))
     assert catalog.selectors[0].label == "bread"
 
@@ -252,7 +269,9 @@ async def test_missing_publication_is_not_captured() -> None:
 
 
 @pytest.mark.asyncio
-async def test_route_requires_debug_and_sets_no_store(monkeypatch) -> None:
+async def test_route_requires_debug_and_sets_no_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import httpx
     from fastapi import FastAPI
     from pydantic import SecretStr
@@ -267,7 +286,9 @@ async def test_route_requires_debug_and_sets_no_store(monkeypatch) -> None:
         def __init__(self) -> None:
             self.reads = 0
 
-        async def read(self, run_id, query):
+        async def read(
+            self, run_id: str, query: ObserverEconomyQuery
+        ) -> ObserverEconomyEnvelopeOut:
             self.reads += 1
             return ObserverEconomyEnvelopeOut(
                 run_id=run_id,
@@ -298,7 +319,9 @@ async def test_route_requires_debug_and_sets_no_store(monkeypatch) -> None:
     app.state.observer_v4_admission = ObserverAdmission(
         max_sessions=4, max_concurrent_reads=2
     )
-    app.add_exception_handler(ApiError, api_error_handler)
+    app.add_exception_handler(
+        ApiError, api_error_handler  # type: ignore[arg-type]
+    )
     app.include_router(router)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

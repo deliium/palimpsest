@@ -9,7 +9,7 @@ from experiments.open_ended_benchmark_collapse_view import (
     CollapseViewError,
     build_collapse_view,
 )
-from simulation.research_report_views import ResearchReportFamily
+from simulation.research_report_views import ResearchReportFamily, ResearchReportView
 
 
 def _report(**overrides: object) -> CollapseRecoveryReport:
@@ -84,7 +84,7 @@ def _report(**overrides: object) -> CollapseRecoveryReport:
     return CollapseRecoveryReport(**payload)  # type: ignore[arg-type]
 
 
-def _view(report: CollapseRecoveryReport):
+def _view(report: CollapseRecoveryReport) -> ResearchReportView:
     return build_collapse_view(
         report,
         boundary=64,
@@ -144,10 +144,15 @@ def test_invalid_report_digest_fails_closed() -> None:
 def test_publish_injects_publisher_and_rejects_missing_native_windows() -> None:
     from experiments.open_ended_benchmark_collapse_view import publish_collapse_view
 
-    published = []
+    published: list[ResearchReportView] = []
+
+    def _publish(view: ResearchReportView) -> str:
+        published.append(view)
+        return "d" * 64
+
     digest = publish_collapse_view(
         _report(),
-        publisher=lambda view: published.append(view) or "d" * 64,
+        publisher=_publish,
         boundary=64,
         report_schema="collapse-recovery-report-v1",
         report_digest="b" * 64,

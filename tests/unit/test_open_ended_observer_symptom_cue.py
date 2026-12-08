@@ -16,7 +16,7 @@ from api.persistence_services import _symptom_cue_out
 from api.schemas import AgentSymptomCueOut, AvailabilityOut
 from api.services import InspectionService
 from api.simulation_manager import SimulationManager
-from infrastructure.settings import load_settings
+from infrastructure.settings import Settings, load_settings
 from simulation.memory_run_control import InMemoryRunControlRepository
 
 
@@ -36,7 +36,7 @@ def _view(
     cue: str | None = "unwell",
     body_id: str = "body-1",
     self_body_id: str | None = None,
-):
+) -> SimpleNamespace:
     return SimpleNamespace(
         tick=tick,
         agent_id="agent-1",
@@ -129,11 +129,11 @@ class _StubInspection(InspectionService):
         )
 
 
-def _settings(**overrides: object):
+def _settings(**overrides: object) -> Settings:
     return load_settings(env_file=False, **overrides)
 
 
-def _app(settings) -> FastAPI:
+def _app(settings: Settings) -> FastAPI:
     app = create_app(
         settings=settings,
         database_factory=lambda _s: cast(DatabaseResourcesLike, _FakeResources()),

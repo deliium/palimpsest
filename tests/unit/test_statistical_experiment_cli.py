@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
+from typing import NoReturn
+
+import pytest
 
 from experiments.statistical_design import StatisticalStudySpec
 from experiments.statistical_ledger import LedgerState
@@ -39,7 +43,7 @@ def _study_root(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_presets_is_machine_readable(capsys) -> None:
+def test_presets_is_machine_readable(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["statistical", "presets"]) == 0
     output = json.loads(capsys.readouterr().out)
     assert output["status"] == "ok"
@@ -51,7 +55,9 @@ def test_presets_is_machine_readable(capsys) -> None:
     ]
 
 
-def test_strict_spec_rejection_and_missing_root(capsys, tmp_path: Path) -> None:
+def test_strict_spec_rejection_and_missing_root(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
     bad = tmp_path / "bad.json"
     bad.write_text(
         json.dumps(
@@ -85,14 +91,18 @@ def test_strict_spec_rejection_and_missing_root(capsys, tmp_path: Path) -> None:
 
 
 def test_status_and_report_never_construct_a_world(
-    capsys, monkeypatch, tmp_path: Path
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     root = _study_root(tmp_path)
     import experiments.statistical_execution as execution
 
     class _NoRunner:
         @classmethod
-        async def from_config(cls, *args, **kwargs):
+        async def from_config(
+            cls, *args: object, **kwargs: object
+        ) -> NoReturn:
             raise AssertionError("offline command constructed a runner")
 
     monkeypatch.setattr(execution, "SimulationRunner", _NoRunner)
@@ -121,7 +131,9 @@ def test_status_and_report_never_construct_a_world(
     assert Path(report["report_path"]).is_file()
 
 
-def test_report_rejects_mismatched_provenance(capsys, tmp_path: Path) -> None:
+def test_report_rejects_mismatched_provenance(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
     root = _study_root(tmp_path)
     assert (
         main(
@@ -141,11 +153,15 @@ def test_report_rejects_mismatched_provenance(capsys, tmp_path: Path) -> None:
 
 
 def test_busy_root_and_invalid_provenance_exit_two(
-    capsys, monkeypatch, tmp_path: Path
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     root = _study_root(tmp_path)
 
-    def busy(self, *, initialize=False):
+    def busy(
+        self: StatisticalStudyStore, *, initialize: bool = False
+    ) -> Iterator[None]:
         raise StudyBusyError("study_busy")
 
     monkeypatch.setattr(StatisticalStudyStore, "locked", busy)
@@ -154,7 +170,7 @@ def test_busy_root_and_invalid_provenance_exit_two(
 
     monkeypatch.undo()
 
-    def invalid(*args, **kwargs):
+    def invalid(*args: object, **kwargs: object) -> NoReturn:
         from research_runner.statistical_experiment_store import StudyStateError
 
         raise StudyStateError("code_revision_invalid")
@@ -175,11 +191,15 @@ def test_busy_root_and_invalid_provenance_exit_two(
     assert "code_revision_invalid" in capsys.readouterr().err
 
 
-def test_interrupt_exit_code(capsys, monkeypatch, tmp_path: Path) -> None:
+def test_interrupt_exit_code(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     import research_runner.statistical_experiment_cli as cli
     from research_runner.statistical_experiment_composition import StudyInterrupted
 
-    def interrupted(*args, **kwargs):
+    def interrupted(*args: object, **kwargs: object) -> NoReturn:
         raise StudyInterrupted("interrupted")
 
     monkeypatch.setattr(cli, "run_study", interrupted)

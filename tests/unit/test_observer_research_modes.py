@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from fastapi import Response
@@ -16,9 +17,11 @@ from api.observer_research_modes import (
     ObserverResearchModesReadService,
 )
 from api.observer_research_modes_schemas import (
+    ScienceHypothesisRowOut,
     validate_observer_research_response,
 )
 from api.observer_research_science import ObserverResearchScience
+from api.observer_service import ObserverReadService
 from api.routes.observer_research_modes import get_observer_research_modes
 from infrastructure.settings import load_settings
 from simulation.competing_theories_models import CompetingTheoriesSnapshot
@@ -30,6 +33,11 @@ from simulation.observer_evidence_anchor import (
     write_observer_research_anchor,
 )
 from simulation.observer_research_modes import (
+    EcologyChangeRow,
+    EcologyDisasterRow,
+    EpidemicInfectionRow,
+    EpidemicSpreadRow,
+    EpidemicSymptomRow,
     ObserverResearchAvailability,
     ObserverResearchFamily,
 )
@@ -52,6 +60,7 @@ from world.events import (
     DiseaseRowView,
     DiseaseStateChanged,
     EcologicalResourceChanged,
+    EventDetails,
     ResourceNodeDepleted,
     ResourceNodeRecovered,
     ResourcePressureRecorded,
@@ -86,11 +95,11 @@ def _anchor(
 
 
 class _HypothesesReader:
-    def __init__(self, snapshot: object | None) -> None:
+    def __init__(self, snapshot: object) -> None:
         self.snapshot = snapshot
         self.calls: list[tuple[str, str | None]] = []
 
-    def read_snapshot(self, run_id: str, publication_id: str | None = None):
+    def read_snapshot(self, run_id: str, publication_id: str | None = None) -> object:
         self.calls.append((run_id, publication_id))
         return self.snapshot
 
@@ -135,8 +144,13 @@ class _Observer:
         self.predecessor = predecessor
 
     async def resolve_v4_history(
-        self, run_id: str, *, tick: int | None, through_sequence: int | None, family
-    ):
+        self,
+        run_id: str,
+        *,
+        tick: int | None,
+        through_sequence: int | None,
+        family: object,
+    ) -> SimpleNamespace:
         self.calls += 1
         return SimpleNamespace(
             v4_proof=SimpleNamespace(
@@ -194,7 +208,8 @@ def _service(
         },
     )
     return ObserverResearchModesReadService(
-        _Observer(predecessor=predecessor), science=science
+        cast(ObserverReadService, _Observer(predecessor=predecessor)),
+        science=science,
     )
 
 
@@ -236,10 +251,14 @@ async def test_hypothesis_projection_keeps_only_accepted_context(
     service = _service(tmp_path, reader=reader)
     result = await service.read(RUN, _query())
     assert result.availability == "available"
-    assert [row.hypothesis_token for row in result.rows] == ["hyp-a", "hyp-b"]
-    assert result.rows[0].declared_location_id == "loc-a"
-    assert result.rows[1].declared_location_id is None
-    assert result.rows[0].row_kind == "science_hypothesis"
+    hypothesis_rows = [
+        row for row in result.rows if isinstance(row, ScienceHypothesisRowOut)
+    ]
+    assert len(hypothesis_rows) == len(result.rows)
+    assert [row.hypothesis_token for row in hypothesis_rows] == ["hyp-a", "hyp-b"]
+    assert hypothesis_rows[0].declared_location_id == "loc-a"
+    assert hypothesis_rows[1].declared_location_id is None
+    assert hypothesis_rows[0].row_kind == "science_hypothesis"
     assert result.revision is not None and len(result.revision) == 64
     assert result.publication_id == "hpub-test"
 
@@ -259,7 +278,11 @@ async def test_page_continuation_is_bound_to_same_revision(
             after_key=first.next_after_key,
         ),
     )
-    assert [row.hypothesis_token for row in second.rows] == ["hyp-b"]
+    second_rows = [
+        row for row in second.rows if isinstance(row, ScienceHypothesisRowOut)
+    ]
+    assert len(second_rows) == len(second.rows)
+    assert [row.hypothesis_token for row in second_rows] == ["hyp-b"]
     assert second.next_after_key is None
     with pytest.raises(ApiError) as exc:
         await service.read(
@@ -372,7 +395,9 @@ class _ModelReader:
         self.snapshot = snapshot
         self.calls: list[str | None] = []
 
-    def read_snapshot(self, run_id: str, publication_id: str | None = None):
+    def read_snapshot(
+        self, run_id: str, publication_id: str | None = None
+    ) -> object:
         self.calls.append(publication_id)
         return self.snapshot
 
@@ -431,7 +456,9 @@ class _DiffusionReader:
     def __init__(self, snapshot: object) -> None:
         self.snapshot = snapshot
 
-    def read(self, run_id: str, publication_id: str | None = None):
+    def read(
+        self, run_id: str, publication_id: str | None = None
+    ) -> object | None:
         return self.snapshot
 
 
@@ -479,7 +506,9 @@ class _TheoryReader:
     def __init__(self, snapshot: object) -> None:
         self.snapshot = snapshot
 
-    def read(self, run_id: str, publication_id: str | None = None):
+    def read(
+        self, run_id: str, publication_id: str | None = None
+    ) -> object | None:
         return self.snapshot
 
 
@@ -527,7 +556,7 @@ async def test_theory_anchor_is_required_for_an_exact_boundary(
 
 
 def _event(
-    details: object,
+    details: EventDetails,
     *,
     tick: int,
     sequence: int,
@@ -584,7 +613,10 @@ def test_engine_infection_projection_omits_due_tick_and_transit() -> None:
     proxy = SimpleNamespace(
         _snapshot=SimpleNamespace(world=SimpleNamespace(state=state))
     )
-    rows = WorldEngine.detached_research_infections(proxy)  # type: ignore[arg-type]
+    rows = cast(
+        "tuple[EpidemicInfectionRow, ...] | None",
+        WorldEngine.detached_research_infections(proxy),  # type: ignore[arg-type]
+    )
     assert rows is not None
     assert [(row.body_id, row.location_id) for row in rows] == [
         ("body-a", "loc-a"),
@@ -636,7 +668,10 @@ def test_epidemic_symptom_transitions_are_net_and_attributed() -> None:
             target=body,
         ),
     )
-    rows = _project_research_receipts("epidemic_symptoms", events)
+    rows = cast(
+        "tuple[EpidemicSymptomRow, ...]",
+        _project_research_receipts("epidemic_symptoms", events),
+    )
     assert [row.transition for row in rows] == ["onset", "end"]
     assert all(row.location_id is None for row in rows)
     assert all(row.body_id == "body-a" for row in rows)
@@ -668,7 +703,10 @@ def test_epidemic_spread_groups_net_states_per_tick() -> None:
             target=body,
         ),
     )
-    rows = _project_research_receipts("epidemic_spread", events)
+    rows = cast(
+        "tuple[EpidemicSpreadRow, ...]",
+        _project_research_receipts("epidemic_spread", events),
+    )
     assert len(rows) == 1
     assert rows[0].new_latent_count == 1
     assert rows[0].activation_count == 1
@@ -725,7 +763,10 @@ def test_ecology_changes_keep_exact_variants() -> None:
             target=resource,
         ),
     )
-    rows = _project_research_receipts("ecology_changes", events)
+    rows = cast(
+        "tuple[EcologyChangeRow, ...]",
+        _project_research_receipts("ecology_changes", events),
+    )
     assert [row.change_kind for row in rows] == [
         "depleted",
         "recovered",
@@ -768,7 +809,10 @@ def test_ecology_disasters_exclude_epidemic_surge_key_and_counts() -> None:
         event_id="fire",
         target=location,
     )
-    rows = _project_research_receipts("ecology_disasters", (surge, fire))
+    rows = cast(
+        "tuple[EcologyDisasterRow, ...]",
+        _project_research_receipts("ecology_disasters", (surge, fire)),
+    )
     assert len(rows) == 1
     assert rows[0].disaster_kind == "fire"
     assert rows[0].outcome == "no_effect"
