@@ -1264,12 +1264,23 @@ def test_multiscale_browser_capture_off(
             _wait_for(console, page, lambda text: "map_built" in text)
             _wait_for(console, page, lambda text: "lens_rendered" in text)
             _click(page, console, "pause")
-            page.wait_for_timeout(500)
+            _settle_console(console, page, quiet_ms=500)
+            settled_count = len(requests)
+            settled_since = time.monotonic()
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                page.wait_for_timeout(100)
+                if len(requests) != settled_count:
+                    settled_count = len(requests)
+                    settled_since = time.monotonic()
+                elif (time.monotonic() - settled_since) >= 1.0:
+                    break
             state_requests = sum(
                 1 for item in requests if str(item["path"]).endswith("/observer/state")
             )
             for lens in ("agent", "location", "settlement", "region", "world"):
                 _click_lens(page, console, lens)
+            _settle_console(console, page, quiet_ms=500)
             assert state_requests == sum(
                 1 for item in requests if str(item["path"]).endswith("/observer/state")
             ), "capture-off lens switching must not request a new frame"
@@ -1471,10 +1482,15 @@ def _wait_migration_settled(
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        finished = -1
+        requested = -1
         for index in range(min(after, len(console)), len(console)):
-            if "lane_finished lane=migration" in console[index]:
-                finished = index
+            if "lane_requested lane=migration" in console[index]:
+                requested = index
+        finished = -1
+        if requested >= 0:
+            for index in range(requested + 1, len(console)):
+                if "lane_finished lane=migration" in console[index]:
+                    finished = index
         if finished >= 0:
             for row in reversed(_exact_rows(console[finished:])):
                 if row["tick"] != tick:
