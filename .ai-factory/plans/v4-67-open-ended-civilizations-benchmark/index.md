@@ -372,7 +372,7 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 ### Phase 5: Population scale, cost, and distortion
 
 - [x] Task 12: Build the frozen fidelity-treatment matrix ([details](phase-05-scale.md#task-12-build-the-frozen-fidelity-treatment-matrix)).
-- [ ] Task 13: Measure the scale envelope and report distortion ([details](phase-05-scale.md#task-13-measure-the-scale-envelope-and-report-distortion)).
+- [x] Task 13: Measure the scale envelope and report distortion ([details](phase-05-scale.md#task-13-measure-the-scale-envelope-and-report-distortion)).
 
 ### Phase 6: Published-image Godot acceptance
 

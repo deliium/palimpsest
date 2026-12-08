@@ -118,7 +118,7 @@ owner reproduction or a provider-exact reproduction.
 | Long-history 64-tick native smoke and short-horizon rejection | Integration smoke passes |
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
-| 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified:** 256 in-memory founders are live at boundary 1, then cognition aborts with `extract_evidence_candidates: exceeds_max_length`; diagnostic raises of the candidate and evidence-bundle caps reached boundary 3 before an authority failure. The full 1–256 window and durable lane are not qualified. |
+| 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified.** The reviewed fixture now spreads founders over bounded co-location sites, so 256 in-memory founders stay live instead of aborting at the tick-1 candidate cap. Capacity still fails on cost: the bounded release pilot (seeds 23/47/89, durable 256, 900 s wall budget) stopped every cell at boundaries 23–37 with `timeout`; seed-23 references also timed out (boundary 181 at 32 founders, 118 at 64). The earlier sealed smoke measured 256 founders at ~15–22 s tick p95 against the 1,000 ms budget while retaining 256 live owners. 512/1,024/2,048 remain unexecuted because the lower tier is unqualified. Pilot manifest: `/tmp/opencode/v467-pilot2/manifest.json` SHA-256 `fd5f8f754d6e5297d2a0e38816e83ded402bd0e44d4a491e7db03d8c39dd07aa`; report SHA-256 `1cfffda3562b5b791584c1dba82d595e148461b7913dddbcbc7a8688d8951e76`. |
 | Published-image Godot browser controls, zero-install container+browser | Source-matched `palimpsest-api:v467src` built. Research UI browser **4/4**; V4-60 science/epidemic/ecology browser **4/4**; V4-67 collapse/symptom read-only browser **1/1**; V4-58 diplomacy/conflict **2/3**; V4-63 comparison fails. The V4-58 selection failure reproduces on a no-new-UI image; the V4-63 comparison failure reproduces on the released `palimpsest-api:v466`. Both are pre-existing browser defects, not caused by the new panels. Full overlay coverage remains incomplete. |
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel and `main.gd` binding | Implemented and pinned-headless tested; real-canvas evidence remains unexecuted |
@@ -197,6 +197,15 @@ PALIMPSEST_OPEN_ENDED_SCALE=1 \
 PALIMPSEST_OPEN_ENDED_SCALE_ROOT=/tmp/palimpsest/v4-67-scale \
 uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
   tests/benchmarks/test_v4_open_ended_population.py
+```
+
+```bash
+PALIMPSEST_POP_SCALE=1 \
+PALIMPSEST_OPEN_ENDED_POP_MODE=pilot \
+PALIMPSEST_POP_SCALE_OUTPUT=/tmp/palimpsest/v4-67-pilot \
+PALIMPSEST_TEST_DATABASE_URL=<disposable-palimpsest-test-dsn> \
+uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
+  tests/benchmarks/test_v4_open_ended_population.py::test_open_ended_population_measurement
 ```
 
 ```bash
