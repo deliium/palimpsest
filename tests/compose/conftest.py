@@ -27,6 +27,7 @@ CIVILIZATION_SEED = ROOT / "tests" / "compose" / "seed_civilization_evidence.py"
 CIVILIZATION_PRODUCER = ROOT / "tests" / "compose" / "start_civilization.py"
 CIVILIZATION_OVERRIDE = ROOT / "compose.civilization.yaml"
 BENCHMARK_PRODUCER = ROOT / "tests" / "compose" / "start_v3_benchmark.py"
+OPEN_ENDED_PRODUCER = ROOT / "tests" / "compose" / "start_open_ended_benchmark.py"
 BENCHMARK_MATRIX_FIXTURE = (
     ROOT / "tests" / "fixtures" / "matrices" / "v2-benchmark-suite.json"
 )
@@ -550,6 +551,21 @@ def published_civilization_capture_off(
     )
 
 
+@pytest.fixture(scope="session")
+def open_ended_benchmark_stack() -> Iterator[tuple[GenerationalStack, dict[str, Any]]]:
+    """One shipped image stack serving the V4-67 open-ended browser fixtures."""
+    root = Path(tempfile.mkdtemp(prefix="v467-open-ended-"))
+    generator = _generational_stack(root, lineage_enabled=True, benchmark_enabled=True)
+    try:
+        stack = next(generator)
+    except StopIteration:  # pragma: no cover - defensive
+        pytest.fail("open-ended stack did not start")
+    try:
+        yield stack, produce_open_ended_benchmark(stack)
+    finally:
+        generator.close()
+
+
 def stack_api_logs(stack: GenerationalStack) -> str:
     docker = docker_cli()
     compose = [
@@ -733,6 +749,62 @@ def image_source_identity(stack: GenerationalStack) -> tuple[str, list[str]]:
     if not isinstance(labels, dict):
         raise RuntimeError("image_labels_unavailable")
     return parse_source_identity_labels(labels)
+
+
+def produce_open_ended_benchmark(stack: GenerationalStack) -> dict[str, object]:
+    """Run the V4-67 open-ended fixture producer inside the shipped image."""
+    if stack.benchmark_root is None:
+        raise AssertionError("benchmark root is not mounted")
+    revision, source_args = image_source_identity(stack)
+    docker = docker_cli()
+    dsn = "postgresql+asyncpg://palimpsest:palimpsest@db:5432/palimpsest_test"
+    args = [
+        docker,
+        "run",
+        "--rm",
+        "--network",
+        f"{stack.project}_default",
+        "-e",
+        f"PALIMPSEST_DATABASE_URL={dsn}",
+        "-e",
+        "PALIMPSEST_ENVIRONMENT=production",
+        "-v",
+        f"{stack.benchmark_root}:/benchmark",
+        "-v",
+        f"{OPEN_ENDED_PRODUCER}:/acceptance/producer.py:ro",
+        "--entrypoint",
+        "/app/.venv/bin/python",
+        stack.image,
+        "/acceptance/producer.py",
+        "--base-url",
+        "http://api:8080",
+        f"--inspection-token={stack.inspection_token}",
+        f"--control-token={stack.control_token}",
+        "--benchmark-root",
+        "/benchmark",
+        "--source-revision",
+        revision,
+        *source_args,
+    ]
+    completed = subprocess.run(
+        args, cwd=str(ROOT), env=stack.env, check=False, capture_output=True, text=True
+    )
+    if completed.returncode != 0:
+        pytest.fail(
+            redact_secrets(
+                completed.stdout
+                + completed.stderr
+                + "\n--- API ---\n"
+                + stack_api_logs(stack)
+            )
+        )
+    for line in reversed(completed.stdout.splitlines()):
+        if line.strip().startswith("{"):
+            payload: object = json.loads(line.strip())
+            if not isinstance(payload, dict):
+                pytest.fail("open_ended_manifest_invalid")
+            return payload
+    pytest.fail(redact_secrets(completed.stdout + completed.stderr))
 
 
 def produce_v3_benchmark(stack: GenerationalStack) -> dict[str, object]:

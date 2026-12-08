@@ -376,7 +376,7 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 
 ### Phase 6: Published-image Godot acceptance
 
-- [ ] Task 14: Seed and exercise the shipped observer and replay controls ([details](phase-06-godot.md#task-14-seed-and-exercise-the-shipped-observer-and-replay-controls)).
+- [x] Task 14: Seed and exercise the shipped observer and replay controls ([details](phase-06-godot.md#task-14-seed-and-exercise-the-shipped-observer-and-replay-controls)).
 - [x] Task 15: Close the selected-agent and collapse/recovery presentation gaps ([details](phase-06-godot.md#task-15-close-the-selected-agent-and-collapserecovery-presentation-gaps)).
 - [ ] Task 16: Exercise every overlay and linked view in a real browser ([details](phase-06-godot.md#task-16-exercise-every-overlay-and-linked-view-in-a-real-browser)).
 
