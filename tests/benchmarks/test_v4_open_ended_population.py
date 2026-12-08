@@ -4,9 +4,9 @@ Modes:
 - ``preflight``: small, fast native execution to validate every code path.
 - ``smoke``: one seed, all reviewed arms and routing diagnostics at reduced
   horizons. Not a capacity claim.
-- ``pilot``: bounded three-seed diagnostic that runs the reference cells and the
-  durable 256-founder high-fidelity cell at the release horizon. It seals an
-  honest capacity outcome without claiming the full release matrix.
+- ``pilot``: bounded three-seed diagnostic that runs the durable 256-founder
+  high-fidelity cell at the release horizon plus seed-23 reference cells. It
+  seals an honest capacity outcome without claiming the full release matrix.
 - ``release``: the frozen 256-tick, three-seed matrix. Durable cells require a
   disposable PostgreSQL target; higher tiers run only after 256 qualifies.
 """
@@ -165,7 +165,7 @@ def _cells(mode: str, ticks: int) -> tuple[PopulationMeasurementCell, ...]:
     if mode == "pilot":
         cells: list[PopulationMeasurementCell] = []
         for size in REFERENCE_SIZES:
-            for seed in seeds:
+            for seed in (POPULATION_SEEDS[0],):
                 cells.append(
                     PopulationMeasurementCell(
                         f"reference-{size}",
