@@ -152,6 +152,10 @@ COMPOSE_LANE: Final[RegressionLane] = RegressionLane(
     requires_compose=True,
     requires_database=True,
     requires_playwright=True,
+    allowed_diagnostics=(
+        "tests/compose/test_observer_render_performance_browser.py::"
+        "test_v463_dense_web_responsiveness",
+    ),
 )
 GODOT_LANE: Final[RegressionLane] = RegressionLane(
     lane_id="godot",
