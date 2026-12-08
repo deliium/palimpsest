@@ -4,6 +4,9 @@ Modes:
 - ``preflight``: small, fast native execution to validate every code path.
 - ``smoke``: one seed, all reviewed arms and routing diagnostics at reduced
   horizons. Not a capacity claim.
+- ``pilot``: bounded three-seed diagnostic that runs the reference cells and the
+  durable 256-founder high-fidelity cell at the release horizon. It seals an
+  honest capacity outcome without claiming the full release matrix.
 - ``release``: the frozen 256-tick, three-seed matrix. Durable cells require a
   disposable PostgreSQL target; higher tiers run only after 256 qualifies.
 """
@@ -129,9 +132,12 @@ def _preflight(
 
 
 def _make_root(root: Path, mode: str) -> None:
-    if mode not in ("preflight", "smoke", "release") or root.resolve().is_relative_to(
-        _ROOT
-    ):
+    if mode not in (
+        "preflight",
+        "smoke",
+        "pilot",
+        "release",
+    ) or root.resolve().is_relative_to(_ROOT):
         raise ValueError("measurement_output_or_mode_invalid")
     root.mkdir(exist_ok=False)
 
@@ -155,7 +161,34 @@ def _cells(mode: str, ticks: int) -> tuple[PopulationMeasurementCell, ...]:
                 "routing-128", "routing", "provider_capable", 128, 23, ticks
             ),
         )
-    seeds = POPULATION_SEEDS if mode == "release" else (POPULATION_SEEDS[0],)
+    seeds = POPULATION_SEEDS if mode in ("release", "pilot") else (POPULATION_SEEDS[0],)
+    if mode == "pilot":
+        cells: list[PopulationMeasurementCell] = []
+        for size in REFERENCE_SIZES:
+            for seed in seeds:
+                cells.append(
+                    PopulationMeasurementCell(
+                        f"reference-{size}",
+                        "reviewed-high",
+                        "reviewed_v4",
+                        size,
+                        seed,
+                        ticks,
+                    )
+                )
+        for seed in seeds:
+            cells.append(
+                PopulationMeasurementCell(
+                    "target-256",
+                    "reviewed-high",
+                    "reviewed_v4",
+                    256,
+                    seed,
+                    ticks,
+                    durable=True,
+                )
+            )
+        return tuple(cells)
     cells: list[PopulationMeasurementCell] = []
     for size in REFERENCE_SIZES:
         for seed in seeds:
@@ -222,7 +255,11 @@ async def run_measurement_matrix(
     await asyncio.to_thread(_make_root, root, mode)
     preflight = await asyncio.to_thread(_preflight, root, mode, database_url)
     preflight_digest = seal(root / "preflight.json", preflight)
-    ticks = int(os.environ.get(_TICKS, "256" if mode == "release" else "32"))
+    ticks = int(
+        os.environ.get(
+            _TICKS, "256" if mode in ("release", "pilot") else "32"
+        )
+    )
     if mode == "preflight":
         ticks = min(ticks, 16)
     if not 1 <= ticks <= POPULATION_TICKS:
