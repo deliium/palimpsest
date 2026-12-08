@@ -123,7 +123,7 @@ owner reproduction or a provider-exact reproduction.
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (84/84 suites, `failed=0`) including both source tests |
 | Collapse history panel and `main.gd` binding | Implemented and pinned-headless tested; real-canvas evidence remains unexecuted |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass |
-| Full V1/V2/V3 default, integration, Compose and pinned client suites | Full default collection **14,840 passed / 5 skipped / 0 failed**; named V1/V2/V3 unit gates 31/31; V2 16-case matrix 48 cells; **V3 30-case/150-research harness passed 4/4 in 24:38**; V3 historical-query/scale lane **3/3 passed**; non-scale PostgreSQL integration **175/175**; Research UI **373 tests + check + build passed**; Compose/browser and V3 long-horizon lanes **unexecuted** |
+| Full V1/V2/V3 default, integration, Compose and pinned client suites | Full default collection **14,854 passed / 4 skipped / 0 failed** (diagnostic; four allowlisted diagnostics); named V1/V2/V3 unit gates **11/11, 34/34, 18/18**; V2 16-case matrix 48 cells; **V3 30-case/150-research harness passed 4/4 in 24:38**; V3 historical-query/scale lane **7/7 passed in 3:40:02**; non-scale PostgreSQL integration **174/175** (one transient `PersistenceConflictError` while another suite used the same database); Research UI, Godot protocol, Ruff, mypy, import-linter and diff-check pass. Compose/browser and the clean integration rerun remain open. |
 | Final V4 qualification matrix and M8 closure | **Blocked by the unexecuted gates above** |
 
 ## Reproduction commands used for the focused gates
