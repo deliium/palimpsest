@@ -113,7 +113,7 @@ def _demographics(
     )
     if response.status_code != 200:
         raise RuntimeError("observer_demographics_failed")
-    document = response.json()
+    document: dict[str, Any] = response.json()
     if document.get("availability") != "available":
         raise RuntimeError("observer_demographics_unavailable")
     return document

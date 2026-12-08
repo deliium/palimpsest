@@ -163,10 +163,10 @@ def _cells(mode: str, ticks: int) -> tuple[PopulationMeasurementCell, ...]:
         )
     seeds = POPULATION_SEEDS if mode in ("release", "pilot") else (POPULATION_SEEDS[0],)
     if mode == "pilot":
-        cells: list[PopulationMeasurementCell] = []
+        pilot_cells: list[PopulationMeasurementCell] = []
         for size in REFERENCE_SIZES:
             for seed in (POPULATION_SEEDS[0],):
-                cells.append(
+                pilot_cells.append(
                     PopulationMeasurementCell(
                         f"reference-{size}",
                         "reviewed-high",
@@ -177,7 +177,7 @@ def _cells(mode: str, ticks: int) -> tuple[PopulationMeasurementCell, ...]:
                     )
                 )
         for seed in seeds:
-            cells.append(
+            pilot_cells.append(
                 PopulationMeasurementCell(
                     "target-256",
                     "reviewed-high",
@@ -188,7 +188,7 @@ def _cells(mode: str, ticks: int) -> tuple[PopulationMeasurementCell, ...]:
                     durable=True,
                 )
             )
-        return tuple(cells)
+        return tuple(pilot_cells)
     cells: list[PopulationMeasurementCell] = []
     for size in REFERENCE_SIZES:
         for seed in seeds:
