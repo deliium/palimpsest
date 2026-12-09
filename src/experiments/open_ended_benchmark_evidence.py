@@ -112,6 +112,12 @@ class OpenEndedBoundarySampler:
     def record_fact(self, key: str, value: object) -> None:
         self._case_facts[key] = value
 
+    def record_boundary(self, boundary: OpenEndedBoundaryFacts) -> None:
+        """Append one already-verified boundary (capture-wrapper path)."""
+        if type(boundary) is not OpenEndedBoundaryFacts:
+            raise TypeError("boundary must be OpenEndedBoundaryFacts")
+        self._boundaries.append(boundary)
+
     async def __call__(
         self, runner: RunnerSamplePort, receipt: RunnerAttemptReceipt | None
     ) -> None:

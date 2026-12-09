@@ -123,6 +123,7 @@ def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerC
     if assignment.case_id in (
         "organization-decision",
         "organization-representation",
+        "organization-continuity",
     ):
         from experiments.open_ended_benchmark_organizations import (
             build_organization_decision_config,
@@ -252,6 +253,12 @@ def _mechanism_driver(case_id: str) -> CaseDriver | None:
         )
 
         return OrganizationRepresentationDriver()
+    if case_id == "organization-continuity":
+        from experiments.open_ended_benchmark_organizations import (
+            OrganizationContinuityDriver,
+        )
+
+        return OrganizationContinuityDriver()
     return None
 
 

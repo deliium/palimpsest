@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
-from typing import Final, Protocol
+from typing import Final, Protocol, cast
 
 from experiments.civilization_benchmark_execution import (
     execute_stepped_benchmark_runner,
@@ -249,6 +249,10 @@ async def execute_open_ended_assignment(
             if hasattr(maybe_awaitable, "__await__"):
                 await maybe_awaitable
 
+    capture_lineage = bool(getattr(case_driver, "capture_lineage", False))
+    snapshot: object | None = None
+    attempt_receipts: tuple[RunnerAttemptReceipt, ...] = ()
+    probe_failures: tuple[str, ...] = ()
     async with await SimulationRunner.from_config(
         decoded,
         run_id=RunId(run_id or assignment.native_run_id),
@@ -256,30 +260,63 @@ async def execute_open_ended_assignment(
     ) as runner:
         if configurator is not None:
             configurator(runner)
-        stepped = await execute_stepped_benchmark_runner(
-            runner, boundary_observer=_observe
-        )
+        if capture_lineage:
+            from experiments.organization_lineage_capture import (
+                run_with_organization_lineage_capture,
+            )
+
+            captured = await run_with_organization_lineage_capture(
+                runner, capture=True
+            )
+            result = cast(SimulationRunnerResult, captured.result)
+            snapshot = captured.snapshot
+            owners = tuple(
+                sorted(
+                    str(runtime.agent_id.value)
+                    for runtime in runner.runtimes
+                    if getattr(runtime, "agent_id", None) is not None
+                )
+            )
+            from experiments.open_ended_benchmark_evidence import (
+                OpenEndedBoundaryFacts,
+            )
+
+            for latest in runner.finalized_tick_receipts:
+                sampler.record_boundary(
+                    OpenEndedBoundaryFacts(
+                        tick=latest.resulting_tick,
+                        objective_state_hash=latest.objective_state_hash,
+                        event_count=latest.event_count,
+                        owner_ids=owners,
+                        active_owner_count=len(owners),
+                    )
+                )
+        else:
+            stepped = await execute_stepped_benchmark_runner(
+                runner, boundary_observer=_observe
+            )
+            result = stepped.result
+            attempt_receipts = stepped.attempt_receipts
+            probe_failures = stepped.probe_failures
+    final_facts: dict[str, object] = {}
+    if case_driver is not None:
+        with_snapshot = getattr(case_driver, "final_facts_with_snapshot", None)
+        if snapshot is not None and callable(with_snapshot):
+            final_facts.update(with_snapshot(result, snapshot))
+        else:
+            final_facts.update(case_driver.final_facts(result))
     observation = OpenEndedObservation(
         assignment=assignment,
-        result=stepped.result,
-        attempt_receipts=stepped.attempt_receipts,
+        result=result,
+        attempt_receipts=attempt_receipts,
         boundaries=sampler.boundaries,
-        probe_failures=stepped.probe_failures,
+        probe_failures=probe_failures,
         config_fingerprint=fingerprint,
         schema_version=decoded.schema_version,
         wire_schema_version=decoded.wire_schema_version,
         enabled_capabilities=enabled_capabilities(decoded),
         capture_support=capture_support(decoded),
-        case_facts=(
-            {
-                **sampler.case_facts,
-                **(
-                    case_driver.final_facts(stepped.result)
-                    if case_driver is not None
-                    else {}
-                ),
-            }
-        ),
+        case_facts={**sampler.case_facts, **final_facts},
     )
     _LOG.info(
         "open_ended_assignment_executed case_id=%s variant_id=%s lane=%s "

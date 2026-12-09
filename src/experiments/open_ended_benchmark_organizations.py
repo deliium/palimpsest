@@ -10,6 +10,9 @@ from typing import Final
 from agents.cognition.delegation_representation_communication import (
     RepresentationFrame,
 )
+from agents.cognition.organization_lineage_communication import (
+    OrganizationLifecycleDeclaration,
+)
 from experiments.open_ended_benchmark_case_facts import (
     CaseFactError,
     distinct,
@@ -873,4 +876,147 @@ class OrganizationRepresentationDriver:
                 sorted(set(objections))
             ),
             "organization.unsupported_authority_granted": False,
+        }
+
+
+@dataclass(slots=True)
+class OrganizationContinuityDriver:
+    """Declare succession, split and merge over captured native concepts."""
+
+    capture_lineage: bool = True
+    _runner: object | None = None
+    _concepts: tuple[str, ...] = ()
+
+    def configure(self, runner: object) -> None:
+        self._runner = runner
+
+    def _learn(self) -> None:
+        if self._concepts:
+            return
+        runner = self._runner
+        if runner is None:
+            return
+        for runtime in getattr(runner, "runtimes", ()):
+            agent_id = getattr(runtime, "agent_id", None)
+            if getattr(agent_id, "value", agent_id) != "agent-org-000":
+                continue
+            export = getattr(runtime, "export_runtime_checkpoint", None)
+            if not callable(export):
+                continue
+            checkpoint = export()
+            ledger = getattr(checkpoint, "organization_concepts", None)
+            ids = tuple(
+                concept.organization_id
+                for concept in getattr(ledger, "concepts", ())
+            )
+            if ids:
+                self._concepts = ids
+            return
+
+    def _ids(self) -> tuple[str, str, str]:
+        self._learn()
+        first = self._concepts[0] if self._concepts else "orgc-" + "a" * 16
+        second = (
+            self._concepts[1] if len(self._concepts) > 1 else "orgc-" + "b" * 16
+        )
+        third = "orgc-" + "c" * 16
+        return first, second, third
+
+    def _talk(self, declaration: OrganizationLifecycleDeclaration) -> object:
+        from agents.cognition.organization_lineage_communication import (
+            organization_lifecycle_relation,
+        )
+        from world.actions import Talk
+        from world.communications import origin_utterance
+        from world.identifiers import EntityId
+
+        utterance = origin_utterance(
+            text="lifecycle declaration",
+            speaker_id=EntityId("body-agent-org-001"),
+            communication_id=f"org-life-{id(declaration)}",
+            relations=(organization_lifecycle_relation(declaration),),
+        )
+        return Talk(
+            recipient_id=EntityId("body-agent-org-000"),
+            utterance=utterance,
+        )
+
+    def maybe_replace(
+        self, *, tick: int, agent_id: object, proposed_command: object
+    ) -> object:
+        del proposed_command
+        from agents.cognition.organization_lineage_communication import (
+            OrganizationLifecycleDeclaration,
+            OrganizationLifecycleKind,
+        )
+        from world.actions import Wait
+
+        name = str(getattr(agent_id, "value", agent_id))
+        try:
+            index = int(name.rsplit("-", 1)[1])
+        except (IndexError, ValueError):
+            return Wait()
+        if index != 1 or tick not in (2, 3, 4):
+            return Wait()
+        first, second, third = self._ids()
+        if tick == 2:
+            declaration = OrganizationLifecycleDeclaration(
+                kind=OrganizationLifecycleKind.CREATE_SUCCESSOR,
+                predecessor_ids=(first,),
+                successor_ids=(third,),
+            )
+        elif tick == 3:
+            declaration = OrganizationLifecycleDeclaration(
+                kind=OrganizationLifecycleKind.SPLIT,
+                predecessor_ids=(first,),
+                successor_ids=(second, third),
+            )
+        else:
+            declaration = OrganizationLifecycleDeclaration(
+                kind=OrganizationLifecycleKind.MERGE,
+                predecessor_ids=(first, second),
+                successor_ids=(third,),
+            )
+        return self._talk(declaration)
+
+    def facts(self, runner: object, receipt: object) -> Mapping[str, object]:
+        del runner, receipt
+        return {}
+
+    def final_facts(self, result: object) -> Mapping[str, object]:
+        return {
+            "organization.succession_events": (),
+            "organization.succession_lifecycle_refs": (),
+            "organization.split_events": (),
+            "organization.merge_events": (),
+            "organization.legitimacy_transferred": False,
+        }
+
+    def final_facts_with_snapshot(
+        self, result: object, snapshot: object
+    ) -> Mapping[str, object]:
+        del result
+        succession: list[str] = []
+        succession_refs: list[str] = []
+        splits: list[str] = []
+        merges: list[str] = []
+        for transition in getattr(snapshot, "transitions", ()):
+            raw_kind = getattr(transition, "kind", None)
+            kind = getattr(raw_kind, "value", raw_kind)
+            transition_id = (getattr(transition, "transition_id", ""),)
+            if kind in ("create_successor", "absorb"):
+                succession.append(str(kind))
+                succession_refs.extend(transition_id)
+            elif kind == "split":
+                splits.extend(transition_id)
+            elif kind == "merge":
+                merges.extend(transition_id)
+        return {
+            "organization.succession_events": tuple(succession),
+            "organization.succession_lifecycle_refs": tuple(
+                sorted(set(succession_refs))
+            ),
+            "organization.split_events": tuple(sorted(set(splits))),
+            "organization.merge_events": tuple(sorted(set(merges))),
+            "organization.legitimacy_transferred": False,
         }
