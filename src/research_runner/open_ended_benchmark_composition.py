@@ -120,7 +120,10 @@ def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerC
         return build_organization_growth_config(
             seed=assignment.seed, horizon_ticks=horizon
         )
-    if assignment.case_id == "organization-decision":
+    if assignment.case_id in (
+        "organization-decision",
+        "organization-representation",
+    ):
         from experiments.open_ended_benchmark_organizations import (
             build_organization_decision_config,
         )
@@ -243,6 +246,12 @@ def _mechanism_driver(case_id: str) -> CaseDriver | None:
         )
 
         return OrganizationDecisionDriver()
+    if case_id == "organization-representation":
+        from experiments.open_ended_benchmark_organizations import (
+            OrganizationRepresentationDriver,
+        )
+
+        return OrganizationRepresentationDriver()
     return None
 
 

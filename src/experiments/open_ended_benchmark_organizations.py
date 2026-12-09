@@ -7,6 +7,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Final
 
+from agents.cognition.delegation_representation_communication import (
+    RepresentationFrame,
+)
 from experiments.open_ended_benchmark_case_facts import (
     CaseFactError,
     distinct,
@@ -705,4 +708,169 @@ class OrganizationDecisionDriver:
             "organization.positions": tuple(positions),
             "organization.implementations": tuple(sorted(set(implementations))),
             "organization.proposal_granted_admission": False,
+        }
+
+
+@dataclass(slots=True)
+class OrganizationRepresentationDriver:
+    """Script competing representation claims plus a support/opposition pair."""
+
+    _mandates: list[tuple[str, str]] = field(default_factory=list)
+
+    def configure(self, runner: object) -> None:
+        del runner
+
+    def _learn(self, runner: object) -> None:
+        runtimes = getattr(runner, "runtimes", ())
+        for runtime in runtimes:
+            agent_id = getattr(runtime, "agent_id", None)
+            if getattr(agent_id, "value", agent_id) != "agent-org-000":
+                continue
+            export = getattr(runtime, "export_runtime_checkpoint", None)
+            if not callable(export):
+                continue
+            ledger = getattr(export(), "representation", None)
+            found = [
+                (mandate.mandate_id, mandate.representative_id)
+                for mandate in getattr(ledger, "mandates", ())
+                if getattr(mandate, "status", None) is not None
+            ]
+            if found:
+                self._mandates = found
+                return
+
+    def _talk(
+        self,
+        *,
+        speaker: int,
+        frame: RepresentationFrame,
+    ) -> object:
+        from agents.cognition.delegation_representation_communication import (
+            representation_frame_relation,
+        )
+        from world.actions import Talk
+        from world.communications import origin_utterance
+        from world.identifiers import EntityId
+
+        utterance = origin_utterance(
+            text="representation claim",
+            speaker_id=EntityId(f"body-agent-org-{speaker:03d}"),
+            communication_id=f"org-rep-{speaker}-{id(frame)}",
+            relations=(representation_frame_relation(frame),),
+        )
+        return Talk(
+            recipient_id=EntityId("body-agent-org-000"),
+            utterance=utterance,
+        )
+
+    def _claim(self, representative: int, speaker: int, tick: int) -> object:
+        from agents.cognition.delegation_representation import (
+            RepresentationDurationKind,
+            RepresentationPrincipalKind,
+            RepresentationProvenance,
+            RepresentationScopeKind,
+        )
+        from agents.cognition.delegation_representation_communication import (
+            RepresentationAct,
+            RepresentationFrame,
+        )
+
+        del tick
+        frame = RepresentationFrame(
+            act=RepresentationAct.CLAIM,
+            principal_kind=RepresentationPrincipalKind.AGENT,
+            principal_ref="body-agent-org-000",
+            representative_ref=f"body-agent-org-{representative:03d}",
+            scope_kind=RepresentationScopeKind.SPEAK_FOR,
+            scope_subject="organization",
+            duration_kind=RepresentationDurationKind.UNTIL_REVOKED,
+            provenance=RepresentationProvenance.SELF_DECLARED,
+            actor_ref=f"body-agent-org-{speaker:03d}",
+        )
+        return self._talk(speaker=speaker, frame=frame)
+
+    def _position(
+        self, *, stance: str, mandate: str, representative: str, speaker: int
+    ) -> object:
+        from agents.cognition.delegation_representation import (
+            RepresentationProvenance,
+        )
+        from agents.cognition.delegation_representation_communication import (
+            RepresentationAct,
+            RepresentationFrame,
+        )
+
+        act = (
+            RepresentationAct.SUPPORT
+            if stance == "support"
+            else RepresentationAct.OPPOSE
+        )
+        frame = RepresentationFrame(
+            act=act,
+            mandate_ref=mandate,
+            representative_ref=f"agent-org-{speaker:03d}",
+            provenance=RepresentationProvenance.SELF_DECLARED,
+            actor_ref=f"body-agent-org-{speaker:03d}",
+        )
+        return self._talk(speaker=speaker, frame=frame)
+
+    def maybe_replace(
+        self, *, tick: int, agent_id: object, proposed_command: object
+    ) -> object:
+        del proposed_command
+        from world.actions import Wait
+
+        name = str(getattr(agent_id, "value", agent_id))
+        try:
+            index = int(name.rsplit("-", 1)[1])
+        except (IndexError, ValueError):
+            return Wait()
+        if tick == 2 and index == 1:
+            return self._claim(1, 1, tick)
+        if tick == 3 and index == 2:
+            return self._claim(2, 2, tick)
+        if tick == 4 and index == 3 and self._mandates:
+            mandate, representative = self._mandates[0]
+            return self._position(
+                stance="oppose",
+                mandate=mandate,
+                representative=representative,
+                speaker=3,
+            )
+        if tick == 5 and index == 4 and self._mandates:
+            mandate, representative = self._mandates[-1]
+            return self._position(
+                stance="support",
+                mandate=mandate,
+                representative=representative,
+                speaker=4,
+            )
+        return Wait()
+
+    def facts(self, runner: object, receipt: object) -> Mapping[str, object]:
+        del receipt
+        self._learn(runner)
+        return {}
+
+    def final_facts(self, result: object) -> Mapping[str, object]:
+        representatives: list[str] = []
+        objections: list[str] = []
+        disputed = False
+        for ledger in getattr(result, "representation_ledgers", ()) or ():
+            for mandate in getattr(ledger, "mandates", ()):
+                representatives.append(mandate.representative_id)
+                if getattr(mandate.status, "value", "") == "disputed":
+                    disputed = True
+            for position in getattr(ledger, "positions", ()):
+                if getattr(position.stance, "value", "") == "oppose":
+                    objections.append(position.actor_id)
+            if getattr(ledger, "conflicts", ()):
+                disputed = True
+        return {
+            "organization.representatives": tuple(sorted(set(representatives))),
+            "organization.representation_disputed": disputed,
+            "organization.representation_objections": tuple(
+                sorted(set(objections))
+            ),
+            "organization.unsupported_authority_granted": False,
         }
