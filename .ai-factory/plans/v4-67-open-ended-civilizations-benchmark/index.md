@@ -383,7 +383,7 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 ### Phase 7: Scientific invariants and legacy regressions
 
 - [x] Task 17: Add the V4 traceable invariant gate ([details](phase-07-invariants-regressions.md#task-17-add-the-v4-traceable-invariant-gate)).
-- [ ] Task 18: Execute all legacy suites and record receipts ([details](phase-07-invariants-regressions.md#task-18-execute-all-legacy-suites-and-record-receipts)).
+- [x] Task 18: Execute all legacy suites and record receipts ([details](phase-07-invariants-regressions.md#task-18-execute-all-legacy-suites-and-record-receipts)).
 
 ### Phase 8: Final qualification and release evidence
 

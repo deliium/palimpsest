@@ -176,6 +176,17 @@ def test_release_roster_is_read_from_the_caller_root() -> None:
         pytest.skip("set PALIMPSEST_V4_BENCHMARK_ROOT and RECEIPTS for release")
     payload = json.loads(Path(receipts).read_text(encoding="utf-8"))
     source, rows, required = load_receipt_roster(payload)
+    for row in rows:
+        if row.evidence_ref is None:
+            continue
+        evidence = Path(row.evidence_ref)
+        assert evidence.is_file(), row.evidence_ref
+        if evidence.name == "receipt.json":
+            identity = json.loads(evidence.read_text(encoding="utf-8")).get(
+                "source_identity", {}
+            )
+            assert identity.get("code_revision") == source.get("code_revision")
+            assert identity.get("source_digest") == source.get("source_digest")
     matrix = evaluate_qualification(
         source_identity=source, rows=rows, required_ids=required
     )
