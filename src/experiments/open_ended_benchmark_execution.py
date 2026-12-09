@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
-from typing import Final
+from typing import Final, Protocol
 
 from experiments.civilization_benchmark_execution import (
     execute_stepped_benchmark_runner,
@@ -40,6 +40,7 @@ from simulation.runner_models import (
     RunnerAttemptReceipt,
     RunnerStopReasonCode,
     SimulationRunnerConfig,
+    SimulationRunnerResult,
     runner_stop_is_failure,
 )
 from simulation.runner_serialization import (
@@ -193,12 +194,27 @@ async def preflight_config(
     return preflight
 
 
+class CaseDriver(Protocol):
+    """Controlled opportunity driver and read-only case-fact provider."""
+
+    def maybe_replace(
+        self, *, tick: int, agent_id: object, proposed_command: object
+    ) -> object: ...
+
+    def facts(
+        self, runner: SimulationRunner, receipt: RunnerAttemptReceipt | None
+    ) -> Mapping[str, object]: ...
+
+    def final_facts(self, result: SimulationRunnerResult) -> Mapping[str, object]: ...
+
+
 async def execute_open_ended_assignment(
     assignment: OpenEndedAssignment,
     config: SimulationRunnerConfig,
     *,
     configurator: Callable[[SimulationRunner], None] | None = None,
     boundary_observer: BoundaryObserver | None = None,
+    case_driver: CaseDriver | None = None,
     factories: RunnerDependencyFactories | None = None,
     run_id: str | None = None,
 ) -> OpenEndedObservation:
@@ -211,11 +227,23 @@ async def execute_open_ended_assignment(
     decoded = _round_trip(config)
     fingerprint = runner_config_fingerprint(decoded)
     sampler = OpenEndedBoundarySampler()
+    if case_driver is not None and configurator is None:
+
+        def install_driver(runner: SimulationRunner) -> None:
+            runner.set_intervention_arbiter(case_driver)
+            configure = getattr(case_driver, "configure", None)
+            if callable(configure):
+                configure(runner)
+
+        configurator = install_driver
 
     async def _observe(
         runner: SimulationRunner, receipt: RunnerAttemptReceipt | None
     ) -> None:
         await sampler(runner, receipt)
+        if case_driver is not None:
+            for key, value in case_driver.facts(runner, receipt).items():
+                sampler.record_fact(key, value)
         if boundary_observer is not None:
             maybe_awaitable = boundary_observer(runner, receipt)
             if hasattr(maybe_awaitable, "__await__"):
@@ -242,7 +270,16 @@ async def execute_open_ended_assignment(
         wire_schema_version=decoded.wire_schema_version,
         enabled_capabilities=enabled_capabilities(decoded),
         capture_support=capture_support(decoded),
-        case_facts=sampler.case_facts,
+        case_facts=(
+            {
+                **sampler.case_facts,
+                **(
+                    case_driver.final_facts(stepped.result)
+                    if case_driver is not None
+                    else {}
+                ),
+            }
+        ),
     )
     _LOG.info(
         "open_ended_assignment_executed case_id=%s variant_id=%s lane=%s "

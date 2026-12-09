@@ -19,6 +19,7 @@ from experiments.open_ended_benchmark_environment import (
 )
 from experiments.open_ended_benchmark_evidence import Extractor
 from experiments.open_ended_benchmark_execution import (
+    CaseDriver,
     OpenEndedExecutionError,
     build_cell_from_observation,
     execute_open_ended_assignment,
@@ -111,6 +112,14 @@ def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerC
     horizon = 2 if _smoke_mode() else assignment.horizon_ticks
     if assignment.case_id == "open-ended-history":
         return resolve_history_config(seed=assignment.seed, horizon_ticks=horizon)
+    if assignment.case_id == "organization-growth":
+        from experiments.open_ended_benchmark_organizations import (
+            build_organization_growth_config,
+        )
+
+        return build_organization_growth_config(
+            seed=assignment.seed, horizon_ticks=horizon
+        )
     definition = regional_migration_scenario(seed=assignment.seed, max_ticks=horizon)
     by_id = {item.condition_id: item.runner_config for item in definition.conditions}
     config = by_id["ay-accurate-evidence"]
@@ -212,6 +221,17 @@ def _publish_attempt(
     )
 
 
+def _mechanism_driver(case_id: str) -> CaseDriver | None:
+    """Return the controlled driver for a wired case."""
+    if case_id == "organization-growth":
+        from experiments.open_ended_benchmark_organizations import (
+            OrganizationGrowthDriver,
+        )
+
+        return OrganizationGrowthDriver()
+    return None
+
+
 def _execute_one(
     store: OpenEndedBenchmarkStore,
     assignment: OpenEndedAssignment,
@@ -231,8 +251,15 @@ def _execute_one(
             )
             return existing
     config = resolve_fixture_config(assignment)
+    driver = (
+        _mechanism_driver(assignment.case_id)
+        if assignment.execution_policy is OpenEndedExecutionPolicy.MECHANISM
+        else None
+    )
     try:
-        observation = asyncio.run(execute_open_ended_assignment(assignment, config))
+        observation = asyncio.run(
+            execute_open_ended_assignment(assignment, config, case_driver=driver)
+        )
     except OpenEndedExecutionError as exc:
         raise OpenEndedCompositionError(exc.code) from exc
     status = execution_status(observation).value

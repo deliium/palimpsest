@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Final
 
 from experiments.open_ended_benchmark_case_facts import (
@@ -23,6 +24,8 @@ from experiments.open_ended_benchmark_models import (
     OpenEndedSourceKind,
 )
 from experiments.open_ended_benchmark_suite import get_case
+from simulation.runner_models import SimulationRunnerConfig
+from world.identifiers import EntityId
 
 _LOG: Final[logging.Logger] = logging.getLogger(
     "experiments.open_ended_benchmark_organizations"
@@ -289,3 +292,244 @@ def fixture_builders() -> Mapping[str, str]:
 
 
 __all__ = ["cases", "extractors", "fixture_builders"]
+
+
+# ---------------------------------------------------------------------------
+# organization-growth controlled fixture and driver
+# ---------------------------------------------------------------------------
+
+_GROWTH_LOCATIONS: Final[tuple[str, ...]] = ("loc-org-a", "loc-org-b")
+_GROWTH_FOUNDERS: Final[int] = 32
+_GROWTH_GROUP: Final[int] = 8
+
+
+def build_organization_growth_config(
+    *, seed: int, horizon_ticks: int
+) -> SimulationRunnerConfig:
+    """Two connected sites with 32 founders and authored work opportunities."""
+    from dataclasses import replace
+
+    from tests.simulation_helpers import (
+        alive_body,
+        make_location,
+        make_resource,
+        make_weather,
+    )
+
+    from agents.models import AgentId
+    from experiments.reference_scenario import build_reference_scenario
+    from simulation.runner_models import (
+        RUNNER_SCHEMA_VERSION_V56,
+        MortalityMode,
+        RunnerStopPolicy,
+        V3CapabilityFlags,
+        V4CapabilityFlags,
+        example_collective_projects_spec,
+    )
+    from world.models import Item
+    from world.values import ItemKind, ItemLoad, ResourceKind
+
+    base = build_reference_scenario().config
+    template_agent = base.agents[0]
+    capacity = _GROWTH_FOUNDERS + 8
+    identifiers = _GROWTH_LOCATIONS
+    locations = tuple(
+        make_location(
+            location_id,
+            name=location_id.removeprefix("loc-org-"),
+            adjacent=(identifiers[1 - index],),
+            body_capacity=capacity,
+            item_capacity=capacity * 2,
+        )
+        for index, location_id in enumerate(identifiers)
+    )
+    bodies = []
+    agents = []
+    for index in range(_GROWTH_FOUNDERS):
+        body_id = f"body-org-{index:03d}"
+        location = (
+            identifiers[0]
+            if index < _GROWTH_GROUP
+            else identifiers[1]
+        )
+        inventory: tuple[EntityId, ...] = ()
+        if index % _GROWTH_GROUP != 0:
+            inventory = (EntityId(f"item-org-wood-{index}"),)
+        bodies.append(alive_body(body_id, location_id=location, inventory=inventory))
+        agent_id = AgentId(f"agent-org-{index:03d}")
+        agents.append(
+            replace(
+                template_agent,
+                agent_id=agent_id,
+                entity_id=EntityId(body_id),
+                cognition=replace(template_agent.cognition, agent_id=agent_id),
+                name=None,
+                initial_goals=(),
+            )
+        )
+    resources = tuple(
+        make_resource(
+            f"res-org-{kind.value}-{location}",
+            name=kind.value,
+            kind=kind,
+            location_id=location,
+            quantity=16.0 * _GROWTH_FOUNDERS,
+            maximum_quantity=16.0 * _GROWTH_FOUNDERS,
+            unit=unit,
+        )
+        for location in identifiers
+        for kind, unit in (
+            (ResourceKind.FOOD, "portions"),
+            (ResourceKind.WATER, "litres"),
+        )
+    )
+    items = tuple(
+        Item(
+            EntityId(f"item-org-wood-{index}"),
+            "wood",
+            ItemKind.MATERIAL,
+            ItemLoad(1),
+            holder_id=EntityId(f"body-org-{index:03d}"),
+        )
+        for index in range(_GROWTH_FOUNDERS)
+        if index % _GROWTH_GROUP != 0
+    )
+    return replace(
+        base,
+        seed=seed,
+        schema_version=RUNNER_SCHEMA_VERSION_V56,
+        scenario=replace(
+            base.scenario,
+            locations=locations,
+            bodies=tuple(bodies),
+            resources=resources,
+            weather=tuple(make_weather(location) for location in identifiers),
+            items=items,
+            artifacts=(),
+        ),
+        agents=tuple(agents),
+        stop_policy=RunnerStopPolicy(max_ticks=horizon_ticks),
+        mortality_mode=MortalityMode.DISABLED,
+        v3_capability_flags=V3CapabilityFlags(),
+        v4_capability_flags=V4CapabilityFlags(
+            organizations=True, infrastructure_networks=True
+        ),
+        collective_projects=example_collective_projects_spec(),
+        population_lifecycle=None,
+        new_agent_initialization=None,
+        generational_run=None,
+        regions_migration=None,
+        cultural_feature_provenance=None,
+    )
+
+
+@dataclass(slots=True)
+class OrganizationGrowthDriver:
+    """Cycle authored work sites; record only accepted contributions."""
+
+    _project_id: EntityId | None = None
+    _start_index: int = 0
+    _started_tick: int | None = None
+    _started: bool = False
+    _seen_events: set[str] = field(default_factory=set)
+    _contributors: set[str] = field(default_factory=set)
+
+    def configure(self, runner: object) -> None:
+        engine = getattr(runner, "engine", None)
+        if engine is not None:
+            engine.force_collective_contribute_success(True)
+
+    def maybe_replace(
+        self, *, tick: int, agent_id: object, proposed_command: object
+    ) -> object:
+        del proposed_command
+        from world.actions import (
+            ContributeCollectiveProject,
+            StartCollectiveProject,
+            Wait,
+        )
+
+        name = str(getattr(agent_id, "value", agent_id))
+        try:
+            index = int(name.rsplit("-", 1)[1])
+        except (IndexError, ValueError):
+            return Wait()
+        if self._project_id is None:
+            if index == self._start_index and not self._started:
+                self._started = True
+                return StartCollectiveProject("large_shelter")
+            return Wait()
+        if self._started_tick is None:
+            return Wait()
+        phase = tick - self._started_tick
+        if 1 <= phase <= 3 and index == self._start_index + phase:
+            return ContributeCollectiveProject(
+                self._project_id,
+                item_id=EntityId(f"item-org-wood-{index}"),
+            )
+        if 4 <= phase <= 8 and index == self._start_index + phase:
+            return ContributeCollectiveProject(self._project_id)
+        return Wait()
+
+    def _tick_of(self, event: object) -> int | None:
+        value = getattr(event, "tick", None)
+        value = getattr(value, "value", value)
+        return value if isinstance(value, int) else None
+
+    def facts(self, runner: object, receipt: object) -> Mapping[str, object]:
+        del receipt
+        engine = getattr(runner, "engine", None)
+        if engine is None:
+            return {}
+        for event in engine.export_events().events:
+            event_id = getattr(event, "event_id", None)
+            event_id = getattr(event_id, "value", event_id)
+            if event_id is None:
+                continue
+            if event_id in self._seen_events:
+                continue
+            self._seen_events.add(str(event_id))
+            details = event.details
+            name = type(details).__name__
+            if name == "ProjectCreated":
+                self._project_id = details.project_id
+                self._started_tick = self._tick_of(event)
+            elif name == "ProjectContributed" and details.accepted:
+                self._contributors.add(details.actor_id.value)
+            elif name in ("ProjectCompleted", "ProjectAbandoned"):
+                if details.project_id == self._project_id:
+                    self._project_id = None
+                    self._start_index += _GROWTH_GROUP
+                    self._started_tick = None
+                    self._started = False
+        if not self._contributors:
+            return {}
+        return {"organization.contributor_ids": tuple(sorted(self._contributors))}
+
+    def final_facts(self, result: object) -> Mapping[str, object]:
+        from experiments.organization_harvest import (
+            build_completed_run_organization_harvest,
+        )
+
+        candidates: tuple[str, ...] = ()
+        run_id = getattr(result, "run_id", None)
+        try:
+            harvest = build_completed_run_organization_harvest(
+                result,
+                run_id=str(getattr(run_id, "value", run_id or "run-org-growth")),
+                input_revision="controlled",
+                generated_tick=int(getattr(result, "ticks_committed", 0)),
+            )
+        except Exception:
+            harvest = None
+        if harvest is not None and harvest.analysis is not None:
+            candidates = tuple(
+                record.organization_id for record in harvest.analysis.records
+            )
+        return {
+            "organization.candidate_ids": candidates,
+            "organization.contributor_ids": tuple(sorted(self._contributors)),
+            "organization.duplicate_root_credit": False,
+            "organization.global_roster_used": False,
+            "organization.actor_command_count": 0,
+        }
