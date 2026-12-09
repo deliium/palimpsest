@@ -594,3 +594,104 @@ class OrganizationGrowthDriver:
             "organization.global_roster_used": False,
             "organization.actor_command_count": 0,
         }
+
+
+@dataclass(slots=True)
+class OrganizationDecisionDriver:
+    """Script support/opposition claims so a real collective decision forms."""
+
+    _proposal: object | None = None
+    _supported: bool = False
+
+    def configure(self, runner: object) -> None:
+        del runner
+
+    def _learn(self, runner: object) -> None:
+        if self._proposal is not None:
+            return
+        runtimes = getattr(runner, "runtimes", ())
+        for runtime in runtimes:
+            agent_id = getattr(runtime, "agent_id", None)
+            if getattr(agent_id, "value", agent_id) != "agent-org-000":
+                continue
+            export = getattr(runtime, "export_runtime_checkpoint", None)
+            if not callable(export):
+                continue
+            ledger = getattr(export(), "organization_agency", None)
+            for concept in getattr(ledger, "concepts", ()):
+                for proposal in getattr(concept, "proposals", ()):
+                    if getattr(proposal, "status", None) is not None:
+                        self._proposal = proposal
+                        return
+
+    def maybe_replace(
+        self, *, tick: int, agent_id: object, proposed_command: object
+    ) -> object:
+        del proposed_command
+        from agents.cognition.organization_agency import OrganizationProposal
+        from agents.cognition.organization_agency_communication import (
+            OrganizationAgencyAct,
+            OrganizationAgencyClaim,
+            organization_agency_claim_relation,
+        )
+        from world.actions import Talk, Wait
+        from world.communications import origin_utterance
+        from world.identifiers import EntityId
+
+        name = str(getattr(agent_id, "value", agent_id))
+        try:
+            index = int(name.rsplit("-", 1)[1])
+        except (IndexError, ValueError):
+            return Wait()
+        proposal = self._proposal
+        if not isinstance(proposal, OrganizationProposal):
+            return Wait()
+        if tick < 2 or tick > 4:
+            return Wait()
+        if tick == 2 and index == 1:
+            act, stance = OrganizationAgencyAct.SUPPORT, "support"
+        elif tick == 3 and index == 2:
+            act, stance = OrganizationAgencyAct.OPPOSE, "oppose"
+        elif tick == 4 and index == 3:
+            act, stance = OrganizationAgencyAct.REFUSE, "refuse"
+        else:
+            return Wait()
+        claim = OrganizationAgencyClaim(
+            act=act,
+            proposal_ref=proposal.proposal_ref,
+            revision=proposal.revision,
+            stance=stance,
+        )
+        utterance = origin_utterance(
+            text="decision claim",
+            speaker_id=EntityId(f"body-org-{index:03d}"),
+            communication_id=f"org-dec-{tick}-{index}",
+            relations=(organization_agency_claim_relation(claim),),
+        )
+        return Talk(
+            recipient_id=EntityId("body-org-000"),
+            utterance=utterance,
+        )
+
+    def facts(self, runner: object, receipt: object) -> Mapping[str, object]:
+        del receipt
+        self._learn(runner)
+        return {}
+
+    def final_facts(self, result: object) -> Mapping[str, object]:
+        proposals: list[str] = []
+        positions: list[str] = []
+        implementations: list[str] = []
+        for ledger in getattr(result, "organization_agency_ledgers", ()) or ():
+            for concept in getattr(ledger, "concepts", ()):
+                proposals.extend(item.proposal_id for item in concept.proposals)
+                positions.extend(item.stance.value for item in concept.positions)
+                implementations.extend(
+                    item.implementation_id for item in concept.implementations
+                )
+        return {
+            "organization.proposals": tuple(sorted(set(proposals))),
+            "organization.positions": tuple(positions),
+            "organization.implementations": tuple(sorted(set(implementations))),
+            "organization.proposal_granted_admission": False,
+        }

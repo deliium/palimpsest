@@ -112,7 +112,10 @@ def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerC
     horizon = 2 if _smoke_mode() else assignment.horizon_ticks
     if assignment.case_id == "open-ended-history":
         return resolve_history_config(seed=assignment.seed, horizon_ticks=horizon)
-    if assignment.case_id == "organization-growth":
+    if assignment.case_id in (
+        "organization-growth",
+        "organization-decision",
+    ):
         from experiments.open_ended_benchmark_organizations import (
             build_organization_growth_config,
         )
@@ -229,6 +232,12 @@ def _mechanism_driver(case_id: str) -> CaseDriver | None:
         )
 
         return OrganizationGrowthDriver()
+    if case_id == "organization-decision":
+        from experiments.open_ended_benchmark_organizations import (
+            OrganizationDecisionDriver,
+        )
+
+        return OrganizationDecisionDriver()
     return None
 
 
