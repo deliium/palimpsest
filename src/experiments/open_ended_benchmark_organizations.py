@@ -376,7 +376,7 @@ def _weather(location_id: str) -> Weather:
 
 
 def build_organization_growth_config(
-    *, seed: int, horizon_ticks: int
+    *, seed: int, horizon_ticks: int, body_prefix: str = "body-org"
 ) -> SimulationRunnerConfig:
     """Two connected sites with 32 founders and authored work opportunities."""
     from dataclasses import replace
@@ -409,7 +409,7 @@ def build_organization_growth_config(
     bodies = []
     agents = []
     for index in range(_GROWTH_FOUNDERS):
-        body_id = f"body-org-{index:03d}"
+        body_id = f"{body_prefix}-{index:03d}"
         location = (
             identifiers[0]
             if index < _GROWTH_GROUP
@@ -450,7 +450,7 @@ def build_organization_growth_config(
             "wood",
             ItemKind.MATERIAL,
             ItemLoad(1),
-            holder_id=EntityId(f"body-org-{index:03d}"),
+            holder_id=EntityId(f"{body_prefix}-{index:03d}"),
         )
         for index in range(_GROWTH_FOUNDERS)
         if index % _GROWTH_GROUP != 0
@@ -481,6 +481,17 @@ def build_organization_growth_config(
         generational_run=None,
         regions_migration=None,
         cultural_feature_provenance=None,
+    )
+
+
+def build_organization_decision_config(
+    *, seed: int, horizon_ticks: int
+) -> SimulationRunnerConfig:
+    """Same native organization fixture with owner-aligned body identities."""
+    return build_organization_growth_config(
+        seed=seed,
+        horizon_ticks=horizon_ticks,
+        body_prefix="body-agent-org",
     )
 
 
@@ -664,12 +675,12 @@ class OrganizationDecisionDriver:
         )
         utterance = origin_utterance(
             text="decision claim",
-            speaker_id=EntityId(f"body-org-{index:03d}"),
+            speaker_id=EntityId(f"body-agent-org-{index:03d}"),
             communication_id=f"org-dec-{tick}-{index}",
             relations=(organization_agency_claim_relation(claim),),
         )
         return Talk(
-            recipient_id=EntityId("body-org-000"),
+            recipient_id=EntityId("body-agent-org-000"),
             utterance=utterance,
         )
 

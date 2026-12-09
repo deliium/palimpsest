@@ -112,15 +112,20 @@ def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerC
     horizon = 2 if _smoke_mode() else assignment.horizon_ticks
     if assignment.case_id == "open-ended-history":
         return resolve_history_config(seed=assignment.seed, horizon_ticks=horizon)
-    if assignment.case_id in (
-        "organization-growth",
-        "organization-decision",
-    ):
+    if assignment.case_id == "organization-growth":
         from experiments.open_ended_benchmark_organizations import (
             build_organization_growth_config,
         )
 
         return build_organization_growth_config(
+            seed=assignment.seed, horizon_ticks=horizon
+        )
+    if assignment.case_id == "organization-decision":
+        from experiments.open_ended_benchmark_organizations import (
+            build_organization_decision_config,
+        )
+
+        return build_organization_decision_config(
             seed=assignment.seed, horizon_ticks=horizon
         )
     definition = regional_migration_scenario(seed=assignment.seed, max_ticks=horizon)
