@@ -26,6 +26,20 @@ from experiments.open_ended_benchmark_models import (
 from experiments.open_ended_benchmark_suite import get_case
 from simulation.runner_models import SimulationRunnerConfig
 from world.identifiers import EntityId
+from world.models import AgentBody, LifeStatus, Location, Resource, Weather
+from world.values import (
+    BodyCapacity,
+    CarryCapacity,
+    Fatigue,
+    Health,
+    Hunger,
+    ItemCapacity,
+    ResourceKind,
+    TemperatureCelsius,
+    Thirst,
+    UnitInterval,
+    WeatherCondition,
+)
 
 _LOG: Final[logging.Logger] = logging.getLogger(
     "experiments.open_ended_benchmark_organizations"
@@ -303,18 +317,69 @@ _GROWTH_FOUNDERS: Final[int] = 32
 _GROWTH_GROUP: Final[int] = 8
 
 
+def _location(
+    entity_id: str, *, adjacent: tuple[str, ...], capacity: int
+) -> Location:
+    return Location(
+        entity_id=EntityId(entity_id),
+        name=entity_id,
+        adjacent=tuple(EntityId(item) for item in adjacent),
+        body_capacity=BodyCapacity(capacity),
+        item_capacity=ItemCapacity(capacity * 2),
+        base_temperature=TemperatureCelsius(20.0),
+        shelter_factor=UnitInterval(0.0),
+        visibility_factor=UnitInterval(1.0),
+    )
+
+
+def _body(
+    entity_id: str, *, location_id: str, inventory: tuple[EntityId, ...]
+) -> AgentBody:
+    return AgentBody(
+        entity_id=EntityId(entity_id),
+        location_id=EntityId(location_id),
+        health=Health(100),
+        hunger=Hunger(0),
+        thirst=Thirst(0),
+        fatigue=Fatigue(0),
+        temperature=TemperatureCelsius(36.5),
+        inventory=inventory,
+        life_status=LifeStatus.ALIVE,
+        carry_capacity=CarryCapacity(10),
+    )
+
+
+def _resource(
+    entity_id: str,
+    *,
+    kind: ResourceKind,
+    location_id: str,
+    quantity: float,
+    unit: str,
+) -> Resource:
+    return Resource(
+        entity_id=EntityId(entity_id),
+        name=kind.value,
+        kind=kind,
+        location_id=EntityId(location_id),
+        quantity=quantity,
+        maximum_quantity=quantity,
+        regeneration_per_tick=0.0,
+        unit=unit,
+    )
+
+
+def _weather(location_id: str) -> Weather:
+    return Weather(
+        location_id=EntityId(location_id), condition=WeatherCondition.CLEAR
+    )
+
+
 def build_organization_growth_config(
     *, seed: int, horizon_ticks: int
 ) -> SimulationRunnerConfig:
     """Two connected sites with 32 founders and authored work opportunities."""
     from dataclasses import replace
-
-    from tests.simulation_helpers import (
-        alive_body,
-        make_location,
-        make_resource,
-        make_weather,
-    )
 
     from agents.models import AgentId
     from experiments.reference_scenario import build_reference_scenario
@@ -334,12 +399,10 @@ def build_organization_growth_config(
     capacity = _GROWTH_FOUNDERS + 8
     identifiers = _GROWTH_LOCATIONS
     locations = tuple(
-        make_location(
+        _location(
             location_id,
-            name=location_id.removeprefix("loc-org-"),
             adjacent=(identifiers[1 - index],),
-            body_capacity=capacity,
-            item_capacity=capacity * 2,
+            capacity=capacity,
         )
         for index, location_id in enumerate(identifiers)
     )
@@ -355,7 +418,7 @@ def build_organization_growth_config(
         inventory: tuple[EntityId, ...] = ()
         if index % _GROWTH_GROUP != 0:
             inventory = (EntityId(f"item-org-wood-{index}"),)
-        bodies.append(alive_body(body_id, location_id=location, inventory=inventory))
+        bodies.append(_body(body_id, location_id=location, inventory=inventory))
         agent_id = AgentId(f"agent-org-{index:03d}")
         agents.append(
             replace(
@@ -368,13 +431,11 @@ def build_organization_growth_config(
             )
         )
     resources = tuple(
-        make_resource(
+        _resource(
             f"res-org-{kind.value}-{location}",
-            name=kind.value,
             kind=kind,
             location_id=location,
             quantity=16.0 * _GROWTH_FOUNDERS,
-            maximum_quantity=16.0 * _GROWTH_FOUNDERS,
             unit=unit,
         )
         for location in identifiers
@@ -403,7 +464,7 @@ def build_organization_growth_config(
             locations=locations,
             bodies=tuple(bodies),
             resources=resources,
-            weather=tuple(make_weather(location) for location in identifiers),
+            weather=tuple(_weather(location) for location in identifiers),
             items=items,
             artifacts=(),
         ),
