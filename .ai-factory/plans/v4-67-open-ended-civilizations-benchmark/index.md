@@ -388,7 +388,7 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 ### Phase 8: Final qualification and release evidence
 
 - [ ] Task 19: Execute V4 qualification and seal the evidence ([details](phase-08-qualification.md#task-19-execute-v4-qualification-and-seal-the-evidence)).
-- [ ] Task 20: Document the release and gate M8 completion ([details](phase-08-qualification.md#task-20-document-the-release-and-gate-m8-completion)).
+- [x] Task 20: Document the release and gate M8 completion ([details](phase-08-qualification.md#task-20-document-the-release-and-gate-m8-completion)).
 
 ## Commit Plan
 

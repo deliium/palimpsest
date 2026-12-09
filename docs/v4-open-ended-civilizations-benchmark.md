@@ -215,6 +215,13 @@ uv run --frozen --python 3.12.14 pytest -q -m 'integration and scale' \
 ```
 
 ```bash
+PALIMPSEST_V4_BENCHMARK_ROOT=/tmp/palimpsest/v4-67-qualification \
+PALIMPSEST_V4_BENCHMARK_RECEIPTS=/tmp/palimpsest/v4-67-roster.json \
+uv run --frozen --python 3.12.14 pytest -q -m integration \
+  tests/benchmarks/test_v4_open_ended_civilizations.py::test_release_roster_is_read_from_the_caller_root
+```
+
+```bash
 palimpsest-matrix run \
   --matrix tests/fixtures/matrices/v2-benchmark-suite.json \
   --manifest-root /tmp/palimpsest/v2-matrix
