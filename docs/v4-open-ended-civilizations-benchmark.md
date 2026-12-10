@@ -114,7 +114,11 @@ owner reproduction or a provider-exact reproduction.
   the sealed `case_fact_unavailable` outcome.
 - `tests/unit/test_open_ended_benchmark_coverage_manifest.py`: one parameterized
   Task 16 row per overlay/linked view, bound to the real Godot control, client
-  source and API endpoint.
+  source and API endpoint. The Compose lane
+  `tests/compose/test_open_ended_benchmark_browser.py` executes those rows on the
+  shipped canvas (key overlays, forked-run navigation, Research UI deep links)
+  and is required by `.github/workflows/observer-image.yml` with the V4-63
+  comparison suite.
 - `tests/benchmarks/v4_open_ended_fidelity.py`: frozen reviewed-v4 and
   provider-capable arm matrix (`v4`, `v64`, `v65`, `v66`, `v67`, `v68`).
 - `src/api/routes/inspection.py` and `src/api/persistence_services.py`: selected
@@ -140,7 +144,7 @@ owner reproduction or a provider-exact reproduction.
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
 | 256-founder durable capacity, 200+ live-owner gate, 512/1,024/2,048 tiers | **Unqualified (measured).** Current-source smoke at `/tmp/palimpsest/v4-67-scale-smoke` (manifest SHA-256 `71eb8eb45694db137392617aba52fa1f07451ee88a99d5d4fb4c3478b9960830`, report SHA-256 `edd73809a1728194b36105cf5c0235a4e4bb4dc30e37b982fd135eb2e8af2084`) completed **17/17** cells with verified self-twin and sealed treatment comparisons for LOD/event/routine/scheduler/routing. Seed-23 `reviewed-high` 256-founder / 32-tick retained **256 live owners** but failed `tick_p95_budget` (~21.7 s vs 1,000 ms). Report status `tested_incomplete`; capacity status `unqualified`. Earlier durable pilot (`/tmp/opencode/v467-pilot2`) still shows seeds 23/47/89 timing out before boundary 256. 512/1,024/2,048 remain unexecuted because the lower tier is unqualified. |
-| Published-image Godot browser controls, zero-install container+browser | Source-matched `palimpsest-api:v467final5` (revision `e76a8cd0`, clean). The final Compose receipt selected 45 nodes and recorded 44 passed, 1 documented dense-render diagnostic skip, 0 failed. It includes V4-67 live/replay/zoom and perspective isolation, all five multiscale lenses (`test_multiscale_browser_real_history`), diplomacy/conflict selection, comparison, science/epidemic/ecology, culture/knowledge, institutions, economy, generational history and the open-ended benchmark browser. Overlay coverage maps to the passing nodes: institutions/lineage, diplomacy/conflict, economy/trade, science/epidemic/ecology, culture/knowledge, forked generations and Research UI deep links. Only the separately gated dense hardware lane was skipped. |
+| Published-image Godot browser controls, zero-install container+browser | Parameterized Task 16 coverage is wired in the open-ended Compose browser suite and CI required collection (plus V4-63 comparison). Current-source image `palimpsest-api:v467task16` (revision `9a7d7a2f`, artifact-digest attested) passed all 11 open-ended browser nodes, including the seven key-overlay rows, forked-run navigation and Research UI deep link. Only the separately gated dense hardware lane stays outside the required gate. |
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (`failed=0`) including both source tests. |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass. |
 | Full V1/V2/V3 default, integration, Compose and pinned client suites | Final source-bound receipts on `e76a8cd0`: full default **14,858 selected / 14,854 passed / 4 allowed diagnostics / 0 failed**; integration **175/175**; V1 **11/11**; V2 **34/34**; V2 16-case matrix **passed**; V3 **18/18**; V3 30-case/150-research benchmark **4/4**; V3 100k scale **7/7** (generational 100k in 1,278 s, evidence-rich 100k in 4,022 s, v1-control failed at tick 10,001 with retained `worker_error_V3ScaleRequirementError`); Compose **44 passed / 1 documented diagnostic / 0 failed**; pinned Godot **failed=0**; Research UI **passed**; Ruff, mypy, import-linter and `git diff --check` **passed**. Receipts: `/tmp/opencode/v4-67-receipts-final3/`. |

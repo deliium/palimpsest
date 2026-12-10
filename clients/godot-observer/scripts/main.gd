@@ -43,7 +43,8 @@ var _multiscale_lanes: Dictionary = {}
 var _diplomacy_conflict_enabled := false
 var _diplomacy_conflict_categories := {
 	"claim": false,
-	"agreement": false,
+	# Keep one research category on so Alt+D issues a real retained GET.
+	"agreement": true,
 	"physical_control": false,
 	"analytical_society_boundary": false,
 	"representatives": false,
@@ -63,7 +64,9 @@ var _economy_selector := ""
 var _economy_families_enabled := {
 	"infrastructure": true,
 	"route-quality": true,
-	"trade": false,
+	# Research economy GETs only fire for the families below; keep one on so
+	# KEY_E opens a real retained read instead of an empty panel.
+	"trade": true,
 	"resource-flows": false,
 	"supply-dependencies": false,
 	"production-chains": false,
@@ -1679,7 +1682,11 @@ func _lineage_agent_id() -> String:
 		return _selected_agent_id
 	if not _session.private_lineage.selected_agent_id.is_empty():
 		return _session.private_lineage.selected_agent_id
-	return _agent_id_for_entity(_session.focus_agent_id)
+	var from_focus := _agent_id_for_entity(_session.focus_agent_id)
+	if not from_focus.is_empty():
+		return from_focus
+	# Deep links may already carry a logical agent id in focus_agent_id.
+	return str(_session.focus_agent_id).strip_edges()
 
 
 func _on_lineage_tab(tab: String) -> void:
@@ -3691,7 +3698,8 @@ func _toggle_symptom_cue() -> void:
 	if not _symptom_enabled:
 		_symptom_label.visible = false
 		return
-	if _session.run_id.is_empty() or _selected_agent_id.is_empty():
+	var agent_id := _lineage_agent_id()
+	if _session.run_id.is_empty() or agent_id.is_empty():
 		_symptom_enabled = false
 		_symptom_source.set_enabled(false)
 		_symptom_label.visible = false
@@ -3700,7 +3708,7 @@ func _toggle_symptom_cue() -> void:
 		_session.run_id, _session._http_epoch, _session._credential_generation
 	)
 	_symptom_source.set_credentials(_session._token_for("agent_visible") != "")
-	_symptom_source.set_target(_selected_agent_id, _session.transport.tick)
+	_symptom_source.set_target(agent_id, _session.transport.tick)
 	_symptom_label.visible = true
 	_symptom_label.text = "Symptom cue: loading"
 	_symptom_source.request()

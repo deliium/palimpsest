@@ -27,6 +27,7 @@ func _ready() -> void:
 	_more_btn.pressed.connect(func() -> void: load_more_children_requested.emit())
 	_children.item_activated.connect(func(_index: int) -> void: _on_open_child())
 	show_lineage({}, [], null, "", 0)
+	call_deferred("_log_acceptance_controls")
 
 
 func set_busy(busy: bool) -> void:
@@ -104,6 +105,35 @@ func show_lineage(
 			children.size(), nav_depth, reason_code if reason_code != "" else "-",
 		],
 	)
+	call_deferred("_log_acceptance_controls")
+
+
+func _log_acceptance_controls() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for entry in [
+		["branch_return_previous", _return_btn],
+		["branch_open_parent", _parent_btn],
+		["branch_open_child", _open_child_btn],
+		["branch_load_more", _more_btn],
+		["branch_children", _children],
+	]:
+		var control: Control = entry[1]
+		if control == null or not control.visible:
+			continue
+		var rect := control.get_global_rect()
+		ObserverLog.debug(
+			"acceptance",
+			"control id=%s x=%s y=%s w=%s h=%s" % [
+				entry[0],
+				rect.position.x,
+				rect.position.y,
+				rect.size.x,
+				rect.size.y,
+			],
+		)
 
 
 func _on_open_child() -> void:

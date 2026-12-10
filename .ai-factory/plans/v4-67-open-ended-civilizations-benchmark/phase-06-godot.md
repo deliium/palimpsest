@@ -54,4 +54,4 @@ Repeat restrictions with capture-off and wrong capability. Present rows from act
 
 ## Phase Completion Checklist
 
-- A matching shipped image, pinned protocol suite, and required browser tests pass; coverage and qualifications are written outside Git. Update `index.md`.
+- [x] A matching shipped image, pinned protocol suite, and required browser tests pass; coverage and qualifications are written outside Git. Update `index.md`.

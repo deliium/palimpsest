@@ -286,6 +286,12 @@ def _create_forks(
         )
         if lineage.status_code != 200:
             raise RuntimeError("branch_lineage_missing")
+        started = client.post(
+            f"/v1/simulations/{child}/start", headers=_headers(control)
+        )
+        # Branch create may leave the child already started at the fork boundary.
+        if started.status_code not in {200, 202, 409}:
+            raise RuntimeError(f"fork_child_start_failed status={started.status_code}")
     return parent_id, children, None
 
 
