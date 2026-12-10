@@ -40,6 +40,7 @@ from experiments.open_ended_benchmark_long_history import (
     extractors as long_history_extractors,
 )
 from experiments.open_ended_benchmark_long_history import (
+    history_fact_collector,
     resolve_history_config,
 )
 from experiments.open_ended_benchmark_models import (
@@ -331,9 +332,19 @@ def _execute_one(
         if assignment.execution_policy is OpenEndedExecutionPolicy.MECHANISM
         else None
     )
+    collector = (
+        history_fact_collector()
+        if assignment.case_id == "open-ended-history"
+        else None
+    )
     try:
         observation = asyncio.run(
-            execute_open_ended_assignment(assignment, config, case_driver=driver)
+            execute_open_ended_assignment(
+                assignment,
+                config,
+                case_driver=driver,
+                fact_collector=collector,
+            )
         )
     except OpenEndedExecutionError as exc:
         raise OpenEndedCompositionError(exc.code) from exc

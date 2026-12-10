@@ -367,12 +367,12 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 
 - [x] Task 9: Implement abstract epidemic and medical-learning cases ([details](phase-04-world-history.md#task-9-implement-abstract-epidemic-and-medical-learning-cases)).
 - [x] Task 10: Implement ecology, disruption, and continuity cases ([details](phase-04-world-history.md#task-10-implement-ecology-disruption-and-continuity-cases)).
-- [ ] Task 11: Run a long-horizon multi-society composition ([details](phase-04-world-history.md#task-11-run-a-long-horizon-multi-society-composition)).
+- [x] Task 11: Run a long-horizon multi-society composition ([details](phase-04-world-history.md#task-11-run-a-long-horizon-multi-society-composition)).
 
 ### Phase 5: Population scale, cost, and distortion
 
 - [x] Task 12: Build the frozen fidelity-treatment matrix ([details](phase-05-scale.md#task-12-build-the-frozen-fidelity-treatment-matrix)).
-- [ ] Task 13: Measure the scale envelope and report distortion ([details](phase-05-scale.md#task-13-measure-the-scale-envelope-and-report-distortion)).
+- [x] Task 13: Measure the scale envelope and report distortion ([details](phase-05-scale.md#task-13-measure-the-scale-envelope-and-report-distortion)).
 
 ### Phase 6: Published-image Godot acceptance
 

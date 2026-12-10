@@ -208,6 +208,16 @@ class CaseDriver(Protocol):
     def final_facts(self, result: SimulationRunnerResult) -> Mapping[str, object]: ...
 
 
+class FactCollector(Protocol):
+    """Read-only case-fact provider that never replaces agent commands."""
+
+    def facts(
+        self, runner: SimulationRunner, receipt: RunnerAttemptReceipt | None
+    ) -> Mapping[str, object]: ...
+
+    def final_facts(self, result: SimulationRunnerResult) -> Mapping[str, object]: ...
+
+
 async def execute_open_ended_assignment(
     assignment: OpenEndedAssignment,
     config: SimulationRunnerConfig,
@@ -215,6 +225,7 @@ async def execute_open_ended_assignment(
     configurator: Callable[[SimulationRunner], None] | None = None,
     boundary_observer: BoundaryObserver | None = None,
     case_driver: CaseDriver | None = None,
+    fact_collector: FactCollector | None = None,
     factories: RunnerDependencyFactories | None = None,
     run_id: str | None = None,
 ) -> OpenEndedObservation:
@@ -223,6 +234,8 @@ async def execute_open_ended_assignment(
         raise OpenEndedExecutionError("assignment_required")
     if assignment.execution_policy is OpenEndedExecutionPolicy.AUTONOMOUS:
         if configurator is not None:
+            raise OpenEndedExecutionError("autonomous_lane_forbids_driver")
+        if case_driver is not None:
             raise OpenEndedExecutionError("autonomous_lane_forbids_driver")
     decoded = _round_trip(config)
     fingerprint = runner_config_fingerprint(decoded)
@@ -243,6 +256,9 @@ async def execute_open_ended_assignment(
         await sampler(runner, receipt)
         if case_driver is not None:
             for key, value in case_driver.facts(runner, receipt).items():
+                sampler.record_fact(key, value)
+        if fact_collector is not None:
+            for key, value in fact_collector.facts(runner, receipt).items():
                 sampler.record_fact(key, value)
         if boundary_observer is not None:
             maybe_awaitable = boundary_observer(runner, receipt)
@@ -305,6 +321,8 @@ async def execute_open_ended_assignment(
             final_facts.update(with_snapshot(result, snapshot))
         else:
             final_facts.update(case_driver.final_facts(result))
+    if fact_collector is not None:
+        final_facts.update(fact_collector.final_facts(result))
     observation = OpenEndedObservation(
         assignment=assignment,
         result=result,
@@ -436,6 +454,8 @@ async def execute_and_build_cell(
 
 __all__ = [
     "BoundaryObserver",
+    "CaseDriver",
+    "FactCollector",
     "OpenEndedExecutionError",
     "OpenEndedPreflight",
     "build_cell_from_observation",
