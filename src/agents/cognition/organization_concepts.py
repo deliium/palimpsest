@@ -3148,6 +3148,26 @@ def apply_organization_concept_update(
             concepts, key=lambda item: (item.last_tick, item.organization_id)
         )[-policy.max_concepts :]
         concepts.sort(key=lambda item: item.organization_id)
+        retained_ids = {item.organization_id for item in concepts}
+        concepts = [
+            replace(
+                item,
+                predecessor_ids=tuple(
+                    predecessor
+                    for predecessor in item.predecessor_ids
+                    if predecessor in retained_ids
+                ),
+            )
+            for item in concepts
+        ]
+        ledger_lineage = [
+            record
+            for record in ledger_lineage
+            if all(
+                endpoint in retained_ids
+                for endpoint in (*record.from_ids, *record.to_ids)
+            )
+        ]
     ledger_lineage = _trim_lineage(ledger_lineage, policy.max_lineage)
     ledger = OrganizationConceptLedger(
         owner_id=owner,

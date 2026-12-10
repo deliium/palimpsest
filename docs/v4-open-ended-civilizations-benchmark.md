@@ -97,6 +97,16 @@ owner reproduction or a provider-exact reproduction.
   economy,science,health,environment,long_history}.py`.
 - `src/research_runner/open_ended_benchmark_{store,composition,cli}.py`:
   resumable publication, verification and `palimpsest-matrix` dispatch.
+- Production case wiring: every controlled case module exports
+  `resolve_case_fixture(assignment)` and `case_driver(assignment)`; the
+  composition root dispatches to them after the explicit organization/history
+  seams. A wiring guard fails the build if any controlled case falls back to the
+  generic regional-migration fixture or lacks a driver.
+- `tests/unit/test_open_ended_benchmark_case_wiring.py`: regression guard for
+  the sealed `case_fact_unavailable` outcome.
+- `tests/unit/test_open_ended_benchmark_coverage_manifest.py`: one parameterized
+  Task 16 row per overlay/linked view, bound to the real Godot control, client
+  source and API endpoint.
 - `tests/benchmarks/v4_open_ended_fidelity.py`: frozen reviewed-v4 and
   provider-capable arm matrix (`v4`, `v64`, `v65`, `v66`, `v67`, `v68`).
 - `src/api/routes/inspection.py` and `src/api/persistence_services.py`: selected
@@ -115,6 +125,9 @@ owner reproduction or a provider-exact reproduction.
 | Resumable CLI, source assertion, tamper rejection, selection diagnostics | Integration CLI test passes (smoke profile) |
 | Durable ordinary-run replay | Integration probe passes against disposable PostgreSQL |
 | Social, legal, economic, science, health and environment extractors | Focused unit tests pass |
+| Production case wiring (27 controlled cases) | Every controlled case resolves a case-specific native fixture and controlled driver; the wiring guard passes. The sealed mechanism profile at `/tmp/opencode/v467-mechanism-sealed` (manifest SHA-256 `81bca709a9333e8fce996a580f120720e083596fcf06f7f1827bfb67a507f2bd`) completed **27/27 cells / 27/27 assignments**, with **79 passing checks** and **2 explicit unavailable** rows. |
+| Native evidence availability | 26 of 27 cases report complete passing controlled evidence. `distribution-mobility` keeps `mobility` and `no-spurious-mobility` explicitly `unavailable`: no legal public config emits `KinshipEdgeRecorded` with a positive generation lag (bootstrap edges are graph-only and admitted cohorts have no parent assignment), and manufacturing links would require a forbidden private mutation. |
+| Current-source focused and native gates | Focused V4-67 unit/architecture/native suites plus the V1/V2/V3 invariant gates pass **325 tests (1 skipped)**. `ruff check src tests`, `mypy src tests` (3,588 files), `lint-imports` (25 contracts) and `git diff --check` are clean. |
 | Long-history 64-tick native smoke and short-horizon rejection | Integration smoke passes |
 | Fidelity design matrix and exact config round-trips | Focused unit tests pass |
 | Lower-tier fidelity execution (32 founders × 16 ticks, nine arms) | Diagnostic passes in 56.5 s; **not** a capacity claim |
@@ -123,7 +136,7 @@ owner reproduction or a provider-exact reproduction.
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (`failed=0`) including both source tests. |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass. |
 | Full V1/V2/V3 default, integration, Compose and pinned client suites | Final source-bound receipts on `e76a8cd0`: full default **14,858 selected / 14,854 passed / 4 allowed diagnostics / 0 failed**; integration **175/175**; V1 **11/11**; V2 **34/34**; V2 16-case matrix **passed**; V3 **18/18**; V3 30-case/150-research benchmark **4/4**; V3 100k scale **7/7** (generational 100k in 1,278 s, evidence-rich 100k in 4,022 s, v1-control failed at tick 10,001 with retained `worker_error_V3ScaleRequirementError`); Compose **44 passed / 1 documented diagnostic / 0 failed**; pinned Godot **failed=0**; Research UI **passed**; Ruff, mypy, import-linter and `git diff --check` **passed**. Receipts: `/tmp/opencode/v4-67-receipts-final3/`. |
-| Final V4 qualification matrix and M8 closure | **Blocked (final audit).** The sealed matrix at `/tmp/opencode/v4-67-qualroot-final/qualification/qualification.json` (SHA-256 `cfc7236b177d02036f0def2d7432c5a404c223b242da1e2887ccf52764826270`) binds 21 source-bound rows to `e76a8cd0` / digest `e7f72c57…`. All regression, static, browser and invariant rows pass or are allowlisted diagnostics. Required rows `capacity:256` and `case:release-profile` remain blocked/unexecuted: the 256-founder durable cost gate is unqualified and the same-source release case profile has not been run. The organization reference fix postdates the audited source (all four organization cases now report complete passing evidence); the other 23 cases remain unwired. M8 stays open. |
+| Final V4 qualification matrix and M8 closure | **Blocked (final audit).** The sealed matrix at `/tmp/opencode/v4-67-qualroot-final/qualification/qualification.json` (SHA-256 `cfc7236b177d02036f0def2d7432c5a404c223b242da1e2887ccf52764826270`) binds 21 source-bound rows to `e76a8cd0` / digest `e7f72c57…`. All regression, static, browser and invariant rows pass or are allowlisted diagnostics. Required rows `capacity:256` and `case:release-profile` remain blocked/unexecuted: the 256-founder durable cost gate is unqualified and the same-source release case profile has not been run. The organization reference fix postdates the audited source; all 27 controlled cases are now production-wired, and the resealed mechanism profile completes 27/27 cells with 79 passing checks and two explicit `distribution-mobility` unavailable rows. The audit itself still predates the current source, so a fresh source-bound reseal remains required. M8 stays open. |
 
 ## Reproduction commands used for the focused gates
 
@@ -143,6 +156,8 @@ uv run --frozen --python 3.12.14 pytest -q \
   tests/unit/test_open_ended_observer_symptom_cue.py \
   tests/unit/test_open_ended_benchmark_regression.py \
   tests/unit/test_open_ended_benchmark_qualification.py \
+  tests/unit/test_open_ended_benchmark_case_wiring.py \
+  tests/unit/test_open_ended_benchmark_coverage_manifest.py \
   tests/architecture/test_open_ended_benchmark_boundaries.py \
   tests/architecture/test_open_ended_benchmark_invariants.py
 ```
@@ -255,7 +270,8 @@ uv run --frozen --python 3.12.14 pytest -q \
   not intentionally masked.
 - Qualification receipt-roster loading and no-clobber `qualification.json`
   publication are implemented. A current roster evaluates to **blocked**
-  because the 256-founder capacity and full browser gates are open.
+  because the 256-founder capacity and full browser gates are open; controlled
+  case wiring is no longer a blocker.
 - The bench is a research sidecar. It changes no default writer, runner schema,
   event/codec pair, observer protocol, command count or metric catalog.
 - Missing native support is an explicit `unavailable` row, not a negative result.

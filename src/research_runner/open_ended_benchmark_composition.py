@@ -7,8 +7,14 @@ import logging
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Final
+from typing import Final, cast
 
+import experiments.open_ended_benchmark_economy as economy_case_module
+import experiments.open_ended_benchmark_environment as environment_case_module
+import experiments.open_ended_benchmark_health as health_case_module
+import experiments.open_ended_benchmark_inter_society as inter_society_case_module
+import experiments.open_ended_benchmark_law as law_case_module
+import experiments.open_ended_benchmark_science as science_case_module
 from analysis.seed_block_statistics import student_t_interval
 from experiments.generational_artifacts import source_identity_preflight
 from experiments.open_ended_benchmark_economy import (
@@ -63,6 +69,18 @@ _LOG: Final[logging.Logger] = logging.getLogger(
 )
 
 _SMOKE_ENV: Final[str] = "PALIMPSEST_OPEN_ENDED_BENCHMARK_SMOKE"
+
+# Domain modules opt into native fixture/driver ownership by exporting
+# ``resolve_case_fixture(assignment)`` and/or ``case_driver(assignment)``.
+# Organizations and long history keep their explicit wiring below.
+_DOMAIN_CASE_MODULES: Final[tuple[object, ...]] = (
+    law_case_module,
+    inter_society_case_module,
+    economy_case_module,
+    science_case_module,
+    health_case_module,
+    environment_case_module,
+)
 
 
 class OpenEndedCompositionError(RuntimeError):
@@ -135,6 +153,19 @@ def resolve_fixture_config(assignment: OpenEndedAssignment) -> SimulationRunnerC
     definition = regional_migration_scenario(seed=assignment.seed, max_ticks=horizon)
     by_id = {item.condition_id: item.runner_config for item in definition.conditions}
     config = by_id["ay-accurate-evidence"]
+    for module in _DOMAIN_CASE_MODULES:
+        resolver = getattr(module, "resolve_case_fixture", None)
+        if callable(resolver):
+            resolved = cast(
+                SimulationRunnerConfig | None, resolver(assignment)
+            )
+            if resolved is not None:
+                if resolved.stop_policy.max_ticks != horizon:
+                    return replace(
+                        resolved,
+                        stop_policy=replace(resolved.stop_policy, max_ticks=horizon),
+                    )
+                return resolved
     if config.stop_policy.max_ticks != horizon:
         config = replace(
             config, stop_policy=replace(config.stop_policy, max_ticks=horizon)
@@ -262,6 +293,20 @@ def _mechanism_driver(case_id: str) -> CaseDriver | None:
     return None
 
 
+def mechanism_driver_for(assignment: OpenEndedAssignment) -> CaseDriver | None:
+    """Return the controlled driver for a wired case, if one is registered."""
+    driver = _mechanism_driver(assignment.case_id)
+    if driver is not None:
+        return driver
+    for module in _DOMAIN_CASE_MODULES:
+        factory = getattr(module, "case_driver", None)
+        if callable(factory):
+            candidate = cast(CaseDriver | None, factory(assignment))
+            if candidate is not None:
+                return candidate
+    return None
+
+
 def _execute_one(
     store: OpenEndedBenchmarkStore,
     assignment: OpenEndedAssignment,
@@ -282,7 +327,7 @@ def _execute_one(
             return existing
     config = resolve_fixture_config(assignment)
     driver = (
-        _mechanism_driver(assignment.case_id)
+        mechanism_driver_for(assignment)
         if assignment.execution_policy is OpenEndedExecutionPolicy.MECHANISM
         else None
     )

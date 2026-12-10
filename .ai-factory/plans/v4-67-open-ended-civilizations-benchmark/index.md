@@ -367,28 +367,28 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 
 - [x] Task 9: Implement abstract epidemic and medical-learning cases ([details](phase-04-world-history.md#task-9-implement-abstract-epidemic-and-medical-learning-cases)).
 - [x] Task 10: Implement ecology, disruption, and continuity cases ([details](phase-04-world-history.md#task-10-implement-ecology-disruption-and-continuity-cases)).
-- [x] Task 11: Run a long-horizon multi-society composition ([details](phase-04-world-history.md#task-11-run-a-long-horizon-multi-society-composition)).
+- [ ] Task 11: Run a long-horizon multi-society composition ([details](phase-04-world-history.md#task-11-run-a-long-horizon-multi-society-composition)).
 
 ### Phase 5: Population scale, cost, and distortion
 
 - [x] Task 12: Build the frozen fidelity-treatment matrix ([details](phase-05-scale.md#task-12-build-the-frozen-fidelity-treatment-matrix)).
-- [x] Task 13: Measure the scale envelope and report distortion ([details](phase-05-scale.md#task-13-measure-the-scale-envelope-and-report-distortion)).
+- [ ] Task 13: Measure the scale envelope and report distortion ([details](phase-05-scale.md#task-13-measure-the-scale-envelope-and-report-distortion)).
 
 ### Phase 6: Published-image Godot acceptance
 
 - [x] Task 14: Seed and exercise the shipped observer and replay controls ([details](phase-06-godot.md#task-14-seed-and-exercise-the-shipped-observer-and-replay-controls)).
 - [x] Task 15: Close the selected-agent and collapse/recovery presentation gaps ([details](phase-06-godot.md#task-15-close-the-selected-agent-and-collapserecovery-presentation-gaps)).
-- [x] Task 16: Exercise every overlay and linked view in a real browser ([details](phase-06-godot.md#task-16-exercise-every-overlay-and-linked-view-in-a-real-browser)).
+- [ ] Task 16: Exercise every overlay and linked view in a real browser ([details](phase-06-godot.md#task-16-exercise-every-overlay-and-linked-view-in-a-real-browser)).
 
 ### Phase 7: Scientific invariants and legacy regressions
 
 - [x] Task 17: Add the V4 traceable invariant gate ([details](phase-07-invariants-regressions.md#task-17-add-the-v4-traceable-invariant-gate)).
-- [x] Task 18: Execute all legacy suites and record receipts ([details](phase-07-invariants-regressions.md#task-18-execute-all-legacy-suites-and-record-receipts)).
+- [ ] Task 18: Execute all legacy suites and record receipts ([details](phase-07-invariants-regressions.md#task-18-execute-all-legacy-suites-and-record-receipts)).
 
 ### Phase 8: Final qualification and release evidence
 
-- [x] Task 19: Execute V4 qualification and seal the evidence ([details](phase-08-qualification.md#task-19-execute-v4-qualification-and-seal-the-evidence)).
-- [x] Task 20: Document the release and gate M8 completion ([details](phase-08-qualification.md#task-20-document-the-release-and-gate-m8-completion)).
+- [ ] Task 19: Execute V4 qualification and seal the evidence ([details](phase-08-qualification.md#task-19-execute-v4-qualification-and-seal-the-evidence)).
+- [ ] Task 20: Document the release and gate M8 completion ([details](phase-08-qualification.md#task-20-document-the-release-and-gate-m8-completion)).
 
 ## Commit Plan
 
@@ -404,3 +404,8 @@ Authority: The Original Request sets scope and completion criteria. `.ai-factory
 - The 256-founder durable lane sustains at least 200 live owners at every committed boundary 1–256 on all three required seeds. Each of the five treatments has measured cost/work, matched distortion, replay coverage and identity evidence. Publish only qualified higher tiers.
 - A source-matched runtime image and real browser prove every Godot control and the Research UI round trip, without a host editor or manual export; objective behavior and authority are unchanged by the viewer.
 - All 18 invariant rows and the actual full V1, V2 and V3 regression gates pass with source-bound evidence. The qualifier and docs reproduce the result. M8 remains open if a required gate is missing or fails.
+
+## Verification Guards
+
+- `tests/unit/test_open_ended_benchmark_case_wiring.py` fails whenever any controlled case resolves the generic regional-migration fallback or lacks a controlled driver. This is the regression guard for the sealed `case_fact_unavailable` outcome.
+- `tests/unit/test_open_ended_benchmark_coverage_manifest.py` reports one parameterized Task 16 check per required overlay/linked-view row and binds it to the real Godot control, client source and API endpoint. Real-canvas execution remains the Compose lane.

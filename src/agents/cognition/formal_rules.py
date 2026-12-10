@@ -2059,6 +2059,10 @@ def _materialize_rule(
         (item.stage for item in group),
         key=lambda item: FORMAL_RULE_STAGE_ORDER[item],
     )
+    if prior is not None:
+        # Stages are monotone: a weaker current candidate never demotes a rule
+        # that already reached a later stage.
+        stage = max(stage, prior.stage, key=lambda item: FORMAL_RULE_STAGE_ORDER[item])
     authority = first.authority
     provenance = first.provenance
     tick_floor = min(item.tick for item in group)
@@ -2083,7 +2087,7 @@ def _materialize_rule(
     )
     if matching_written is not None and stage is FormalRuleStage.HABIT:
         stage = FormalRuleStage.EXPECTATION
-    if matching_written is not None and stage is not FormalRuleStage.HABIT:
+    elif matching_written is not None:
         stage = max(
             stage,
             FormalRuleStage.DOCUMENTED,

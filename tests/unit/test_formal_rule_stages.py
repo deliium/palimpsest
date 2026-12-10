@@ -262,6 +262,16 @@ def test_convention_only_stays_habit() -> None:
     assert rule.versions[0].provenance.value == "derived_from_convention"
 
 
+def test_habit_with_written_record_reaches_expectation() -> None:
+    ledger = _update(
+        _observation(artifacts=(_artifact(),)),
+        tick=1,
+        social_conventions=_convention(),
+        artifact_interpretations=_interpretations("attack"),
+    )
+    assert ledger.rules[0].stage is FormalRuleStage.EXPECTATION
+
+
 def test_active_norm_reaches_norm_stage() -> None:
     ledger = _update(
         _observation(),

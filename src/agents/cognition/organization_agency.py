@@ -1600,6 +1600,25 @@ class OrganizationAgencyLedger:
         )
 
 
+def _finalize_agency_ledger(
+    owner: AgentId,
+    concepts: Sequence[OrganizationAgencyConcept],
+    notices: Sequence[str],
+    policy: OrganizationAgencyPolicy,
+) -> OrganizationAgencyLedger:
+    final_concepts, truncated = _enforce_total_agency_caps(
+        tuple(concepts), policy
+    )
+    merged = set(notices)
+    if truncated:
+        merged.add("agency_truncated")
+    return OrganizationAgencyLedger(
+        owner_id=owner,
+        concepts=final_concepts,
+        notices=tuple(sorted(merged)),
+    )
+
+
 def _concept_evidence_count(concept: OrganizationAgencyConcept) -> int:
     count = 0
     for family in (
@@ -1612,6 +1631,125 @@ def _concept_evidence_count(concept: OrganizationAgencyConcept) -> int:
         for record in family:
             count += len(record.evidence_refs)
     return count
+
+
+_AgencyRecord = (
+    OrganizationProposal
+    | OrganizationPosition
+    | OrganizationAmendment
+    | OrganizationCollectiveDecision
+    | OrganizationImplementation
+)
+
+
+def _agency_record_key(row: _AgencyRecord) -> tuple[object, ...]:
+    if isinstance(row, OrganizationProposal):
+        return (row.opened_tick, row.proposal_id)
+    if isinstance(row, OrganizationPosition):
+        return (row.tick, row.proposal_id, row.revision, row.actor_id.value)
+    if isinstance(row, OrganizationAmendment):
+        return (row.amended_tick, row.amendment_id)
+    if isinstance(row, OrganizationCollectiveDecision):
+        return (row.decided_tick, row.decision_id)
+    return (row.observed_tick, row.implementation_id)
+
+
+def _enforce_total_agency_caps(
+    concepts: tuple[OrganizationAgencyConcept, ...],
+    policy: OrganizationAgencyPolicy,
+) -> tuple[tuple[OrganizationAgencyConcept, ...], bool]:
+    """Trim the oldest agency records until both total caps hold.
+
+    Per-family trimming alone can still exceed ``max_total_records`` when an
+    owner holds several organization concepts, which previously aborted a long
+    run instead of retaining bounded history.
+    """
+
+    entries: list[tuple[tuple[object, ...], int, _AgencyRecord]] = []
+    for index, concept in enumerate(concepts):
+        for family in (
+            concept.proposals,
+            concept.positions,
+            concept.amendments,
+            concept.decisions,
+            concept.implementations,
+        ):
+            for row in family:
+                entries.append((_agency_record_key(row), index, row))
+    def _counts() -> tuple[int, int, int, int, int]:
+        proposals_count = sum(
+            1 for _, _, row in entries if isinstance(row, OrganizationProposal)
+        )
+        decisions_count = sum(
+            1
+            for _, _, row in entries
+            if isinstance(row, OrganizationCollectiveDecision)
+        )
+        implementations_count = sum(
+            1
+            for _, _, row in entries
+            if isinstance(row, OrganizationImplementation)
+        )
+        evidence = sum(len(row.evidence_refs) for _, _, row in entries)
+        return (
+            len(entries),
+            proposals_count,
+            decisions_count,
+            implementations_count,
+            evidence,
+        )
+
+    total, proposals_count, decisions_count, implementations_count, evidence = _counts()
+    if (
+        total <= policy.max_total_records
+        and proposals_count <= policy.max_proposals
+        and decisions_count <= policy.max_decisions
+        and implementations_count <= policy.max_implementations
+        and evidence <= policy.max_total_evidence
+    ):
+        return concepts, False
+    entries.sort(key=lambda item: item[0])
+    while entries:
+        total, proposals_count, decisions_count, implementations_count, evidence = (
+            _counts()
+        )
+        if (
+            total <= policy.max_total_records
+            and proposals_count <= policy.max_proposals
+            and decisions_count <= policy.max_decisions
+            and implementations_count <= policy.max_implementations
+            and evidence <= policy.max_total_evidence
+        ):
+            break
+        entries.pop(0)
+    proposals: dict[int, list[OrganizationProposal]] = {}
+    positions: dict[int, list[OrganizationPosition]] = {}
+    amendments: dict[int, list[OrganizationAmendment]] = {}
+    decisions: dict[int, list[OrganizationCollectiveDecision]] = {}
+    implementations: dict[int, list[OrganizationImplementation]] = {}
+    for _, index, row in entries:
+        if isinstance(row, OrganizationProposal):
+            proposals.setdefault(index, []).append(row)
+        elif isinstance(row, OrganizationPosition):
+            positions.setdefault(index, []).append(row)
+        elif isinstance(row, OrganizationAmendment):
+            amendments.setdefault(index, []).append(row)
+        elif isinstance(row, OrganizationCollectiveDecision):
+            decisions.setdefault(index, []).append(row)
+        else:
+            implementations.setdefault(index, []).append(row)
+    rebuilt = tuple(
+        replace(
+            concept,
+            proposals=tuple(proposals.get(index, ())),
+            positions=tuple(positions.get(index, ())),
+            amendments=tuple(amendments.get(index, ())),
+            decisions=tuple(decisions.get(index, ())),
+            implementations=tuple(implementations.get(index, ())),
+        )
+        for index, concept in enumerate(concepts)
+    )
+    return rebuilt, True
 
 
 def empty_organization_agency_ledger(
@@ -2514,9 +2652,20 @@ def apply_organization_agency_update(
             )
         )
 
+    if len(concepts) > active_policy.max_concepts:
+        concepts = sorted(
+            concepts, key=lambda item: (item.last_tick, item.organization_id)
+        )[-active_policy.max_concepts :]
+        concepts.sort(key=lambda item: item.organization_id)
+        ledger_notices.add("agency_truncated")
+    final_concepts, total_truncated = _enforce_total_agency_caps(
+        tuple(concepts), active_policy
+    )
+    if total_truncated:
+        ledger_notices.add("agency_truncated")
     return OrganizationAgencyLedger(
         owner_id=owner,
-        concepts=tuple(concepts),
+        concepts=final_concepts,
         notices=tuple(sorted(ledger_notices)),
     )
 
@@ -2732,10 +2881,8 @@ def generate_organization_agency_proposal(
         )
     if not generated:
         return ledger
-    return OrganizationAgencyLedger(
-        owner_id=ledger.owner_id,
-        concepts=tuple(updated),
-        notices=ledger.notices,
+    return _finalize_agency_ledger(
+        ledger.owner_id, updated, ledger.notices, active_policy
     )
 
 
@@ -2826,10 +2973,8 @@ def appraise_organization_agency_position(
                 last_tick=max(agency_concept.last_tick, tick),
             )
         )
-    return OrganizationAgencyLedger(
-        owner_id=ledger.owner_id,
-        concepts=tuple(updated),
-        notices=ledger.notices,
+    return _finalize_agency_ledger(
+        ledger.owner_id, updated, ledger.notices, active_policy
     )
 
 
@@ -3170,10 +3315,8 @@ def track_organization_agency_implementation(
                 notices=tuple(sorted(notices)),
             )
         )
-    return OrganizationAgencyLedger(
-        owner_id=ledger.owner_id,
-        concepts=tuple(updated),
-        notices=ledger.notices,
+    return _finalize_agency_ledger(
+        ledger.owner_id, updated, ledger.notices, active_policy
     )
 
 

@@ -1353,10 +1353,13 @@ open-ended-benchmark` CLI. A selected-agent `symptom-cue` read under
 `AGENT_VISIBLE` exposes only `unwell` or null with exact tick/identity checks,
 and a native `CollapseRecoveryReport` maps to the analytical report-view
 contract. The fidelity-treatment design matrix covers reviewed-v4 `v64`/`v65`/
-`v66`/`v67` arms and provider-capable `v68` routing arms. No capability flag,
+`v66`/`v67` arms and provider-capable `v68` routing arms. All 27 controlled
+cases now resolve case-specific native fixtures and controlled drivers in
+production; the mechanism profile exercises the full controlled roster, and
+`distribution-mobility` retains an explicit unavailable coverage gap because no
+legal public config emits positive-lag kinship evidence. No capability flag,
 command, event, replay/codec pair, runner/result schema, observer semantic type,
-metric family, API version, default writer or SQL migration is added. The
-256-founder capacity matrix, full V1/V2/V3 execution, published-image
-browser/Godot acceptance and final qualification remain unexecuted; M8 stays
-open and no capacity claim is made. See
-`docs/v4-open-ended-civilizations-benchmark.md`.
+metric family, API version, default writer or SQL migration is added. A fresh
+same-source V1/V2/V3 and browser qualification, the 256-founder capacity matrix
+and the resealed final qualification remain open; M8 stays open and no capacity
+claim is made. See `docs/v4-open-ended-civilizations-benchmark.md`.

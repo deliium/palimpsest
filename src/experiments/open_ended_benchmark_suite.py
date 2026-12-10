@@ -36,6 +36,14 @@ _LOG: Final[logging.Logger] = logging.getLogger(
     "experiments.open_ended_benchmark_suite"
 )
 
+# A controlled horizon may be tightened when the native mechanism has a hard
+# bounded ledger.  ``theory-prediction`` runs both competing-theory and
+# scientific-model ledgers; the latter caps revision records, so the control is
+# kept below that native bound rather than crashing the run.
+_CONTROLLED_HORIZON_OVERRIDES: Final[Mapping[str, int]] = {
+    "theory-prediction": 96,
+}
+
 _CheckRow = tuple[
     str,
     OpenEndedAuthority,
@@ -140,7 +148,9 @@ def _case(
                 OpenEndedLane.MECHANISM,
                 OpenEndedExecutionPolicy.MECHANISM,
                 f"fixture-{case_id}-controlled",
-                CONTROLLED_HORIZON_TICKS,
+                _CONTROLLED_HORIZON_OVERRIDES.get(
+                    case_id, CONTROLLED_HORIZON_TICKS
+                ),
                 check_ids,
                 negatives=negatives,
             ),

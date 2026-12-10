@@ -1142,6 +1142,28 @@ def _ordered_records(value: object) -> tuple[Any, ...]:
     return tuple(value)
 
 
+def _dedupe_records(rows: tuple[Any, ...], id_field: str) -> tuple[Any, ...]:
+    """Collapse repeated owner-local rows by their content-addressed id.
+
+    Evidence ingestion is idempotent: a communication or observation that is
+    still visible in a later window must not append the same row twice or abort
+    the whole run.
+    """
+
+    seen: set[str] = set()
+    kept: list[Any] = []
+    for row in rows:
+        identifier = getattr(row, id_field, None)
+        if not isinstance(identifier, str):
+            kept.append(row)
+            continue
+        if identifier in seen:
+            continue
+        seen.add(identifier)
+        kept.append(row)
+    return tuple(kept)
+
+
 @dataclass(frozen=True, slots=True)
 class EvidenceLedger:
     """One owner's evidence beliefs. ``None`` means the mode is off."""
@@ -2233,12 +2255,14 @@ def apply_evidence_update(
 
     updated = EvidenceLedger(
         owner_id=owner,
-        sources=tuple(sources),
-        custody_links=tuple(custody),
-        testimony=tuple(testimony),
-        items=tuple(items),
-        contradictions=tuple(contradictions),
-        evaluations=tuple(evaluations),
+        sources=_dedupe_records(tuple(sources), "source_id"),
+        custody_links=_dedupe_records(tuple(custody), "custody_id"),
+        testimony=_dedupe_records(tuple(testimony), "testimony_id"),
+        items=_dedupe_records(tuple(items), "item_id"),
+        contradictions=_dedupe_records(
+            tuple(contradictions), "contradiction_id"
+        ),
+        evaluations=_dedupe_records(tuple(evaluations), "evaluation_id"),
         notices=tuple(notices),
         policy_version=ledger.policy_version,
         observation_start_tick=ledger.observation_start_tick or absolute_tick,
