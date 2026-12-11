@@ -94,9 +94,11 @@ def test_run_resume_verify_compare_and_twin(tmp_path: Path) -> None:
 
     verify = _run_cli(first, "verify", "--root", str(first))
     assert verify.returncode == 0
-    assert "complete=False" in verify.stdout
+    # Completeness is relative to the frozen selective manifest, not the full
+    # profile roster; a finished smoke selection with complete evidence passes.
+    assert "complete=True" in verify.stdout
     strict = _run_cli(first, "verify", "--root", str(first), "--require-complete")
-    assert strict.returncode == 1
+    assert strict.returncode == 0
 
     compare = _run_cli(first, "compare", "--root", str(first))
     assert compare.returncode == 0

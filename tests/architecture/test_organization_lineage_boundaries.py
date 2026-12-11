@@ -105,6 +105,7 @@ def test_only_trusted_experiments_import_lineage_capture() -> None:
     allowed = {
         SRC / "experiments" / "organization_lineage_capture.py",
         SRC / "experiments" / "organization_lineage_publication.py",
+        SRC / "experiments" / "open_ended_benchmark_execution.py",
         SRC / "experiments" / "__init__.py",
     }
     for path in SRC.rglob("*.py"):

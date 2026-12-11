@@ -132,6 +132,7 @@ ALLOWED_FLAG_REFERENCES = {
     "experiments/open_ended_benchmark_law.py",
     "experiments/open_ended_benchmark_organizations.py",
     "experiments/open_ended_benchmark_science.py",
+    "experiments/open_ended_benchmark_long_history.py",
     "experiments/causal_intervention_presets.py",
     "experiments/causal_intervention_runner.py",
     "experiments/statistical_presets.py",

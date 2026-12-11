@@ -429,11 +429,28 @@ palimpsest-matrix open-ended-benchmark verify \
   --root /tmp/palimpsest/v4-67/mechanism --require-complete
 ```
 
+```bash
+# Closed legacy-regression lanes (Task 18); receipts stay outside Git.
+uv run --frozen --python 3.12.14 python -m tests.benchmarks.v4_open_ended_regression_runner \
+  --all \
+  --output /tmp/palimpsest/v4-67-regression \
+  --database-url "$PALIMPSEST_TEST_DATABASE_URL" \
+  --image "$PALIMPSEST_API_IMAGE"
+```
+
+```bash
+# Qualification matrix over a caller-owned receipt roster (Task 19).
+PALIMPSEST_V4_BENCHMARK_ROOT=/tmp/palimpsest/v4-67-qualification \
+PALIMPSEST_V4_BENCHMARK_RECEIPTS=/tmp/palimpsest/v4-67-qualification/receipt-roster.json \
+uv run --frozen --python 3.12.14 pytest -m 'integration and scale' -q \
+  tests/benchmarks/test_v4_open_ended_civilizations.py::test_release_roster_is_read_from_the_caller_root
+```
+
 The focused contract, extractor, fidelity-design, symptom-cue, collapse-view and
-invariant gates are listed in that document. The 256-founder durable capacity
-lane, full V1/V2/V3 regression execution, published-image browser acceptance and
-Godot symptom/collapse UI remain explicit release gates; M8 stays open until
-they are executed against one attested source.
+invariant gates are listed in that document. Current-source Task 18 receipts and
+the Task 19 resealed qualification matrix are sealed under
+`/tmp/palimpsest/v4-67-task18/`; required `capacity:256` remains blocked and the
+unfiltered five-seed release research profile is unexecuted, so M8 stays open.
 
 ## Macro-society verification
 

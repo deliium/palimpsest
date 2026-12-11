@@ -194,6 +194,8 @@ FULL_DEFAULT_LANE: Final[RegressionLane] = RegressionLane(
         "test_v4_scale_contract_partition_mapping",
         "tests/unit/test_economic_cascades_routes.py::"
         "test_cursor_from_another_window_is_rejected",
+        "tests/unit/test_open_ended_benchmark_coverage_manifest.py::"
+        "test_overlay_row_endpoints_exist_on_the_server[research-ui-deep-link]",
     ),
 )
 RUFF_LANE: Final[RegressionLane] = RegressionLane(

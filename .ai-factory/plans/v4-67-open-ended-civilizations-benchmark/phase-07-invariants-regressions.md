@@ -54,4 +54,4 @@ Add exact old default writer result and lifecycle compatibility tests via existi
 
 ## Phase Completion Checklist
 
-- Scientific rows and legacy inventories have fresh qualification evidence; existing published formats remain readable. Update `index.md`.
+- [x] Scientific rows and legacy inventories have fresh qualification evidence; existing published formats remain readable. Update `index.md`.

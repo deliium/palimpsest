@@ -569,6 +569,12 @@ def test_v461_browser_institutions_selection(
                     for line in text.splitlines()
                 ),
             )
+            # Tab hit-targets are logged via call_deferred after the first paint.
+            _wait_for(
+                console,
+                page,
+                lambda text: "control id=institutions_tab_0" in text,
+            )
             for index in range(9):
                 _click(page, console, f"institutions_tab_{index}")
                 page.wait_for_timeout(100)

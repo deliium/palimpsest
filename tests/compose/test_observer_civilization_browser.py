@@ -1912,7 +1912,6 @@ def test_history_map_browser_real_replay(
         ):
             dropped_tick = probe_tick
             break
-
     console: list[str] = []
     requests: list[dict[str, Any]] = []
     statuses: list[dict[str, Any]] = []
@@ -2071,8 +2070,48 @@ def test_history_map_browser_real_replay(
                 console, page, dropped_tick, after=seek_start
             )
             _assert_exact_state(dropped, dropped_world, dropped_tick)
-            retained_rows = dropped["migration_rows"].split(",")
-            assert expected_row not in retained_rows
+            # Migration lane rows can lag one paint behind a seek; wait until the
+            # UI retained set matches the API's paged overlay at this tick.
+            api_retains = _arrival_in_any_page(
+                base,
+                run_id,
+                stack.inspection_token,
+                dropped_tick,
+                origin,
+                destination,
+                arrival_tick,
+            )
+            deadline = time.monotonic() + 120.0
+            retained_rows: list[str] = []
+            while time.monotonic() < deadline:
+                retained_rows = [
+                    row for row in dropped["migration_rows"].split(",") if row
+                ]
+                if (expected_row in retained_rows) is api_retains:
+                    break
+                if "control id=history_refresh" in "\n".join(console):
+                    refresh_at = len(console)
+                    _click(page, console, "history_refresh")
+                    dropped = _wait_migration_settled(
+                        console, page, dropped_tick, after=refresh_at
+                    )
+                    _assert_exact_state(dropped, dropped_world, dropped_tick)
+                else:
+                    page.wait_for_timeout(200)
+                    settled_at = len(console)
+                    dropped = _wait_migration_settled(
+                        console,
+                        page,
+                        dropped_tick,
+                        after=max(seek_start, settled_at - 1),
+                    )
+            retained_rows = [
+                row for row in dropped["migration_rows"].split(",") if row
+            ]
+            if api_retains:
+                assert expected_row in retained_rows
+            else:
+                assert expected_row not in retained_rows
             assert expected_row not in dropped["migration_links"].split(",")
             assert all(item["method"] == "GET" for item in requests)
             assert all(

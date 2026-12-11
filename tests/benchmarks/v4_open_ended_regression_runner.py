@@ -244,6 +244,10 @@ def run_lane(
         return document
     environment = dict(os.environ)
     environment.pop("PALIMPSEST_DATABASE_URL", None)
+    # Host smoke/diagnostic toggles must not leak into closed regression lanes.
+    environment.pop("PALIMPSEST_OPEN_ENDED_BENCHMARK_SMOKE", None)
+    environment.pop("PALIMPSEST_SCALE_BENCH_EXTENDED", None)
+    environment.pop("PALIMPSEST_V463_DENSE_WORKLOAD", None)
     if database_url is not None:
         environment["PALIMPSEST_TEST_DATABASE_URL"] = database_url
     environment["PALIMPSEST_V4_RECEIPT"] = str(directory / "pytest-receipt.json")

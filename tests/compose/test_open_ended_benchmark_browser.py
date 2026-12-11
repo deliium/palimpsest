@@ -30,8 +30,8 @@ from tests.compose.test_observer_civilization_browser import (
     _wait_for_since,
 )
 from tests.unit.test_open_ended_benchmark_coverage_manifest import (
-    OverlayRow,
     _KEY_ROWS,
+    OverlayRow,
 )
 
 pytestmark = pytest.mark.compose
@@ -352,7 +352,9 @@ def _select_visible_agent(page: Any, console: list[str]) -> None:
             center = (640.0, 360.0)
             point = min(
                 candidates,
-                key=lambda item: (item[0] - center[0]) ** 2 + (item[1] - center[1]) ** 2,
+                key=lambda item: (
+                    (item[0] - center[0]) ** 2 + (item[1] - center[1]) ** 2
+                ),
             )
             break
         page.wait_for_timeout(100)

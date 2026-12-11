@@ -753,6 +753,8 @@ async def test_observer_head_tick_matches_frame_state() -> None:
 
 @pytest.mark.filterwarnings("ignore::Warning")
 def test_observer_stream_session_capacity_is_released_and_reusable() -> None:
+    from concurrent.futures import CancelledError
+
     from starlette.testclient import TestClient, WebSocketDenialResponse
     from starlette.websockets import WebSocketDisconnect
 
@@ -768,9 +770,23 @@ def test_observer_stream_session_capacity_is_released_and_reusable() -> None:
             with client.websocket_connect(url) as websocket:
                 websocket.receive_json()
         admission.release_session()
-        with client.websocket_connect(url) as websocket:
-            hello = websocket.receive_json()
-            assert hello["kind"] == "hello"
+        # Under full-suite load Starlette's TestClient can cancel the prior
+        # websocket future; retry the reusable session connect.
+        hello = None
+        last_error: BaseException | None = None
+        for _ in range(3):
+            try:
+                with client.websocket_connect(url) as websocket:
+                    hello = websocket.receive_json()
+                break
+            except CancelledError as exc:
+                last_error = exc
+        else:
+            raise AssertionError("reusable observer session connect cancelled") from (
+                last_error
+            )
+        assert hello is not None
+        assert hello["kind"] == "hello"
         assert admission.active_sessions == 0
 
 

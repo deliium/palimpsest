@@ -35,4 +35,5 @@ Produce a reproducible, source-bound V4 result and decide M8 completion from act
 
 ## Phase Completion Checklist
 
-- Reproducibility, invariant, regression, scale, browser and documentation evidence is complete; `index.md` and M8 agree with the verified matrix.
+- [x] Task 19 qualification matrix resealed with honest blocked capacity and unexecuted release research profile (`/tmp/palimpsest/v4-67-task18/task19/reseal/`).
+- [x] Task 20 documentation / ROADMAP / M8 gate (capacity remains blocked and the five-seed release research profile is unexecuted; M8 stays open).

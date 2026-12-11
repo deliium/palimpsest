@@ -31,7 +31,15 @@ from experiments.open_ended_benchmark_models import (
     OpenEndedSourceKind,
 )
 from experiments.open_ended_benchmark_suite import get_case
-from simulation.runner_models import SimulationRunnerConfig
+from simulation.ecological_resources_config import EcologicalResourcesSpec
+from simulation.runner_models import (
+    AgentRunnerSpec,
+    PopulationLifecycleSpec,
+    SimulationRunnerConfig,
+    WorldScenarioSpec,
+)
+from world.models import Resource
+from world.production import ProductionCatalog
 
 _LOG: Final[logging.Logger] = logging.getLogger(
     "experiments.open_ended_benchmark_long_history"
@@ -117,13 +125,12 @@ _EXTRACTORS: Final[dict[str, Extractor]] = {
 }
 
 
-def _renewable_resources(scenario: object) -> tuple[object, ...]:
+def _renewable_resources(scenario: WorldScenarioSpec) -> tuple[Resource, ...]:
     from world.values import ResourceKind
 
-    rows: list[object] = []
-    for resource in getattr(scenario, "resources", ()):
-        kind = getattr(resource, "kind", None)
-        if kind is ResourceKind.WATER:
+    rows: list[Resource] = []
+    for resource in scenario.resources:
+        if resource.kind is ResourceKind.WATER:
             rows.append(
                 replace(
                     resource,
@@ -137,18 +144,17 @@ def _renewable_resources(scenario: object) -> tuple[object, ...]:
     return tuple(rows)
 
 
-def _water_ids(resources: Sequence[object]) -> tuple[str, ...]:
+def _water_ids(resources: Sequence[Resource]) -> tuple[str, ...]:
     from world.values import ResourceKind
 
     return tuple(
-        str(getattr(getattr(resource, "entity_id", None), "value", ""))
+        resource.entity_id.value
         for resource in resources
-        if getattr(resource, "kind", None) is ResourceKind.WATER
-        and getattr(getattr(resource, "entity_id", None), "value", "")
+        if resource.kind is ResourceKind.WATER
     )
 
 
-def _ecology_spec(stock_ids: Sequence[str]) -> object:
+def _ecology_spec(stock_ids: Sequence[str]) -> EcologicalResourcesSpec:
     from simulation.ecological_resources_config import (
         ECOLOGICAL_RESOURCES_POLICY_ID,
         EcologicalResourceNodeSpec,
@@ -175,22 +181,24 @@ def _ecology_spec(stock_ids: Sequence[str]) -> object:
     )
 
 
-def _with_capacity(scenario: object, *, capacity: int) -> object:
+def _with_capacity(scenario: WorldScenarioSpec, *, capacity: int) -> WorldScenarioSpec:
     from world.values import BodyCapacity
 
     locations = tuple(
         replace(location, body_capacity=BodyCapacity(capacity))
-        for location in getattr(scenario, "locations", ())
+        for location in scenario.locations
     )
     return replace(scenario, locations=locations)
 
 
-def _lifecycle_for(horizon_ticks: int, base_lifecycle: object) -> object:
+def _lifecycle_for(
+    horizon_ticks: int, base_lifecycle: PopulationLifecycleSpec
+) -> PopulationLifecycleSpec:
     from world.lifecycle import LifecycleStageId, LifecycleStageThreshold
 
     lifespan = max(48, min(horizon_ticks, 256))
     interval = max(4, lifespan // 8)
-    params = dict(getattr(base_lifecycle, "demographic_policy_params", {}) or {})
+    params = dict(base_lifecycle.demographic_policy_params or {})
     params["interval_ticks"] = interval
     params["generation_length_ticks"] = interval
     return replace(
@@ -202,18 +210,20 @@ def _lifecycle_for(horizon_ticks: int, base_lifecycle: object) -> object:
             LifecycleStageThreshold(LifecycleStageId("adult"), lifespan - 1),
         ),
         demographic_policy_params=params,
-        max_population=max(16, int(getattr(base_lifecycle, "max_population", 8)) * 2),
+        max_population=max(16, int(base_lifecycle.max_population) * 2),
     )
 
 
-def _sorted_agents(agents: Sequence[object], *, catalog: object) -> tuple[object, ...]:
+def _sorted_agents(
+    agents: Sequence[AgentRunnerSpec], *, catalog: ProductionCatalog
+) -> tuple[AgentRunnerSpec, ...]:
     from simulation.runner_models import (
         CommunicationStrategyMode,
         SkillLearningMode,
         TeachingInteractionMode,
     )
 
-    prepared = []
+    prepared: list[AgentRunnerSpec] = []
     for agent in agents:
         cognition = replace(
             agent.cognition,
@@ -226,7 +236,6 @@ def _sorted_agents(agents: Sequence[object], *, catalog: object) -> tuple[object
             replace(agent, cognition=cognition, initial_goals=(), name=None)
         )
     return tuple(sorted(prepared, key=lambda row: row.agent_id.value))
-
 
 def _probe_v63_with_regions(config: SimulationRunnerConfig) -> str | None:
     """Return a stable rejection when disasters cannot jointly retain regions.
@@ -258,7 +267,9 @@ def resolve_history_config(
     """
     from experiments.generational_runner_scenario import generational_runner_scenario
     from experiments.regional_migration_scenario import regional_migration_scenario
-    from experiments.scientific_hypotheses_scenario import scientific_hypotheses_scenario
+    from experiments.scientific_hypotheses_scenario import (
+        scientific_hypotheses_scenario,
+    )
     from simulation.disease_config import DISEASE_POLICY_ID, DiseaseMechanicsSpec
     from simulation.medical_beliefs_config import (
         MEDICAL_BELIEFS_POLICY_ID,
@@ -528,13 +539,14 @@ class HistoryFactCollector:
             self._authority_lanes.add("ecological_resources")
         if getattr(config, "bounded_experimentation", None) is not None:
             self._authority_lanes.add("science")
-        if getattr(getattr(config, "v4_capability_flags", None), "organizations", False):
+        flags = getattr(config, "v4_capability_flags", None)
+        if getattr(flags, "organizations", False):
             self._authority_lanes.add("organizations")
-        if getattr(getattr(config, "v4_capability_flags", None), "formal_rules", False):
+        if getattr(flags, "formal_rules", False):
             self._authority_lanes.add("formal_rules")
-        if getattr(getattr(config, "v4_capability_flags", None), "diplomacy", False):
+        if getattr(flags, "diplomacy", False):
             self._authority_lanes.add("diplomacy")
-        if getattr(getattr(config, "v4_capability_flags", None), "markets_credit", False):
+        if getattr(flags, "markets_credit", False):
             self._authority_lanes.add("markets")
 
         return {
@@ -602,9 +614,9 @@ __all__ = [
     "HISTORY_CONFIG_FAMILY",
     "HISTORY_SHOCK_FAMILY",
     "HISTORY_WINDOW_TICKS",
-    "HistoryFactCollector",
     "SMOKE_HORIZON_TICKS",
     "V63_REGIONS_REJECTION",
+    "HistoryFactCollector",
     "cases",
     "extractors",
     "fixture_builders",

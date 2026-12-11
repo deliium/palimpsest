@@ -1359,7 +1359,8 @@ production; the mechanism profile exercises the full controlled roster, and
 `distribution-mobility` retains an explicit unavailable coverage gap because no
 legal public config emits positive-lag kinship evidence. No capability flag,
 command, event, replay/codec pair, runner/result schema, observer semantic type,
-metric family, API version, default writer or SQL migration is added. A fresh
-same-source V1/V2/V3 and browser qualification, the 256-founder capacity matrix
-and the resealed final qualification remain open; M8 stays open and no capacity
-claim is made. See `docs/v4-open-ended-civilizations-benchmark.md`.
+metric family, API version, default writer or SQL migration is added. Current-
+source Task 18/19 evidence is sealed at revision `19d0e1c9` / digest
+`0032e5ef…`; the 256-founder capacity gate remains blocked and the unfiltered
+five-seed release research profile remains unexecuted, so M8 stays open and no
+capacity claim is made. See `docs/v4-open-ended-civilizations-benchmark.md`.

@@ -1,8 +1,10 @@
 # V4-67 Open-Ended Civilizations Benchmark
 
-Status: implementation and focused qualification are in progress. **M8 remains
-open** until the scale, browser, full legacy-regression and full V4 qualification
-gates are executed against one attested source.
+Status: implementation and qualification evidence complete through Task 20.
+**M8 remains open**: required `capacity:256` is blocked and the unfiltered
+five-seed release research profile is unexecuted. The mechanism profile
+completes 27/27 cells with two explicit `distribution-mobility` unavailable
+checks; this is a measured limit, not a release claim.
 
 ## Purpose
 
@@ -137,7 +139,7 @@ owner reproduction or a provider-exact reproduction.
 | Resumable CLI, source assertion, tamper rejection, selection diagnostics | Integration CLI test passes (smoke profile) |
 | Durable ordinary-run replay | Integration probe passes against disposable PostgreSQL |
 | Social, legal, economic, science, health and environment extractors | Focused unit tests pass |
-| Production case wiring (27 controlled cases) | Every controlled case resolves a case-specific native fixture and controlled driver; the wiring guard passes. The sealed mechanism profile at `/tmp/opencode/v467-mechanism-sealed` (manifest SHA-256 `81bca709a9333e8fce996a580f120720e083596fcf06f7f1827bfb67a507f2bd`) completed **27/27 cells / 27/27 assignments**, with **79 passing checks** and **2 explicit unavailable** rows. |
+| Production case wiring (27 controlled cases) | Every controlled case resolves a case-specific native fixture and controlled driver; the wiring guard passes. The sealed mechanism profile at `/tmp/palimpsest/v4-67-task18/task19/mechanism` (manifest SHA-256 `06347b9c38b5715d70d7900c669b447c2ff3c6f7e81b3e5bdd4b4cbb78b06eed`, source revision `19d0e1c9` / digest `0032e5ef…`) completed **27/27 cells / 27/27 assignments**, with **79 passing checks** and **2 explicit unavailable** rows. |
 | Native evidence availability | 26 of 27 cases report complete passing controlled evidence. `distribution-mobility` keeps `mobility` and `no-spurious-mobility` explicitly `unavailable`: no legal public config emits `KinshipEdgeRecorded` with a positive generation lag (bootstrap edges are graph-only and admitted cohorts have no parent assignment), and manufacturing links would require a forbidden private mutation. |
 | Current-source focused and native gates | Focused V4-67 unit/architecture/native suites plus the V1/V2/V3 invariant gates pass **325 tests (1 skipped)**. `ruff check src tests`, `mypy src tests` (3,588 files), `lint-imports` (25 contracts) and `git diff --check` are clean. |
 | Long-history 64-tick native smoke and short-horizon rejection | Integration smoke passes on the frozen v60 ecology family; short-horizon extractor fails closed; twin replay verified; v63 regions rejection retained |
@@ -147,8 +149,8 @@ owner reproduction or a provider-exact reproduction.
 | Published-image Godot browser controls, zero-install container+browser | Parameterized Task 16 coverage is wired in the open-ended Compose browser suite and CI required collection (plus V4-63 comparison). Current-source image `palimpsest-api:v467task16` (revision `9a7d7a2f`, artifact-digest attested) passed all 11 open-ended browser nodes, including the seven key-overlay rows, forked-run navigation and Research UI deep link. Only the separately gated dense hardware lane stays outside the required gate. |
 | Selected-agent Godot symptom source, collapse history read source | Pinned Godot 4.7.2 headless protocol suite passes (`failed=0`) including both source tests. |
 | 18 invariant rows | Architecture rows pass; native integration witness rows pass. |
-| Full V1/V2/V3 default, integration, Compose and pinned client suites | Final source-bound receipts on `e76a8cd0`: full default **14,858 selected / 14,854 passed / 4 allowed diagnostics / 0 failed**; integration **175/175**; V1 **11/11**; V2 **34/34**; V2 16-case matrix **passed**; V3 **18/18**; V3 30-case/150-research benchmark **4/4**; V3 100k scale **7/7** (generational 100k in 1,278 s, evidence-rich 100k in 4,022 s, v1-control failed at tick 10,001 with retained `worker_error_V3ScaleRequirementError`); Compose **44 passed / 1 documented diagnostic / 0 failed**; pinned Godot **failed=0**; Research UI **passed**; Ruff, mypy, import-linter and `git diff --check` **passed**. Receipts: `/tmp/opencode/v4-67-receipts-final3/`. |
-| Final V4 qualification matrix and M8 closure | **Blocked (final audit).** The sealed matrix at `/tmp/opencode/v4-67-qualroot-final/qualification/qualification.json` (SHA-256 `cfc7236b177d02036f0def2d7432c5a404c223b242da1e2887ccf52764826270`) binds 21 source-bound rows to `e76a8cd0` / digest `e7f72c57…`. All regression, static, browser and invariant rows pass or are allowlisted diagnostics. Required rows `capacity:256` and `case:release-profile` remain blocked/unexecuted: the 256-founder durable cost gate is unqualified and the same-source release case profile has not been run. The organization reference fix postdates the audited source; all 27 controlled cases are now production-wired, and the resealed mechanism profile completes 27/27 cells with 79 passing checks and two explicit `distribution-mobility` unavailable rows. The audit itself still predates the current source, so a fresh source-bound reseal remains required. M8 stays open. |
+| Full V1/V2/V3 default, integration, Compose and pinned client suites | **Current-source sealed** at `/tmp/palimpsest/v4-67-task18/regression-seal-v3` (summary SHA-256 `a39dc91d12de0504508acbe6583c09c92a9215d4ef340b26183d50e89d67246d`) on revision `19d0e1c9`, source digest `0032e5ef…`, image `palimpsest-api:v467task18b` (`sha256:930f16e1…`). Working tree was dirty during the seal (`source_clean=false`). Lane results: full-default **diagnostic** (15,013 passed / 5 allowlisted skips / 0 failed); V1 **11/11**; V2 **34/34**; V2 matrix **passed**; V3 **18/18**; V3 benchmark **4/4**; V3 scale **7/7**; integration **175/175**; Compose **diagnostic** (53 passed / 1 allowlisted V4-63 dense skip / 0 failed); Godot **passed**; Research UI **passed**; ruff / mypy / import-linter / `git diff --check` **passed**. Runner exit **0**. |
+| Final V4 qualification matrix and M8 closure | **Blocked (current-source reseal).** Matrix at `/tmp/palimpsest/v4-67-task18/task19/reseal/qualification/qualification.json` (SHA-256 `9dab2d1edc6cda1b26af629b01777f722eca384d4526ca25b914bacc5daa500c`) binds 22 rows to revision `19d0e1c9` / digest `0032e5ef…` / image `palimpsest-api:v467task18b`. Regression, static, browser, fidelity and invariant rows pass or are allowlisted diagnostics against `/tmp/palimpsest/v4-67-task18/regression-seal-v3`. `case:release-profile` is **diagnostic**: mechanism profile completed **27/27** cells (`/tmp/palimpsest/v4-67-task18/task19/mechanism`, soft-verify `complete=False` only for known `distribution-mobility` partial evidence). `case:research-profile` is **unexecuted** (`release_research_profile_not_executed`) and retains the smoke manifest at `/tmp/palimpsest/v4-67-task18/task19/research-smoke`, where seed 23 completed 33 cells with 5 failed / many partial autonomous rows; the unfiltered five-seed profile was not run. Required row `capacity:256` remains **blocked** (`capacity_unqualified_tick_budget` from Task 13 smoke). Release pytest exits nonzero with `qualification_blocked:capacity:256,case:research-profile`. **M8 stays open**. |
 
 ## Reproduction commands used for the focused gates
 
@@ -281,9 +283,11 @@ uv run --frozen --python 3.12.14 pytest -q \
   composition. Remaining failures are environment- or stateful-DB artifacts,
   not intentionally masked.
 - Qualification receipt-roster loading and no-clobber `qualification.json`
-  publication are implemented. A current roster evaluates to **blocked**
-  because the 256-founder capacity and full browser gates are open; controlled
-  case wiring is no longer a blocker.
+  publication are implemented. The current roster evaluates to **blocked**
+  because the 256-founder capacity gate is unqualified and the unfiltered
+  five-seed release research profile is unexecuted. Published-image browser
+  controls pass; controlled case wiring is no longer a blocker, while
+  `distribution-mobility` keeps its two explicitly unavailable checks.
 - The bench is a research sidecar. It changes no default writer, runner schema,
   event/codec pair, observer protocol, command count or metric catalog.
 - Missing native support is an explicit `unavailable` row, not a negative result.
