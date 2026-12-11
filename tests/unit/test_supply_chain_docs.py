@@ -27,7 +27,7 @@ def _read(path: str) -> str:
 def test_page_exists_and_readme_links_once() -> None:
     page = _read("docs/supply-chains.md")
     assert page.startswith("# Supply Chains\n")
-    assert _read("README.md").count("docs/supply-chains.md") == 2
+    assert _read("README.md").count("docs/supply-chains.md") == 1
 
 
 def test_required_headings_in_order() -> None:

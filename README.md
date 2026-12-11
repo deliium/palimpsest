@@ -4,6 +4,8 @@ Reproducible, discrete, text-based multi-agent AI society experiments.
 
 This repository is a **Python 3.12+ modular monolith**. It establishes package boundaries, V1 typed domain contracts, an authoritative deterministic `WorldEngine` tick loop with V1 physical simulation rules, an explicit cognitive loop and per-agent runtime, schema-versioned event persistence and replay, configuration, an HTTP liveness API, observability, and containers. LLM invocation stays outside the engine behind a provider-neutral structured boundary. Agent recall is reconstructive and subjective; optional reconsolidation is append-only and never mutates objective history.
 
+The current surface extends through V4 with owner-scoped social, economic, scientific, and institutional contexts, detached analysis and reporting, matched statistical and causal studies, a research API and UI, and an optional read-only Godot observer.
+
 ## Requirements
 
 - Python **3.12.14** (reference pin in `.python-version`; `requires-python = ">=3.12"`)
@@ -51,27 +53,14 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 
 ## Documentation
 
-| Borders and claims | `docs/borders-and-claims.md` | Owner-scoped domain beliefs, bdr_v1, four layers, snapshot/store/routes |
-| Migration and displacement | `docs/migration-displacement.md` | Owner-scoped migration beliefs, mdp_v1, four layers, snapshot/store/routes |
-| Inter-society relations | `docs/inter-society-relations.md` | Researcher-only society-pair panels, `isr-` ids, eight domains, time series/comparison, six GET routes |
-| Infrastructure networks | `docs/infrastructure-networks.md` | V4-16 objective `infra-` assets, write pair 23/`v21`, catalog effects, dual-gate research surfaces |
-| Travel network | `docs/travel-network.md` | V4-17 route conditions, write pair 27/`v25`, movement enforcement, fallible route beliefs, snapshot v2 |
-| Trade networks | `docs/trade-networks.md` | V4-18 event-sourced flows, directed corridors, dependence, major exchange locations, network lineage, snapshot and seven GET routes |
-| Supply chains | `docs/supply-chains.md` | V4-19 multi-stage production chains, dependency graph, bottlenecks, lineage, snapshot and seven GET routes |
-| Economic cascades | `docs/economic-cascades.md` | V4-26 objective disruption classes, real dependency edges, bounded chain states, snapshot/store and seven GET routes |
-| Market-like institutions | `docs/market-like-institutions.md` | V4-20 owner-scoped meetings, schedules, emergent roles and records, venue persistence, market lineage, snapshot and seven GET routes |
-| Emergent prices | `docs/emergent-prices.md` | V4-21 owner-scoped price expectations, `prc_v1` quotes, analytical distributions, market convergence, snapshot/store and seven GET routes |
-| Credit relationships | `docs/credit-relationships.md` | V4-22 owner-scoped credit terms, `crd_v1` claims, repayment performance, researcher-only alignment, snapshot/store and seven GET routes |
-| Regions and migration | `docs/regions-migration.md` | V3 regional travel substrate and V4-14 belief deepening |
-
-
 | Page | Contents |
 | --- | --- |
 | [Architecture](docs/architecture.md) | Bounded packages, `WorldEngine` lifecycle, perception boundary, eleven invariants, V2/V3 seams + downstream plan contracts |
 | [V4 architecture](docs/v4-architecture.md) | V4 bounded contexts, four authorities, reserved wire/migration posture, scale contract, presentation policy, downstream V4 checklist |
-| [V4 versioning](docs/v4-versioning.md) | Surface pins, `runner-config-v56`, reserved write pairs, observer negotiation, deprecation |
+| [V4 versioning](docs/v4-versioning.md) | Surface pins, `runner-config-v56` scaffolding, v64–v68 wire envelopes, reserved write pairs, observer negotiation, deprecation |
 | [V4 migration sequence](docs/v4-migration-sequence.md) | Six ordered evidence-gated stages, head `0018`, authority impact |
 | [V4 scale contract](docs/v4-scale.md) | Deterministic partitioning, declarative budgets, opt-in measurement lane, no capacity claim |
+| [V4 live-population baseline](docs/v4-population-scale.md) | Measured 128–2,048 founder lanes, durable/research workloads, sealed manifests and envelopes, no qualified capacity tier |
 | [Simulation runner](docs/simulation-runner.md) | Config-driven `SimulationRunner`, V2/V3/V4 capability flags, fingerprint vs trajectory identity |
 | [Generational runner](docs/generational-runner.md) | `runner-config-v55`/`runner-result-v3`, cohorts, stop selectors, archives, historical inspection, CLI |
 | [Historical contingency](docs/historical-contingency.md) | Experiment BN forked replay, intervention lineage, seven outcome domains, seed-block statistics |
@@ -91,6 +80,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Godot civilization overlays](docs/godot-civilization-overlays.md) | Optional read-only region/settlement/migration/trade/project/public-good/repository/culture/technology/group/institution overlays, evidence classes, captured history, cursors and deployment |
 | [Godot economy workspace](docs/godot-economy-overlays.md) | Optional default-closed infrastructure/route/trade/resource/supply/production/market/credit/inequality workspace, exact product tracing, analytical transfer intensity, windows and the `observer-economy-v1` contract |
 | [Research causal debugger](docs/research-causal-debugger.md) | Read-only event→cognition chain, lineage GET APIs, Godot Explain panel |
+| [Lineage explorer](docs/lineage-explorer.md) | Eight-family read-only lineage graph API, opt-in capture, cursors, evidence classes and availability semantics |
 | [Institutional decay](docs/institutional-decay.md) | Opt-in owner-scoped weakening, lifecycle and lineage evidence (v54, BK, three detached families) |
 | [Institutional memory](docs/institutional-memory.md) | Opt-in owner-scoped role/procedure information learned through records, transmission, and teaching; v53 and detached continuity/provenance metrics |
 | [Conflict mediation](docs/mediation.md) | Opt-in owner-scoped disputes, accounts, compromises, vouching, voluntary restitution, and detached mediation metrics |
@@ -98,7 +88,7 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Cognition and agent runtime](docs/cognition-runtime.md) | `CognitiveLoop`, drives/goals, subjective imagination/motivation/intention, `AgentRuntime`, metadata-only logs |
 | [Memory reconstruction](docs/memory-reconstruction.md) | Subjective recall, reconsolidation, lineage, drift analysis, Alembic `0006`/`0007`/`0008`, safe logging |
 | [Social communication](docs/social-communication.md) | Talk/Ask/Tell delivery vs testimony, owner-scoped traces, trust-weighted beliefs, transmission analysis |
-| [LLM providers](docs/llm-providers.md) | Structured `LLMProvider`, modes, retries, prompts, local OpenAI-compatible config, fakes |
+| [LLM providers](docs/llm-providers.md) | Structured `LLMProvider`, modes, retries, prompts, local OpenAI-compatible config, V4-53 per-task model routing (`runner-config-v68`), fakes |
 | [Physical simulation](docs/physical-simulation.md) | Topology, capacities, actions, physiology, death, schema-v4, tests |
 | [Configuration](docs/configuration.md) | `PALIMPSEST_` settings (including `PALIMPSEST_LLM_*`), logging, redaction, seeds, identifiers, clocks |
 | [Development](docs/development.md) | Tests, migrations (head `0018`), local and Docker workflows, exact commands |
@@ -110,6 +100,11 @@ Development credentials in `compose.yaml` are **not production**. `docker compos
 | [Organized conflict](docs/organized-conflict.md) | Owner-scoped coordination beliefs, eight operation-to-command primitives, deterministic `Wait` replacement, `ocf_v1` frames, individual/coordinated/persistent detection, `organized-conflict-snapshot-v1`, six GET-only routes |
 | [Diplomacy](docs/diplomacy.md) | Owner-scoped long-running relations, parties, contacts, envoys, negotiations, proposals, promises, agreement views, disputes, shared projects, retained terminations, `dip_v1` frames, multi-party treaties with versions, lineage, declarations and recollections, `diplomacy-snapshot-v2`, `diplomacy-store-v1`, eight GET-only routes and the Research UI panel |
 | [Macro-societies](docs/macro-societies.md) | Analysis-only overlapping macro-society candidates, stable `msoc-` ids, split/merge lineage, snapshot artifact, read-only routes and Research UI |
+| [Borders and claims](docs/borders-and-claims.md) | Owner-scoped domain beliefs, `bdr_v1`, four separated layers, snapshot/store and six GET routes |
+| [Migration and displacement](docs/migration-displacement.md) | Owner-scoped migration beliefs, `mdp_v1`, four separated layers, snapshot/store and six GET routes |
+| [Regions and migration](docs/regions-migration.md) | V3 regional travel substrate and V4-14 belief deepening |
+| [Infrastructure networks](docs/infrastructure-networks.md) | V4-16 objective `infra-` assets, write pair 23/`v21`, catalog effects, dual-gate research surfaces |
+| [Travel network](docs/travel-network.md) | V4-17 route conditions, write pair 27/`v25`, movement enforcement, fallible route beliefs, snapshot v2 |
 | [Inter-society relations](docs/inter-society-relations.md) | Researcher-only `isr-` society-pair panels over `msoc-` endpoints, eight evidence domains, window time series, vectorial comparison, dual-gate publication, six GET-only routes and Research UI panel |
 | [Trade networks](docs/trade-networks.md) | Event-sourced food/material/tool/record/media flows, directed corridors, observed dependence, major exchange locations, cross-society flows, forward-only network lineage, `trade-networks-snapshot-v1`, seven GET-only routes and Research UI panel |
 | [Supply chains](docs/supply-chains.md) | Multi-stage production chain catalog, tool-assisted harvest, local stage readiness, ten dependency edge kinds, bounded chains and lineage, seven bottleneck kinds, `supply-chains-snapshot-v1`, seven GET-only routes and Research UI panel |
@@ -172,28 +167,8 @@ CC0-1.0
 
 ## Historical lineage explorer
 
-See `docs/lineage-explorer.md` for the eight-family read-only graph API, capture flags, cursors, availability semantics, and bounded native participant queries. The Godot observer exposes default-off generational controls; see `docs/godot-observer.md`.
+See [Lineage explorer](docs/lineage-explorer.md) for the eight-family read-only graph API, capture flags, cursors, availability semantics, and bounded native participant queries. The Godot observer exposes default-off generational controls; see [Godot observer](docs/godot-observer.md).
 
-Optional V3 civilization overlays (regions, settlements, migration, completed-exchange trade, projects, public goods, repositories, culture, technology, groups, and grounded institutions) are documented in `docs/godot-civilization-overlays.md`, including evidence classes, captured-history cursors, and the optional `compose.civilization.yaml` deployment.
+Optional V3 civilization overlays (regions, settlements, migration, completed-exchange trade, projects, public goods, repositories, culture, technology, groups, and grounded institutions) are documented in [Godot civilization overlays](docs/godot-civilization-overlays.md), including evidence classes, captured-history cursors, and the optional `compose.civilization.yaml` deployment. The [documentation table](#documentation) indexes the current documents.
 
-- [Scientific hypotheses](docs/scientific-hypotheses.md)
-- [Scientific replication](docs/scientific-replication.md)
-- [Scientific models](docs/scientific-models.md)
-- [Competing theories](docs/competing-theories.md)
-- [Scientific diffusion](docs/science-diffusion.md)
-- [Scientific institutions](docs/scientific-institutions.md)
-- [Measurement instruments](docs/measurement-instruments.md)
-- [Disease mechanics](docs/disease-mechanics.md)
-- [Medical beliefs](docs/medical-beliefs.md)
-- [Ecological resources](docs/ecological-resources.md)
-- [Overexploitation](docs/overexploitation.md)
-- [Commons governance](docs/commons-governance.md)
-- [Disasters](docs/disasters.md)
-- [Societal resilience](docs/societal-resilience.md)
-- [Collapse and recovery](docs/collapse-recovery.md)
-- [Institution networks](docs/institution-networks.md)
-- [Organization politics](docs/organization-politics.md)
-- [Organization lineage](docs/organization-lineage.md)
-- [Ideology-like systems](docs/ideology-like-systems.md)
-
-Current catalog: 275 metric families (the V4-27 landing reported 250 metric families); 17 V4 contexts / `v4-context-map-v6`; 12 owned / 0 unowned; disaster replay 26/`v24`, ecology 29/`v27`, `/v1`, `observer-protocol-v1`, Alembic `0018`.
+Current catalog: 275 metric families (the V4-27 landing reported 250 metric families); 17 V4 contexts / `v4-context-map-v6`; 12 owned / 0 unowned V4 flags; replay-v27/codec `v25` (travel), 28/`v26` (measurement), disease 24/`v22`, ecology 25/`v23`, disaster 26/`v24`, and overexploitation 29/`v27`; `/v1`, `observer-protocol-v1`, Alembic `0018`.

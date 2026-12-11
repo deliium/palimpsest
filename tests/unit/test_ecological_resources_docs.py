@@ -28,7 +28,7 @@ def _read(path: str) -> str:
 def test_page_exists_and_readme_links() -> None:
     page = _read("docs/ecological-resources.md")
     assert page.startswith("# Ecological resources\n")
-    assert _read("README.md").count("docs/ecological-resources.md") == 2
+    assert _read("README.md").count("docs/ecological-resources.md") == 1
 
 
 def test_required_headings_and_non_population_claim() -> None:
